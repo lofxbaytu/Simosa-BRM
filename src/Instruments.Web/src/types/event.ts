@@ -97,7 +97,13 @@ export type ExternalForceEventKind =
  *  vhfCall(通話結束;data {id, station, channel, duration_s, endReason: pttEnd|disconnected|timeout|channelChanged})、vhfText(文字;data {station, channel, text})、vhfDsc(DSC 簡化;data {station, category, text?})。 */
 export type VhfEventKind = 'vhfCall' | 'vhfText' | 'vhfDsc';
 
-export type SimEventKind = TrafficEventKind | TimelineEventKind | AssessmentEventKind | InstructorEventKind | AlertEventKind | ExternalForceEventKind | VhfEventKind;
+/**
+ * 主機起動事件 kind(source engine;核心 SimEventKinds):engineStartFailure 故障的 engineStartFailed / engineStartBlocked / engineStarted,
+ * 與起動空氣用完的 engineStartNoAir(第三十八輪;data {startsRemaining: 0, capacity, rpmOrder, telegraph})。
+ */
+export type EngineEventKind = 'engineStartFailed' | 'engineStartBlocked' | 'engineStarted' | 'engineStartNoAir';
+
+export type SimEventKind = TrafficEventKind | TimelineEventKind | AssessmentEventKind | InstructorEventKind | AlertEventKind | ExternalForceEventKind | VhfEventKind | EngineEventKind;
 
 export const SIM_EVENT_KINDS: readonly SimEventKind[] = [
   'collision',
@@ -183,6 +189,10 @@ export const SIM_EVENT_KINDS: readonly SimEventKind[] = [
   'vhfCall',
   'vhfText',
   'vhfDsc',
+  'engineStartFailed',
+  'engineStartBlocked',
+  'engineStarted',
+  'engineStartNoAir',
 ] as const;
 
 export interface SimEvent {

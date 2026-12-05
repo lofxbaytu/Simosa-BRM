@@ -110,6 +110,8 @@ export const ALERT_CATALOGUE: readonly AlertCatalogueEntry[] = [
   // 第三十三輪在尾端追加(既有 14 筆的順序與編號不動):fault-catalogue.json 的 modelled = false 但有 alert 的兩種故障
   { id: 'fireAlarmEngineRoom', number: 15, priority: 'alarm', category: 'B', source: 'fire', text: '機艙火警' },
   { id: 'cargoHeatingFailure', number: 16, priority: 'warning', category: 'B', source: 'cargo', text: '貨物加熱系統故障' },
+  // 第三十八輪在尾端追加(既有 16 筆不動):主機剩餘起動次數 ≤ ceil(上限 / 3)(門檻類,不是故障);來源 engine(可轉給機控室)
+  { id: 'startAirLow', number: 17, priority: 'warning', category: 'B', source: 'engine', text: '起動空氣低壓' },
 ];
 
 /** 核心未給 text 時的預設文字。 */

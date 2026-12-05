@@ -31,7 +31,9 @@ public readonly record struct AlertInputs(
     double MagneticHeadingDeg,
     double DepthBelowKeelM,
     bool DepthValid,
-    int BnwasStage);
+    int BnwasStage,
+    // 起動空氣低壓(剩餘次數 ≤ 門檻;第三十八輪,選填使既有呼叫端不變)
+    bool StartAirLow = false);
 
 /// <summary>
 /// 駕駛台警報管理(BAM,MSC.302(87);設計文件 docs/design/sensors-alerts.md 第 3 節)。每步依 <see cref="AlertInputs"/> 判定各警報條件,
@@ -94,6 +96,7 @@ public sealed class AlertManager
                 State.HeadingMonitorActive = State.HeadingMonitorActive ? diff > lim - 1.0 : diff > lim;
                 return (State.HeadingMonitorActive, null);
             }
+            case AlertIds.StartAirLow: return (x.StartAirLow, null);
             case AlertIds.Bnwas:
                 return x.BnwasStage switch
                 {

@@ -255,11 +255,11 @@
             "starting",
             "failed"
           ],
-          "description": "failed:mainEngine 故障,或 engineStartFailure 連續 3 次起動失敗而起動封鎖(車令回 STOP 解除);starting:起動/換向中(含 engineStartFailure 的延遲與自動再試)"
+          "description": "failed:mainEngine 故障,或 engineStartFailure 連續 3 次起動失敗而起動封鎖(車令回 STOP 解除),或起動空氣用完而需要起動的車令無法點火(第三十八輪;事件 engineStartNoAir;車令回 STOP、補回後再下令解除);starting:起動/換向中(含 engineStartFailure 的延遲與自動再試)"
         },
         "startsRemaining": {
           "type": "integer",
-          "description": "剩餘連續起動次數(particulars engine.maxConsecutiveStarts;每次由停俥起動或換向下令計一次,engineStartFailure 的每次自動再試另計一次)"
+          "description": "剩餘起動次數(主機起動空氣,以「次」計,沒有空氣瓶壓力;上限 = particulars engine.maxConsecutiveStarts,缺值(No.2)用假設值 19,初值與重設/載入情境時為上限;每次由停俥起動或換向下令計一次,engineStartFailure 的每次自動再試另計一次;剩 0 時需要起動的車令照收但不點火(engine.state = failed、事件 engineStartNoAir);空壓機由 0 補滿約 3600 s(假設值,每 3600 / 上限 秒補 1 次);剩 ≤ ceil(上限 / 3) 時警報 startAirLow。Python 參考實作只輸出上限、不模擬消耗與補氣)"
         },
         "load_pct": {
           "type": "number"
@@ -557,7 +557,7 @@
         "properties": {
           "id": {
             "type": "string",
-            "description": "警報 id:故障類 = 故障名稱(gyroFailure、gpsFailure、echoSounderFailure、logFailure、autopilotFailure、steeringGear、steeringFuOnly、steeringPumpFailure、mainEngine、bowThruster;只記錄的故障 fireAlarmEngineRoom、cargoHeatingFailure 也有警報);門檻類 shallowWater、offHeading、headingMonitor;bnwas"
+            "description": "警報 id:故障類 = 故障名稱(gyroFailure、gpsFailure、echoSounderFailure、logFailure、autopilotFailure、steeringGear、steeringFuOnly、steeringPumpFailure、mainEngine、bowThruster;只記錄的故障 fireAlarmEngineRoom、cargoHeatingFailure 也有警報);門檻類 shallowWater、offHeading、headingMonitor、startAirLow(起動空氣低壓,第三十八輪;來源 engine,可轉給機控室);bnwas"
           },
           "number": {
             "type": "integer",
@@ -584,7 +584,7 @@
           },
           "source": {
             "type": "string",
-            "description": "gyro | gnss | echoSounder | log | autopilot | steering | engine | thruster | bnwas | fire | cargo(fire 機艙火警、cargo 貨物加熱;兩者不能轉移給機控室 ecr)"
+            "description": "gyro | gnss | echoSounder | log | autopilot | steering | engine | thruster | bnwas | fire | cargo(fire 機艙火警、cargo 貨物加熱;兩者不能轉移給機控室 ecr;engine 含 mainEngine 與 startAirLow 起動空氣低壓,可轉給 ecr)"
           },
           "state": {
             "type": "string",

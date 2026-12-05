@@ -98,6 +98,7 @@ import './components/instructor/mooring-panel.js';
 import './components/instructor/recording-panel.js';
 import './components/instructor/release-status.js';
 import { requiredCountdowns } from './components/instructor/timeline-panel.js';
+import { startAirReadout } from './lib/starting-air.js';
 
 export type PageMode = 'full' | 'simple' | 'replay';
 export type SourceMode = 'live' | 'demo';
@@ -1754,6 +1755,8 @@ export class InstructorApp extends LitElement {
         </div>`;
       case 'running': {
         const simpleOverlay = this.liveOverlay();
+        // 主機起動空氣(第三十八輪;state.engine.startsRemaining,舊紀錄沒有時不顯示)
+        const simpleAir = this.hasReceived ? startAirReadout(s, { reference: !s.truth }) : null;
         return html`<div class="simple">
           <div class="stage running ${this.lastVoice ? 'has-voice' : ''}">
             <div class="strip">
@@ -1763,6 +1766,9 @@ export class InstructorApp extends LitElement {
               <span><span class="l">STW / SOG</span><span class="v">${formatKnots(s.stw)} / ${formatKnots(s.sog)}</span></span>
               <span><span class="l">舵</span><span class="v">${formatRudder(s.rudder)}</span></span>
               <span><span class="l">車鐘</span><span class="v">${s.telegraph}</span></span>
+              ${simpleAir
+                ? html`<span data-start-air title=${simpleAir.title}><span class="l">起動空氣</span><span class="v ${simpleAir.low ? 'alarm' : ''}">${simpleAir.remaining}/${simpleAir.capacity}</span><span class="l">次</span></span>`
+                : nothing}
               <span><span class="l">UKC</span><span class="v ${s.depthBelowKeel <= 1 ? 'alarm' : ''}">${formatMeters(s.depthBelowKeel)} m</span></span>
               ${frozen ? html`<span class="v caution">已凍結</span>` : nothing}
               ${s.flags?.aground ? html`<span class="v alarm">擱淺</span>` : nothing}

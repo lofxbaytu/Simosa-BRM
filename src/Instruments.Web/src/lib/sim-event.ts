@@ -166,6 +166,7 @@ export function eventSeverity(e: SimEvent): EventSeverity {
     case 'speedLimitExceeded':
     case 'bandWarn':
     case 'frozen':
+    case 'engineStartNoAir':
       return 'warning';
     case 'message': {
       const sev = e.data?.['severity'];
@@ -491,6 +492,12 @@ export function eventLabel(e: SimEvent, formatTime?: (seconds: number) => string
       const who = COMMAND_NAME_LABEL[cmd] && isRecord(args) ? (typeof args['id'] === 'string' ? args['id'] : typeof args['side'] === 'string' ? (ANCHOR_SIDE_LABEL[args['side'] as 'port' | 'starboard'] ?? args['side']) : typeof args['lineId'] === 'string' ? args['lineId'] : '') : '';
       const name = COMMAND_NAME_LABEL[cmd] ? `${COMMAND_NAME_LABEL[cmd]}(${cmd})` : cmd;
       return `指令被拒 ${name}${who ? ` ${who}` : ''}${REJECT_REASON_LABEL[ds(e, 'reason')] ? `(${REJECT_REASON_LABEL[ds(e, 'reason')]})` : ds(e, 'reason') ? `(${ds(e, 'reason')})` : ''}`;
+    }
+    case 'engineStartNoAir': {
+      // 起動空氣用完(第三十八輪):車令照收、主機不點火;回 STOP、待空壓機補氣後再下令
+      const cap = d(e, 'capacity');
+      const tg = ds(e, 'telegraph');
+      return `起動空氣用完:主機無法起動${tg ? `(車令 ${tg})` : ''} · 剩 0${typeof cap === 'number' ? ` / ${cap}` : ''} 次`;
     }
     default:
       return `${e.kind}${item}${target}${e.message ? ` ${e.message}` : ''}`;
