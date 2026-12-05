@@ -3,8 +3,9 @@
 // 第二十一輪(docs/design/instructor-plot.md):加流場網格層(環境 current.field 解析後的 CurrentFieldSpec;箭頭由 track-plot 取樣繪製)
 // 與示意幾何層(data/areas/*.json 的海岸線/防波堤/淺灘/錨地/速限區/岸壁;情境編輯器內嵌圖無 ENC 時的底圖)。
 // 第三十五輪:航線走廊半寬(route.xtdLimit_m 與 waypoints[].xtdLimit_m)是參數引用 ${params:…} 時,以建置時匯入的參數集
-// (lib/parameter-set.ts)解析成數值;重播檢視先用紀錄標頭 parameterSet.resolved[] 同一路徑的值(紀錄自帶當時的值)。
-// overlayRoute 的參數來源是必填參數(呼叫端不可漏;tests/parameter-set.test.ts 逐一檢查各呼叫端都拿到走廊半寬)。
+// (lib/parameter-set.ts)解析成數值;重播檢視先用紀錄標頭 parameterSet.resolved[] 同一路徑的值(紀錄自帶當時的值;
+// 定案設計 X3-1:標頭 resolved[] > 標頭情境本身的數值 > 建置時匯入)。
+// overlayRoute 的參數來源是必填參數(呼叫端不可漏;tests/xtd-corridor.test.ts 的「各呼叫端都拿到走廊半寬」逐一檢查各呼叫端)。
 
 import type { SimEvent } from '../types/event.js';
 import type { OwnShipState } from '../types/state.js';
@@ -157,7 +158,7 @@ function originOf(raw: Record<string, unknown>): { lat: number; lon: number } | 
 }
 
 /**
- * 參數引用的數值來源(overlayRoute 用):byPath = 紀錄標頭 parameterSet.resolved[] 依情境欄位路徑(重播檢視;優先),
+ * 參數引用的數值來源(overlayRoute 用):byPath = 紀錄標頭 parameterSet.resolved[] 依情境欄位路徑(重播檢視;最優先,欄位本身是數值時也是),
  * byKey = 參數鍵查詢(建置時匯入的參數集)。
  */
 export interface ParamSources {
@@ -165,12 +166,17 @@ export interface ParamSources {
   byKey: ParamLookup | null;
 }
 
-/** 數值欄位:數值照用;參數引用先查 byPath(該路徑)、再查 byKey(該鍵);都查不到或沒有來源 → undefined。 */
+/**
+ * 數值欄位(欄位本身要存在):先查 byPath(紀錄標頭 resolved[] 該路徑;有值時優先,即使欄位本身已是數值 —— 定案設計 X3-1),
+ * 再用欄位本身的數值,參數引用最後查 byKey(該鍵);都查不到或沒有來源 → undefined。
+ */
 export function resolveNumberOrParam(np: NumberOrParam | undefined, path: string, sources: ParamSources | null): number | undefined {
   if (!np) return undefined;
+  const fromRecord = sources?.byPath?.(path);
+  if (fromRecord !== undefined) return fromRecord;
   if (np.value !== undefined) return np.value;
   if (!np.param || !sources) return undefined;
-  return sources.byPath?.(path) ?? sources.byKey?.(np.param);
+  return sources.byKey?.(np.param);
 }
 
 /** 情境物件(YAML 解析後、ScenarioSummary 或草稿轉成的物件)宣告的參數集(assessment.parameterSet;沒寫用預設)在建置時匯入的那一份。 */
@@ -217,9 +223,9 @@ export function overlayFromScenario(s: ScenarioSummary | null): PlotOverlay {
 }
 
 /**
- * 紀錄標頭的參數來源:byPath = header.parameterSet.resolved[] 同一路徑的數值(紀錄自帶當時的值),
+ * 紀錄標頭的參數來源:byPath = header.parameterSet.resolved[] 同一路徑的數值(紀錄自帶當時的值;優先於標頭情境本身的數值),
  * byKey = 建置時匯入的參數集(標頭 parameterSet.path,沒有時情境宣告的 assessment.parameterSet,再沒有用預設)。
- * 核心 JSON Lines 紀錄的 header.scenario 已是解析後的數值(這兩項都用不到);教官站紀錄的 header.scenario 是情境摘要
+ * 核心 JSON Lines 紀錄的 header.scenario 已是解析後的數值,與 resolved[] 同一路徑的值相同(只有手改過的紀錄會不同,這時用 resolved[]);教官站紀錄的 header.scenario 是情境摘要
  * (走廊半寬為參數引用)且沒有 header.parameterSet,只用 byKey。
  */
 export function headerParamSources(raw: unknown, parameterSet: { path?: string; resolved?: ReadonlyArray<{ path: string; value?: unknown }> } | null | undefined): ParamSources {

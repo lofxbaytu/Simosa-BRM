@@ -120,11 +120,13 @@ describe('overlayRoute 的走廊半寬', () => {
     expect(limits(overlayRoute(routeOf(E06_TEXT), origin, { byKey: (k) => (k === 'navigation.xtd.channel_m' ? 40 : undefined) }))).toEqual([40, 40, 40, 40]);
   });
 
-  it('resolveNumberOrParam:byPath(標頭該路徑)優先於 byKey;數值不查', () => {
+  it('resolveNumberOrParam:byPath(標頭該路徑)優先於欄位本身的數值與 byKey(X3-1);byPath 沒有該路徑時數值照用、參數引用查 byKey', () => {
     const src = { byPath: (p: string) => (p === 'route.xtdLimit_m' ? 333 : undefined), byKey: () => 450 };
     expect(resolveNumberOrParam({ param: 'k' }, 'route.xtdLimit_m', src)).toBe(333);
     expect(resolveNumberOrParam({ param: 'k' }, 'route.waypoints[0].xtdLimit_m', src)).toBe(450);
-    expect(resolveNumberOrParam({ value: 12 }, 'route.xtdLimit_m', src)).toBe(12);
+    expect(resolveNumberOrParam({ value: 12 }, 'route.xtdLimit_m', src)).toBe(333);
+    expect(resolveNumberOrParam({ value: 12 }, 'route.waypoints[0].xtdLimit_m', src)).toBe(12);
+    expect(resolveNumberOrParam({ value: 12 }, 'route.xtdLimit_m', { byKey: () => 450 })).toBe(12);
     expect(resolveNumberOrParam(undefined, 'route.xtdLimit_m', src)).toBeUndefined();
   });
 });
@@ -149,14 +151,17 @@ describe('各呼叫端都拿到走廊半寬(漏傳參數來源就會失敗)', ()
     expect(limits(overlayFromHeaderScenario(session.header.scenario, session.header.parameterSet ?? null).route)).toEqual(E15);
   });
 
-  it('重播 / 報告的來源優先序(X3-1):標頭情境的數值 > 標頭 resolved[] 同一路徑 > 建置時匯入;路徑對不上只用建置時匯入', () => {
+  it('重播 / 報告的來源優先序(X3-1):標頭 resolved[] 同一路徑 > 標頭情境的數值 > 建置時匯入;路徑對不上只用後兩項', () => {
     const raw = { id: 'X', origin: e15.origin, assessment: { parameterSet: DEFAULT_PARAMETER_SET_PATH }, route: { name: 'r', xtdLimit_m: '${params:navigation.xtd.pilotage_m}', waypoints: [{ name: 'A', lat: 22.52736, lon: 120.23803 }, { name: 'B', lat: 22.53305, lon: 120.25496, xtdLimit_m: '${params:navigation.xtd.pilotage_m}' }, { name: 'C', lat: 22.54158, lon: 120.28035, xtdLimit_m: 777 }] } };
     const resolved = [
       { path: 'route.xtdLimit_m', key: 'navigation.xtd.pilotage_m', value: 333 },
       { path: 'route.waypoints[2].xtdLimit_m', key: 'navigation.xtd.pilotage_m', value: 111 },
     ];
-    // A、B 的值:A 取航線預設(標頭 333);B 是航點引用,標頭沒有它的路徑 → 建置時匯入 450;C 是數值 777(不被標頭的 111 蓋掉)
-    expect(limits(overlayFromHeaderScenario(raw, { resolved }).route)).toEqual([333, 450, 777]);
+    // A 取航線預設(標頭 333);B 是航點引用,標頭沒有它的路徑 → 建置時匯入 450;C 的標頭情境是數值 777,但 resolved[] 有它的路徑 111 → 111
+    // (審查後修正 R35-REV-2:照定案設計,紀錄的 resolved[] 優先;以前是 777)
+    expect(limits(overlayFromHeaderScenario(raw, { resolved }).route)).toEqual([333, 450, 111]);
+    // resolved[] 沒有 C 的路徑 → 標頭情境的數值 777
+    expect(limits(overlayFromHeaderScenario(raw, { resolved: resolved.slice(0, 1) }).route)).toEqual([333, 450, 777]);
     // 沒有標頭值 → 建置時匯入
     expect(limits(overlayFromHeaderScenario(raw, null).route)).toEqual([450, 450, 777]);
     // 標頭的 path 指到不存在的參數集、情境也沒宣告 → 查不到
@@ -301,6 +306,105 @@ describe('ECDIS 航跡偏差警報(建置時匯入的真實 E15,走廊 450 m)', 
     const fakeXtd = s.alarms.list().filter((a) => a.id.startsWith('f:') && a.kind === 'xtd');
     expect(fakeXtd.map((a) => a.text)).toEqual(['航跡偏差 488 m(左)超過走廊 450 m', '航跡偏差 462 m(右)超過走廊 450 m', '航跡偏差 525 m(左)超過走廊 450 m']);
     s.dispose();
+  });
+
+  // 審查後修正(R35-REV-1):核心的航線評估每 1 s 才更新,換航段後 1 s 內 state.route 是「新航段的 legIndex 配舊航段的 xtdLimit_m」。
+  // 真實核心實測(E06 漲潮起點改在 WP1 前、偏右 250 m):頁面先換段 → 走廊 50 m 成立;核心換段但門檻仍是 300 → 以前會解除;1 s 後 50 → 再成立(第二次聲響)。
+  describe('核心剛換航段的 1 s(xtdLimit_m 還是上一航段的)不用核心的值(真實 E06 漲潮:WP1 前走廊 300 m、之後 50 m)', () => {
+    const E06F_PATH = path.join(root, 'data/scenarios/E06_taichung_channel_flood.yaml');
+    const e06 = parseScenario(readFileSync(E06F_PATH, 'utf-8'), E06F_PATH);
+    const chart06 = buildChart(e06, null, AREA_FILES);
+    const [W0, W1, W2] = chart06.route!.waypoints as [OverlayRoute['waypoints'][number], OverlayRoute['waypoints'][number], OverlayRoute['waypoints'][number]];
+    /** 航段 a → b 上沿航段 along m、往右舷偏 off m 的狀態(核心 state.route 由呼叫端給)。 */
+    function stateOnLeg(t: number, a: { x: number; y: number }, b: { x: number; y: number }, along: number, off: number, route: RouteStatus): OwnShipState {
+      const len = Math.hypot(b.x - a.x, b.y - a.y);
+      const ux = (b.x - a.x) / len;
+      const uy = (b.y - a.y) / len;
+      const x = a.x + ux * along + uy * off;
+      const y = a.y + uy * along - ux * off;
+      const st = defaultState('FSB1');
+      const ll = enuToLatLon(e06.origin!, x, y);
+      st.pos = { lat: ll.lat, lon: ll.lon, x, y };
+      st.heading = 125;
+      st.cog = 125;
+      st.sog = 7;
+      st.stw = 7;
+      st.waterDepth = 20;
+      st.t = t;
+      st.tick = Math.round(t * 50);
+      st.scenario = { id: e06.id, phase: 'normal' };
+      st.route = route;
+      return st;
+    }
+    const len0 = Math.hypot(W1.x - W0.x, W1.y - W0.y);
+    /** 同一段偏航的狀態序列:t=0 頁面與核心都在航段 0(300 m);t=1 頁面越過 WP1 換段(核心仍在 0);t=2 核心換段但 xtdLimit_m 仍 300;t=3 起 50。 */
+    function sequence(): Array<{ t: number; st: OwnShipState }> {
+      const out: Array<{ t: number; st: OwnShipState }> = [{ t: 0, st: stateOnLeg(0, W0, W1, len0 - 300, 250, { legIndex: 0, xtdLimit_m: 300 }) }];
+      for (let t = 1; t < 2 - 1e-9; t += 0.02) out.push({ t, st: stateOnLeg(t, W1, W2, 30 + (t - 1) * 3.6, 250, { legIndex: 0, xtdLimit_m: 300 }) });
+      for (let t = 2; t < 3 - 1e-9; t += 0.02) out.push({ t, st: stateOnLeg(t, W1, W2, 30 + (t - 1) * 3.6, 250, { legIndex: 1, xtdLimit_m: 300 }) });
+      for (let t = 3; t <= 5 + 1e-9; t += 0.02) out.push({ t, st: stateOnLeg(t, W1, W2, 30 + (t - 1) * 3.6, 250, { legIndex: 1, xtdLimit_m: 50 }) });
+      return out;
+    }
+
+    it('警報不會「成立 → 解除 → 再成立」:count 一直是 1、文字不會出現上一航段的 300 m;門檻來源 route → core', () => {
+      expect(limits(chart06.route)).toEqual([50, 300, 50, 50]);
+      const s = newStore([e06]);
+      const sources: Array<string | null> = [];
+      for (const { t, st } of sequence()) {
+        s.onState(st);
+        const r = s.routeStatus!;
+        if (t === 0) {
+          expect(r).toMatchObject({ legIndex: 0, xtdLimit_m: 300, xtdLimitSource: 'core', xtdExceeded: false });
+          continue;
+        }
+        expect(r.legIndex, `t=${t}`).toBe(1);
+        expect(r.xtdLimit_m, `t=${t}`).toBe(50);
+        expect(s.alarms.get('xtd'), `t=${t}`).toMatchObject({ active: true, count: 1 });
+        expect(s.alarms.get('xtd')!.text, `t=${t}`).toMatch(/超過走廊 50 m$/);
+        if (sources[sources.length - 1] !== r.xtdLimitSource) sources.push(r.xtdLimitSource);
+      }
+      // 核心換段那一秒(t 2.00–2.98)仍用航線的值,t=3.00 核心更新成 50 後才改用核心的值
+      expect(sources).toEqual(['route', 'core']);
+      s.dispose();
+    });
+
+    it('第一次成立後立刻確認:核心換段的那 1 s 不會刪掉已確認的警報、不會以未確認再出現', () => {
+      const s = newStore([e06]);
+      let acked = false;
+      for (const { t, st } of sequence()) {
+        s.onState(st);
+        if (t >= 1 && !acked) {
+          s.acknowledge('xtd');
+          acked = true;
+        }
+        if (acked) expect(s.alarms.get('xtd'), `t=${t}`).toMatchObject({ active: true, acknowledged: true, count: 1 });
+      }
+      expect(s.sounder.pattern).toBeNull();
+      s.dispose();
+    });
+
+    it('只有「看到核心 legIndex 改變」之後的 1 s 不用核心值:監控建立後第一筆就是新航段時照用核心值;時間邊界 0.98 s / 1.00 s', () => {
+      const s = newStore([e06]);
+      // 頁面開啟時核心已在航段 1(第一筆不算改變)
+      s.onState(stateOnLeg(10, W1, W2, 100, 30, { legIndex: 1, xtdLimit_m: 55 }));
+      expect(s.routeStatus).toMatchObject({ legIndex: 1, xtdLimit_m: 55, xtdLimitSource: 'core' });
+      s.dispose();
+      const m = newStore([e06]);
+      m.onState(stateOnLeg(0, W0, W1, len0 - 300, 30, { legIndex: 0, xtdLimit_m: 300 }));
+      m.onState(stateOnLeg(0.5, W1, W2, 30, 30, { legIndex: 1, xtdLimit_m: 300 }));
+      expect(m.routeStatus).toMatchObject({ legIndex: 1, xtdLimit_m: 50, xtdLimitSource: 'route' });
+      m.onState(stateOnLeg(1.48, W1, W2, 34, 30, { legIndex: 1, xtdLimit_m: 300 }));
+      expect(m.routeStatus).toMatchObject({ xtdLimit_m: 50, xtdLimitSource: 'route' });
+      m.onState(stateOnLeg(1.5, W1, W2, 34, 30, { legIndex: 1, xtdLimit_m: 50 }));
+      expect(m.routeStatus).toMatchObject({ xtdLimit_m: 50, xtdLimitSource: 'core' });
+      // 參數檔不同(核心 70)也在滿 1 s 後改用核心的值
+      m.onState(stateOnLeg(1.52, W1, W2, 34, 30, { legIndex: 1, xtdLimit_m: 70 }));
+      expect(m.routeStatus).toMatchObject({ xtdLimit_m: 70, xtdLimitSource: 'core' });
+      m.dispose();
+      // effectiveXtdLimit 的 coreStale 參數
+      expect(effectiveXtdLimit(chart06.route!, 1, { legIndex: 1, xtdLimit_m: 300 }, true)).toEqual({ limit: 50, source: 'route' });
+      expect(effectiveXtdLimit(chart06.route!, 1, { legIndex: 1, xtdLimit_m: 300 })).toEqual({ limit: 300, source: 'core' });
+    });
   });
 });
 

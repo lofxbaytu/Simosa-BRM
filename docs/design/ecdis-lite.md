@@ -9,7 +9,7 @@
 | 頁面 | `src/Instruments.Web/ecdis.html`、`src/ecdis-main.ts`(Vite 多頁進入點,與 index/instructor/radar/report 同一套設定與主題) |
 | 元件 | `src/components/ecdis/`:`ecdis-app.ts`(`<brm-ecdis-app>` 版面與連線)、`chart-canvas.ts`(`<ecdis-chart>` 海圖畫布)、`toolbar.ts`、`route-panel.ts`、`target-panel.ts`、`alarm-panel.ts`、`ecdis-shared.ts`(基底、樣式、配色) |
 | 程式庫 | `src/lib/ecdis/`:`projection.ts`(投影/EBL/VRM)、`safety-depth.ts`(水深模型與安全等深線)、`route-monitor.ts`(航線監控)、`alarms.ts`(本地警報)、`chart-data.ts`(底圖組裝)、`ecdis-store.ts`(狀態容器與警報評估)、`fault-effects.ts`(只記錄故障的本頁表現,第 6.1 節) |
-| 測試 | `tests/ecdis-projection`、`ecdis-safety-depth`、`ecdis-route-monitor`、`ecdis-alarms`、`ecdis-store`、`ecdis-faults`、`ecdis-components`(vitest;後者 happy-dom);端對端 `tests/e2e/specs/06-ecdis.spec.ts` |
+| 測試 | `tests/ecdis-projection`、`ecdis-safety-depth`、`ecdis-route-monitor`、`ecdis-alarms`、`ecdis-store`、`ecdis-faults`、`ecdis-components`、`xtd-corridor`(走廊半寬與航跡偏差警報,第三十五輪)(vitest;後者 happy-dom);端對端 `tests/e2e/specs/06-ecdis.spec.ts` |
 | 外殼/啟動 | `SimosaBRM.Shell --page ecdis`(`src/Shell.Core/ShellOptions.cs`、`ShellOptionsTests`);`config/ship-laptop.json`、`config/instructor-laptop.json` 的 `web.openPages` 含 `ecdis.html` |
 
 ## 1. 範圍與分工
@@ -71,9 +71,17 @@
 `overlayRoute` 依情境 `assessment.parameterSet`(沒寫時 `data/parameters/company-procedures.yaml`,與核心 `ScenarioLoader` 相同的找檔順序)
 把引用換成數值;航點自己的值優先於航線預設(與核心 `RouteTracker.XtdLimit` 相同)。查不到(鍵不存在、值不是數值、參數集找不到)時該航段「走廊未知」,不丟錯。
 **警報門檻**:頁面目前航段與核心 `state.route.legIndex` 相同、且核心有回報 `state.route.xtdLimit_m` 時用核心的值(核心是評估依據;船上只換了參數檔而沒有重建網頁時,
-警報門檻仍與核心一致),否則用海圖上該航段的值(兩邊航段切換的那幾筆不同步時,不混用別的航段的門檻)。**海圖的走廊**一律畫建置時匯入的值。
+警報門檻仍跟核心),否則用海圖上該航段的值(兩邊航段切換的那幾筆不同步時,用頁面自己航段的值)。
+**核心剛換航段的 1 s 不用核心的值**(審查後修正 R35-REV-1):核心的航線評估每 1 s 模擬時間才更新(`SimulationEngine` 在 `Tick % _stepsPerSecond == 0` 才呼叫),
+而 `RouteTracker.Update` 先以舊航段算好 `xtdLimit_m` / `xtd_m`、最後才把 `legIndex` 加 1,所以核心換航段後的 1 s 內 `state.route` 是「新航段的 `legIndex` 配上一航段的 `xtdLimit_m`」。
+頁面記下看到核心 `legIndex` 改變的那一筆的 `state.t`,之後 `CORE_ROUTE_UPDATE_PERIOD_S`(1 s)內改用海圖上該航段的值(頁面開啟、倒帶 / 重設、換情境後的第一筆不算改變)。
+看到改變的時間不早於核心實際換段的時間,所以等滿 1 s 時核心一定已更新,最多多用海圖的值一兩筆。以前寬 → 窄的航段交界(E06 漲 / 退潮與 E06b 的 WP1:300 → 50 m;
+E20 兩檔的航段 2 → 3(0 起算):450 → 150 m),船在交界處偏出約 190 m 以上、頁面比核心先換段時,警報會「成立 → 解除 → 1 s 後再成立」(已確認的被刪掉、以未確認再響),
+兩個門檻都超過時文字在「超過走廊 300 m / 50 m」之間跳(真實核心 + Chromium 重現,E06 漲潮的複本起點改在 WP1 前、偏右 250 / 400 m);修正後同樣的條件警報一直成立、count 1、文字只有 50 m。
+在船上只換了參數檔(核心值與網頁內建不同)時,換段後這 1 s 用的是網頁內建值。**海圖的走廊**一律畫建置時匯入的值。
 重建網頁之前若核心改用別的參數集版次,教官站頁首的「參數集不一致」徽章會提示(滑鼠移上去:「網頁內建的參數集版次 X 與核心 Y 不同;航跡圖與 ECDIS 的走廊依網頁內建值」)。
-同一個解析也用在教官站航跡圖、情境編輯器內嵌圖與重播檢視(重播先用紀錄檔頭的情境與 `header.parameterSet.resolved[]`,沒有才用建置時匯入的參數集)。
+同一個解析也用在教官站航跡圖、情境編輯器內嵌圖與重播檢視(重播的優先序:紀錄檔頭 `header.parameterSet.resolved[]` 同一欄位路徑的值 > 檔頭情境本身的數值 > 建置時匯入的參數集;
+核心錄的紀錄兩者相同,只有手改過的紀錄會不同,這時照定案設計用 `resolved[]`)。
 
 ## 5. 警報(`lib/ecdis/alarms.ts`,頁面本地)
 
@@ -160,7 +168,7 @@
   E01 1.08 m、E08 1.14 m(`navigation.ukc.openSea_fraction` × 吃水)、E18 / E18b 0.72 m、E21 0.57 m(`navigation.ukc.channel_fraction` × 吃水;本頁的 1.0 m 比核心嚴);
   CPA — E03 1.0 nm(`navigation.cpa.restrictedVisibility_nm`)、E06 ×3、E07、E09、E20 ×2 0.05 nm(`navigation.cpa.channel_nm`)。
   即時模式的 CPA 警報跟核心 `cpaAlarm`(核心用解析後的值),上述 CPA 退回值影響示範模式的本頁門檻,以及 CPA 警報文字裡寫的「門檻 … nm」。
-- 走廊半寬是**建置時**匯入的參數集:改了 `data/parameters/*.yaml` 要重建網頁(`pnpm build`)才會更新海圖的走廊;沒重建時警報門檻仍跟核心(同一航段時),
+- 走廊半寬是**建置時**匯入的參數集:改了 `data/parameters/*.yaml` 要重建網頁(`pnpm build`)才會更新海圖的走廊;沒重建時警報門檻仍跟核心(同一航段時;核心剛換航段的 1 s 除外,第 4 節),
   教官站頁首出現「參數集不一致」。核心以 `--parameters` 指定別的參數集檔時網頁看不到該檔(只看得到版次不同)。
 - 目標只畫 AIS(無雷達目標疊圖;雷達 ARPA 見雷達頁);無航線規劃、無 ENC 管理、無 NMEA 輸出。
 - 效能:Canvas 2D 每筆狀態重繪(25 Hz 上限 rAF 合併),示意幾何量小;ENC 到位後需加視野裁切與圖層快取。

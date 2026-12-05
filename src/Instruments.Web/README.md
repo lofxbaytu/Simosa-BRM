@@ -179,7 +179,7 @@ Python 參考伺服器對每筆指令回 `{"type":"ack","command":…,"ok":…,"
 
 以檔案選擇器載入核心的 JSON Lines 紀錄(`src/SimCore/README.md` 第 4 節:`header` / `input` / `state` / `snapshot` / `event` / `summary` / `footer` 各行)或教官站下載的 JSON 紀錄(`src/lib/record-replay.ts` 自動判斷;未知的行種類只計數不列為錯誤,舊紀錄無 `event` / `summary` 行亦可):
 
-- 時間軸拖曳、播放/暫停(×0.25 / 1 / 4 / 16)、上一筆/下一筆;任一時刻顯示 conning 條與鳥瞰航跡圖(航跡畫到該時刻為止,疊 `header.scenario` 的航線走廊與區域(走廊半寬:檔頭情境的數值 → `header.parameterSet.resolved[]` 同一路徑 → 建置時匯入的參數集;教官站自己存的紀錄檔頭沒有 `parameterSet`,用建置時匯入的;含流場網格的流場層,k(t) 由該筆 state 反推),事件標記畫到該時刻;**目標船**取該時刻那筆 `state.targets[]`,`cpaAlarm` 紅色由 t ≤ 該時刻的事件推得,CPA/TCPA 小表在非 compact 時顯示)。
+- 時間軸拖曳、播放/暫停(×0.25 / 1 / 4 / 16)、上一筆/下一筆;任一時刻顯示 conning 條與鳥瞰航跡圖(航跡畫到該時刻為止,疊 `header.scenario` 的航線走廊與區域(走廊半寬:`header.parameterSet.resolved[]` 同一路徑 → 檔頭情境的數值 → 建置時匯入的參數集;教官站自己存的紀錄檔頭沒有 `parameterSet`,用建置時匯入的;含流場網格的流場層,k(t) 由該筆 state 反推),事件標記畫到該時刻;**目標船**取該時刻那筆 `state.targets[]`,`cpaAlarm` 紅色由 t ≤ 該時刻的事件推得,CPA/TCPA 小表在非 compact 時顯示)。
 - 時間軸上方的**事件標記**列:顏色依來源(時間表藍、評估綠、目標船黃、教官灰),warning 橙、`hardFail` / `collision` / `grounding` 紅,階段分界細線,BRM 標記黑;**倒帶標記**(`ReplayData.rewinds[]`,restore/reset 後 tick 倒退處)為橙色雙線,滑鼠停留顯示倒帶至的時刻與 tick(由 `t / header.dt` 推得)、來源時刻與丟棄的舊分支狀態/事件筆數,點擊跳至倒帶點;滑鼠停留看時刻與說明,點擊跳至。
 - 輸入事件清單(tick × header.dt 換算時間;點選跳至)、事件流(同教官站,碰墊的反覆接觸同樣合併成一列,時間軸上畫成第一次到最近一次的橫條;點選跳至)、BRM 標記(教官站紀錄才有;SimCore 紀錄不含)、講評摘要(**核心 summary 優先**,取紀錄最後一行 `summary`;顯示評分與是否通過、硬性失敗、必要事件、容許帶、故障應變、參數來源;無則本地推導,兩者皆有可並列)、header 資訊(情境、船、動力學模型、雜湊、**參數集 id/版次與已解析引用數**、評分)、略過的壞行數與未知行種類。
 - 不需核心連線;航跡圖無海圖,儀器時序曲線、語音影像同步(第 9.2 節)待後續版本。

@@ -603,7 +603,7 @@ parameters:                           # 每個 source 都必須列於 sources(Pa
 - 未使用參數集也能載入**沒有** `${params:…}` 的情境(與現況相同);有引用但未提供參數集 → 錯誤並提示 `--parameters`。
 - 解析後的情境(數值已代入)存入紀錄 `header.scenario`,`header.parameterSet` 記錄 `{id, version, path, sha256, resolved: [{path, key, value, unit, source, revision}]}`,重播不需要參數集檔案。
 - Python 參考實作:`simosa_brm/scenario.py` 加同樣的替換(字典走訪),未解析鍵同樣丟 `ValueError`;其餘評估欄位忽略。
-- 網頁端(第三十五輪):只解析**航線走廊半寬**(`route.xtdLimit_m`、`route.waypoints[].xtdLimit_m`)——`src/Instruments.Web/src/lib/parameter-set.ts` 在建置時以 `import.meta.glob` 匯入 `data/parameters/*.yaml`,依情境 `assessment.parameterSet`(沒寫用 `data/parameters/company-procedures.yaml`;先找專案根目錄、再找 `data/scenarios/`,與 `ScenarioLoader` 相同)取數值參數;查不到時當作未給、不丟錯。重播紀錄時先用 `header.scenario` 的數值與 `header.parameterSet.resolved[]`(同一欄位路徑),沒有才用建置時匯入的。其餘引用(門檻、速限、UKC、CPA、`within_s`…)網頁仍只顯示「參數 key」。參數檔改了要重建網頁;核心以 `--parameters` 指定別的檔時網頁看不到(版次不同時教官站「參數集不一致」徽章提示,第 2.5 節)。細節見 `docs/design/ecdis-lite.md` 第 4、9 節。
+- 網頁端(第三十五輪):只解析**航線走廊半寬**(`route.xtdLimit_m`、`route.waypoints[].xtdLimit_m`)——`src/Instruments.Web/src/lib/parameter-set.ts` 在建置時以 `import.meta.glob` 匯入 `data/parameters/*.yaml`,依情境 `assessment.parameterSet`(沒寫用 `data/parameters/company-procedures.yaml`;先找專案根目錄、再找 `data/scenarios/`,與 `ScenarioLoader` 相同)取數值參數;查不到時當作未給、不丟錯。重播紀錄時先用 `header.parameterSet.resolved[]`(同一欄位路徑)、再用 `header.scenario` 本身的數值,都沒有才用建置時匯入的。其餘引用(門檻、速限、UKC、CPA、`within_s`…)網頁仍只顯示「參數 key」。參數檔改了要重建網頁;核心以 `--parameters` 指定別的檔時網頁看不到(版次不同時教官站「參數集不一致」徽章提示,第 2.5 節)。細節見 `docs/design/ecdis-lite.md` 第 4、9 節。
 
 ### 2.4 載入時的靜態檢查(第 9.1 節「自動檢查」)
 
