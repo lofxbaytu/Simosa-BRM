@@ -603,6 +603,7 @@ parameters:                           # 每個 source 都必須列於 sources(Pa
 - 未使用參數集也能載入**沒有** `${params:…}` 的情境(與現況相同);有引用但未提供參數集 → 錯誤並提示 `--parameters`。
 - 解析後的情境(數值已代入)存入紀錄 `header.scenario`,`header.parameterSet` 記錄 `{id, version, path, sha256, resolved: [{path, key, value, unit, source, revision}]}`,重播不需要參數集檔案。
 - Python 參考實作:`simosa_brm/scenario.py` 加同樣的替換(字典走訪),未解析鍵同樣丟 `ValueError`;其餘評估欄位忽略。
+- 網頁端(第三十五輪):只解析**航線走廊半寬**(`route.xtdLimit_m`、`route.waypoints[].xtdLimit_m`)——`src/Instruments.Web/src/lib/parameter-set.ts` 在建置時以 `import.meta.glob` 匯入 `data/parameters/*.yaml`,依情境 `assessment.parameterSet`(沒寫用 `data/parameters/company-procedures.yaml`;先找專案根目錄、再找 `data/scenarios/`,與 `ScenarioLoader` 相同)取數值參數;查不到時當作未給、不丟錯。重播紀錄時先用 `header.scenario` 的數值與 `header.parameterSet.resolved[]`(同一欄位路徑),沒有才用建置時匯入的。其餘引用(門檻、速限、UKC、CPA、`within_s`…)網頁仍只顯示「參數 key」。參數檔改了要重建網頁;核心以 `--parameters` 指定別的檔時網頁看不到(版次不同時教官站「參數集不一致」徽章提示,第 2.5 節)。細節見 `docs/design/ecdis-lite.md` 第 4、9 節。
 
 ### 2.4 載入時的靜態檢查(第 9.1 節「自動檢查」)
 
@@ -614,6 +615,7 @@ parameters:                           # 每個 source 都必須列於 sources(Pa
 ### 2.5 版次顯示
 
 - 狀態廣播 `scenario.parameterSetVersion`(第 5.1 節);教官站標題列與簡化教官模式簡報畫面顯示;講評 `summary.parameterSet`。
+- 教官站頁首「參數集不一致」徽章(滑鼠移上去看原因):核心載入的情境與所選的不同、情境引用參數但核心沒有回報參數集版次、summary 與狀態的版次不同,或(第三十五輪)**網頁建置時匯入的參數集版次與核心不同**(「網頁內建的參數集版次 X 與核心 Y 不同;航跡圖與 ECDIS 的走廊依網頁內建值」)。
 - 主控程序啟動列印 `參數集 simosa-company-procedures 2026.10.1(sha256 …)`。
 
 ## 3. 核心執行(SimCore)
@@ -1093,7 +1095,7 @@ WebSocket 新增推送框(與 state 框同通道,以 `type` 區分;`ws-client.ts
 | `sim-event.test.ts` | `isSimEvent` 對交通/時間表/評估事件;`eventLabel` 文字 |
 | `event-merge.test.ts`、`event-merge-components.test.ts` *(第三十輪)* | 事件流合併碰墊的反覆接觸(第 6.2 節):合併規則、2 小時真實事件序列的列數與上限、倒帶截斷(與「只收到倒帶點之前的事件」的隨機差異測試)、明細保留時間、教官站紀錄版本 6 往返與舊版讀入、核心 JSON Lines 讀入;事件流元件、教官站完整 / 簡化模式、講評報告交接、重播檢視、載入情境時的框順序 |
 | `record-replay.test.ts` *(擴充)* | 含 `event`/`summary` 行的 JSON Lines 解析無錯誤;`events[]`、`summary`、`header.parameterSet`;舊檔(無 summary)仍可解析 |
-| `scenario.test.ts` *(擴充)* | `parseTimeline`、`parseRoute`、`briefing` 字串/物件;`${params:…}` 字串在教官站顯示為「參數引用(鍵)」而非 NaN(教官站不解析參數集,只顯示) |
+| `scenario.test.ts` *(擴充)* | `parseTimeline`、`parseRoute`、`briefing` 字串/物件;`${params:…}` 字串在教官站顯示為「參數引用(鍵)」而非 NaN(教官站不解析參數集,只顯示;第三十五輪起航線走廊半寬例外,見第 2.3 節與 `xtd-corridor.test.ts`) |
 | `timeline-panel.test.ts` | 狀態由事件更新;手動觸發送出 `triggerTimeline`;acknowledge 鈕送出正確 args;倒數顯示 |
 | `debrief-summary.test.ts` *(擴充)* | 有核心 summary 時顯示評分/硬性失敗/必要事件/參數來源;無時退回本地推導 |
 | `voice-script.test.ts` | 有 file → audio;無 file → speechSynthesis(mock);播放記錄 |

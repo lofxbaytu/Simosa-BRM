@@ -36,7 +36,7 @@ import { freePort } from '../support/processes.ts';
 import { ensureRunning, ensureScenario, expect, test } from '../support/fixtures.ts';
 import { CONNING_NONE, CONNING_ROLL, CONNING_TWO_ROW_ASTERN, CONNING_TWO_ROW_ROUTE, CONNING_TWO_ROW_SEA, CONNING_TWO_ROW_STATUSES, CONNING_UNDERWAY, CONNING_USUAL } from '../support/conning-values.ts';
 import { BRIDGE_LAYOUT, INSTRUCTOR_LAYOUT, REPLAY_LAYOUT, SIMPLE_RUN_LAYOUT, layoutFailures, overrideConning, probeConning, probeLayout } from '../support/layout.ts';
-import { PageErrors, dropFiles, expectConningSingleRow, expectConningTwoRows, scenarioLoadButton, selectThenModify, waitConnected } from '../support/pages.ts';
+import { PageErrors, dropFiles, expectConningSingleRow, expectConningTwoRows, scenarioLoadButton, selectThenModify, trackPlotCorridor, waitConnected } from '../support/pages.ts';
 import { VhfPeer, expectBadgeInTitle, expectJumpInsideLog, expectSameBoxes, vhfGeometry, waitFrames } from '../support/vhf.ts';
 
 /** 與 tests/SimCore.Tests/ScenarioLoadRejectionTests.cs 相同的兩個結構 error:多邊形只有 2 點、hardFail 引用不存在的區域 */
@@ -2188,4 +2188,53 @@ test('檔案拖到不接受檔案的地方(完整教官站的頁首與「即時�
   await expect(page.locator('brm-heading .hdg .value')).toHaveText(/^\d{3}$/);
   errors.expectNone();
   fs.rmSync(record, { force: true });
+});
+
+test('航跡圖的走廊(E15,半寬引用 navigation.xtd.pilotage_m = 450 m):完整教官站即時與重播檢視(標頭情境仍是參數引用的紀錄)在 1280×720 與 1366×768 畫出走廊,版面判定通過', async ({ page, env, core }) => {
+  // 第三十五輪(docs/design/ecdis-lite.md 第 9 節):修改前網頁不解析 ${params:…},教官站航跡圖與教官站存的紀錄重播都沒有走廊。
+  // 重播用 E15 核心紀錄夾具合成:header.scenario.route.xtdLimit_m 改回參數引用字串、拿掉 header.parameterSet
+  // (教官站自己存的紀錄就是這個樣子;核心紀錄的標頭已代換成數值,修改前就畫得出來)。
+  const errors = new PageErrors(page);
+  const E15 = 'E15_distraction_workload_kaohsiung';
+  const lines = fs.readFileSync(path.join(ROOT, `src/Instruments.Web/tests/fixtures/record-${E15}-core.jsonl`), 'utf8').split('\n').filter((l) => l.trim());
+  const header = JSON.parse(lines[0]!) as { kind: string; scenario: { route: { xtdLimit_m: unknown } }; parameterSet?: unknown };
+  expect(header.kind).toBe('header');
+  expect(header.scenario.route.xtdLimit_m, '核心紀錄的標頭已代換成數值').toBe(450);
+  header.scenario.route.xtdLimit_m = '${params:navigation.xtd.pilotage_m}';
+  delete header.parameterSet;
+  const record = path.join(OUT, 'tmp', 'replay-param-corridor.jsonl');
+  fs.mkdirSync(path.dirname(record), { recursive: true });
+  fs.writeFileSync(record, `${[JSON.stringify(header), ...lines.slice(1)].join('\n')}\n`);
+
+  await ensureScenario(core, E15);
+  await ensureRunning(core);
+  const WANT = [450, 450, 450, 450];
+  for (const size of [{ width: 1280, height: 720 }, { width: 1366, height: 768 }]) {
+    await test.step(`${size.width}×${size.height} 完整教官站即時`, async () => {
+      await page.setViewportSize(size);
+      // 教官站的航跡圖疊圖跟「教官站這一頁選定 / 載入的情境」(核心已在跑的情境不會自動帶入):以 ?scenario= 預選,與先前在這一頁載入相同
+      await page.goto(instructorUrl(env, { scenario: E15 }));
+      await waitConnected(page);
+      const plot = page.locator('brm-track-plot.plot');
+      await expect.poll(async () => (await trackPlotCorridor(plot)).limits, { timeout: 10_000, message: '航跡圖 overlay 各航點的走廊半寬' }).toEqual(WANT);
+      const c = await trackPlotCorridor(plot);
+      expect(c.diffPx, `航跡圖有走廊與沒有走廊的像素差(畫布 ${c.totalPx} px)`).toBeGreaterThan(200);
+      await expect(page.locator('header .param-warning'), '核心與網頁內建的參數集版次相同:沒有「參數集不一致」').toHaveCount(0);
+      expect(layoutFailures(await page.evaluate(probeLayout, INSTRUCTOR_LAYOUT)), `完整教官站 ${size.width}×${size.height}(E15)的版面問題`).toEqual([]);
+    });
+    await test.step(`${size.width}×${size.height} 重播檢視`, async () => {
+      await page.setViewportSize(size);
+      await page.goto(instructorUrl(env, { mode: 'replay' }));
+      const view = page.locator('brm-replay-view');
+      await view.locator('input.file-input').setInputFiles(record);
+      await expect(view.locator('input.slider')).toBeVisible({ timeout: 15_000 });
+      const plot = view.locator('brm-track-plot');
+      await expect.poll(async () => (await trackPlotCorridor(plot)).limits, { timeout: 10_000, message: '重播航跡圖 overlay 各航點的走廊半寬' }).toEqual(WANT);
+      const c = await trackPlotCorridor(plot);
+      expect(c.diffPx, `重播航跡圖有走廊與沒有走廊的像素差(畫布 ${c.totalPx} px)`).toBeGreaterThan(200);
+      expect(layoutFailures(await page.evaluate(probeLayout, REPLAY_LAYOUT)), `重播檢視 ${size.width}×${size.height}(E15)的版面問題`).toEqual([]);
+    });
+  }
+  fs.rmSync(record, { force: true });
+  errors.expectNone();
 });

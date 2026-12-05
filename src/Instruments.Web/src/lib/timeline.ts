@@ -1,6 +1,8 @@
 // 情境 YAML 擴充欄位的解析(設計文件 docs/design/scenario-engine.md 第 1 節):timeline(時間表)、route(航線)、
-// zones(區域)、briefing(簡報物件)與 ${params:key} 參數引用。教官站不解析參數集(核心載入時解析),
-// 只把參數引用顯示為「參數引用(鍵)」;所有解析對未知欄位寬容、缺欄位有預設、不丟例外。
+// zones(區域)、briefing(簡報物件)與 ${params:key} 參數引用。本模組不解析參數集(核心載入時解析),
+// 只把參數引用保留為 { param } 並顯示為「參數引用(鍵)」;所有解析對未知欄位寬容、缺欄位有預設、不丟例外。
+// 例外(第三十五輪):航線走廊半寬(route.xtdLimit_m、waypoints[].xtdLimit_m)的 { param } 由 lib/plot-overlay.ts 的 overlayRoute
+// 以建置時匯入的參數集(lib/parameter-set.ts)換成數值,供 ECDIS、教官站航跡圖、情境編輯器內嵌圖與重播檢視畫走廊與判航跡偏差。
 
 import { normalizeHeading } from './angles.js';
 

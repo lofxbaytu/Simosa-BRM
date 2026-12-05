@@ -259,3 +259,54 @@ export async function expectHeading(page: Page, label: string, expected: { set: 
   expect(h.mag!.valueFont, `${label}:磁羅經讀數的字級(px)比最後一列(${h.sub[1]!.font} px)大`).toBeGreaterThanOrEqual(h.sub[1]!.font + 4);
   return h;
 }
+
+/** 航跡圖(brm-track-plot)的走廊:overlay 各航點的 xtdLimit_m 與「有走廊 / 把走廊半寬拿掉」重畫的像素差。 */
+export interface TrackPlotCorridor {
+  /** overlay.route.waypoints[].xtdLimit_m(沒有 → null;第 0 點恆為起點,航段 i 的半寬在第 i+1 點) */
+  limits: Array<number | null>;
+  /** 兩次重畫之間 RGBA 有差的像素數(裝置像素) */
+  diffPx: number;
+  /** 畫布的裝置像素數 */
+  totalPx: number;
+}
+
+/**
+ * 第三十五輪(docs/design/ecdis-lite.md 第 9 節):在同一個 evaluate 裡同步重畫兩次(中間沒有狀態幀插進來)——
+ * 目前的 overlay 與各航點 xtdLimit_m 拿掉的 overlay —— 數兩張畫布不同的像素,之後還原 overlay、視圖並重畫。
+ * 航跡圖預設以自船為中心、0.6 px/m(幾百公尺見方),自船離航線遠時看不到走廊:比較時暫時把視圖移到整條航線(不跟隨、平移到航點外框中心、比例放進畫布)。
+ * draw()、zoom / follow / panX / panY 是元件的 private 成員(TypeScript 層級),頁面端照常可存取。
+ */
+export async function trackPlotCorridor(plot: Locator): Promise<TrackPlotCorridor> {
+  return plot.evaluate((host) => {
+    type Wp = { xtdLimit_m?: number | undefined };
+    type Overlay = { route?: { waypoints: Wp[] } | null } & Record<string, unknown>;
+    type Wpt = Wp & { x: number; y: number };
+    const el = host as HTMLElement & { overlay: Overlay | null; draw(): void; zoom: number; follow: boolean; panX: number; panY: number; state: { pos: { x: number; y: number } } };
+    const canvas = el.shadowRoot!.querySelector('canvas')!;
+    const ctx = canvas.getContext('2d')!;
+    const orig = el.overlay;
+    const limits = (orig?.route?.waypoints ?? []).map((w) => w.xtdLimit_m ?? null);
+    const view = { zoom: el.zoom, follow: el.follow, panX: el.panX, panY: el.panY };
+    const wps = (orig?.route?.waypoints ?? []) as Wpt[];
+    if (wps.length >= 2) {
+      const xs = wps.map((w) => w.x);
+      const ys = wps.map((w) => w.y);
+      const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+      el.follow = false;
+      el.panX = (x0 + x1) / 2 - el.state.pos.x;
+      el.panY = (y0 + y1) / 2 - el.state.pos.y;
+      el.zoom = Math.min(canvas.clientWidth / ((x1 - x0) * 1.2 + 1), canvas.clientHeight / ((y1 - y0) * 1.2 + 1));
+    }
+    el.draw();
+    const a = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    if (orig?.route) el.overlay = { ...orig, route: { ...orig.route, waypoints: orig.route.waypoints.map((w) => ({ ...w, xtdLimit_m: undefined })) } };
+    el.draw();
+    const b = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    el.overlay = orig;
+    Object.assign(el, view);
+    el.draw();
+    let diffPx = 0;
+    for (let i = 0; i < a.length; i += 4) if (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2] || a[i + 3] !== b[i + 3]) diffPx++;
+    return { limits, diffPx, totalPx: canvas.width * canvas.height };
+  });
+}
