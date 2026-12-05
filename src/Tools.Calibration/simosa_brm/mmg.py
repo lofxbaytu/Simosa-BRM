@@ -60,10 +60,6 @@ FAULT_TUG_LINE_BREAK = "tugLineBreak"
 STEERING_MODES = ("fu", "nfu", "autopilot", "emergency")
 STEERING_PUMPS = ("1", "2", "both")
 NFU_DIRECTIONS = {"port": -1, "starboard": 1, "stop": 0}
-# 主機起動空氣上限缺值時的假設值(ASSUMED:No.2 交船文件與海報沒有連續起動次數,沿用 No.1 的 19 次;第三十八輪)。
-# 與 C# StartingAir.AssumedMaxConsecutiveStarts、網頁 ship-config.ts ASSUMED_MAX_CONSECUTIVE_STARTS 相同。
-# 參考實作只輸出上限(state.engine.startsRemaining 的初值),不模擬消耗、用完時擋下與空壓機補氣(C# 才有;兩邊軌跡只在 C# 用完空氣之後才分岔)。
-ASSUMED_MAX_CONSECUTIVE_STARTS = 19
 REJECT_EMERGENCY_STEERING = "emergencySteering"  # C# CommandRejectReasons.EmergencySteering
 REJECT_AUTOPILOT_UNAVAILABLE = "autopilotUnavailable"  # C# CommandRejectReasons.AutopilotUnavailable
 # 使自動舵不可用的故障(C# SimulationEngine.AutopilotAvailable;sensors-alerts.md 第 2.3 節):行為只限啟用被拒與跳脫,
@@ -132,12 +128,6 @@ def wrap_pi(a: float) -> float:
     if a < 0:
         a += TWO_PI
     return a - math.pi
-
-
-def max_consecutive_starts(engine: dict[str, Any]) -> int:
-    """起動空氣上限(C# StartingAir.Capacity):particulars engine.maxConsecutiveStarts(> 0),缺值或 ≤ 0 時 ASSUMED 19。"""
-    v = engine.get("maxConsecutiveStarts")
-    return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 else ASSUMED_MAX_CONSECUTIVE_STARTS
 
 
 def deg360(a_rad: float) -> float:
@@ -1624,7 +1614,7 @@ class MMGShip:
             **({"currentSource": self.current_source} if self.current_source is not None else {}),
             "loading": self.sp.loading.name,
             "draft": {"fore": self.sp.loading.draft_fore_m, "aft": self.sp.loading.draft_aft_m},
-            "engine": {"state": eng_state, "startsRemaining": max_consecutive_starts(self.sp.engine), "load_pct": load_pct},
+            "engine": {"state": eng_state, "startsRemaining": int(self.sp.engine.get("maxConsecutiveStarts") or 0), "load_pct": load_pct},
             "faults": list(self.faults),
             "flags": {"frozen": self.ctl.frozen, "aground": self.aground, "collision": False},
             "steering": self.steering_json(),

@@ -51,8 +51,6 @@ public static class AlertIds
     public const string HeadingMonitor = "headingMonitor";
     /// <summary>BNWAS:第一階段 caution(視覺)、第二階段起 alarm(駕駛台聲響;第三階段另發 bnwasStage 事件)</summary>
     public const string Bnwas = "bnwas";
-    /// <summary>起動空氣低壓:主機剩餘起動次數 ≤ ceil(上限 / 3)(第三十八輪;門檻 ASSUMED,<see cref="Physics.StartingAir.LowThreshold"/>)</summary>
-    public const string StartAirLow = "startAirLow";
 }
 
 /// <summary>
@@ -103,9 +101,6 @@ public static class AlertCatalogue
         // emergencyAlarm 留給召集全船的火警 / 全船警報訊號(general alarm;本版沒有),見 docs/design/sensors-alerts.md 第 3.1 節。
         new(RecordOnlyFaultNames.FireAlarmEngineRoom, 15, AlertPriority.Alarm, AlertCategory.B, "fire", "機艙火警", "ENGINE ROOM FIRE ALARM"),
         new(RecordOnlyFaultNames.CargoHeatingFailure, 16, AlertPriority.Warning, AlertCategory.B, "cargo", "貨物加熱系統故障", "CARGO HEATING FAILURE"),
-        // 第三十八輪:起動空氣低壓在尾端追加(既有 16 筆的順序與編號不動)。門檻類(不是故障):主機剩餘起動次數 ≤ ceil(上限 / 3) 成立、高於門檻解除;
-        // 來源 engine(可轉給機控室 ecr)
-        new(AlertIds.StartAirLow, 17, AlertPriority.Warning, AlertCategory.B, "engine", "起動空氣低壓", "START AIR PRESSURE LOW"),
     };
 
     private static readonly Dictionary<string, AlertDefinition> ById = All.ToDictionary(d => d.Id, StringComparer.Ordinal);

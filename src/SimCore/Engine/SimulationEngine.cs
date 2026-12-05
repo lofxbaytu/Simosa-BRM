@@ -62,10 +62,6 @@ public sealed class SimulationEngine
     private LocalTangentPlane _projection;
     private TelegraphOrder _telegraph;
     private int? _startsRemaining;
-    /// <summary>起動空氣上限(particulars maxConsecutiveStarts;缺值 = <see cref="StartingAir.AssumedMaxConsecutiveStarts"/>);Initialize 時設定</summary>
-    private int _startsCapacity = StartingAir.AssumedMaxConsecutiveStarts;
-    /// <summary>空壓機補氣的整數累加器(每 tick 加上限,滿 RefillSeconds × 每秒步數補回 1 次;進快照,剩 0 或封鎖時進雜湊)</summary>
-    private long _startAirAccumulator;
     private TrafficManager _traffic;
     private TimelineEngine? _timeline;
     private AssessmentEngine? _assessment;
@@ -473,10 +469,7 @@ public sealed class SimulationEngine
         _radarEnvironment = ScenarioRadarEnvironmentBuilder.Build(sc, _projection);
         _radarEnvironmentPending = true;
         _externalEvents.Clear();
-        // 起動空氣:上限依 particulars(缺值用 ASSUMED 19),重設 / 載入情境回到滿
-        _startsCapacity = StartingAir.Capacity(Ship);
-        _startsRemaining = _startsCapacity;
-        _startAirAccumulator = 0;
+        _startsRemaining = Ship.Engine.MaxConsecutiveStarts;
         AttachTraffic(TrafficManager.FromScenario(sc, _projection, Options.Dt));
 
         // 情境引擎:事件序號、階段、時間表、評估、漸變(無時間表/航線/區域/規則時不追加雜湊位元組)
@@ -1342,8 +1335,7 @@ public sealed class SimulationEngine
             dbk = depthValid ? UnderKeelClearance() : 0;
         }
         _alerts.Update(Tick, new AlertInputs(_faults, _sensors.LogInvalid, Autopilot.Enabled,
-            Units.NormalizeHeadingDeg(Units.RadToDeg(Autopilot.HeadingRad)), hdg, hdgValid, _sensors.MagneticHeading(truthDeg), dbk, depthValid, _bnwas.State.Stage,
-            StartAirLow: _startsRemaining is { } n && n <= StartingAir.LowThreshold(_startsCapacity)));
+            Units.NormalizeHeadingDeg(Units.RadToDeg(Autopilot.HeadingRad)), hdg, hdgValid, _sensors.MagneticHeading(truthDeg), dbk, depthValid, _bnwas.State.Stage));
     }
 
     /// <summary>
@@ -1516,30 +1508,11 @@ public sealed class SimulationEngine
 
     private void SetRpmOrder(double rpm)
     {
-        // 由停俥起動或換向視為一次起動(啟動空氣次數,規劃書第 6.2 節;依下令計算,不看實際點火)
+        // 由停俥起動或換向視為一次起動(啟動空氣次數,規劃書第 6.2 節)
         var wasStopped = _act.RpmOrder == 0.0 || Math.Sign(_act.RpmOrder) != Math.Sign(rpm);
+        if (rpm != 0.0 && wasStopped && _startsRemaining is { } n && n > 0) _startsRemaining = n - 1;
         _act.RpmOrder = rpm;
-        // 車令回 STOP:解除起動空氣用完的封鎖(第三十八輪;與 engineStartFailure 的封鎖相同,須回 STOP 再下令)
-        if (rpm == 0.0) _act.ClearStartAir();
-        // 需要起動的車令:有空氣就消耗 1 次;剩 0 時照收(車鐘、轉速令照顯示)但點火閘不點火(ActuatorModel.StartAirUnpaid)。
-        // 已因沒有空氣而等待 / 封鎖時,換向等車令不再扣也不解除(須回 STOP)
-        else if (wasStopped && !_act.HasStartAirState && _startsRemaining is { } n)
-        {
-            if (n > 0) _startsRemaining = n - 1;
-            else _act.MarkStartAirUnpaid(_faults.Contains(FaultNames.EngineStartFailure));
-        }
     }
-
-    /// <summary>空壓機補氣(每步一次,整數累加;第三十八輪,<see cref="StartingAir.Refill"/>)。失電(blackout,只記錄的故障)時照樣補。</summary>
-    private void RefillStartAir()
-    {
-        if (_startsRemaining is not { } n) return;
-        (var remaining, _startAirAccumulator) = StartingAir.Refill(n, _startAirAccumulator, _startsCapacity, _stepsPerSecond);
-        _startsRemaining = remaining;
-    }
-
-    /// <summary>起動空氣的狀態是否要進雜湊:剩 0、或因沒有空氣而等待 / 封鎖(未用到 0 的跑法雜湊與舊版相同)。</summary>
-    private bool HashStartAir => _startsRemaining == 0 || _act.HasStartAirState;
 
     /// <summary>
     /// 環境設定(指令與時間表動作共用):ramp_s &gt; 0 時各通道自目前值線性漸變(角度最短弧)到目標值(情境引擎設計第 3.5 節),
@@ -1650,8 +1623,6 @@ public sealed class SimulationEngine
 
         // 致動器(含主機換向狀態機)先推進;MMG 模式回傳 RK4 各階段的舵角/轉速/側推,與 Python 參考實作的耦合積分一致
         // 舵機故障:舵卡住;切到 emergency(應急操舵)後舵以降低的速率再度可動(規劃書第 7.2 節操舵模式)
-        // 空壓機補氣(致動器之前;點火閘只看「這次起動有沒有空氣」,補回不會自動點火)
-        RefillStartAir();
         _act.StartFailureActive = _faults.Contains(FaultNames.EngineStartFailure);
         var controls = _act.Step(Options.Dt,
             // FU 失效:隨動迴路(fu 與自動舵)無法動舵,NFU 與應急操舵可動
@@ -1748,22 +1719,13 @@ public sealed class SimulationEngine
     private void OnStartOutcome(StartOutcome outcome)
     {
         var telegraph = ContractJson.EnumName(_telegraph);
-        if (outcome == StartOutcome.NoAir)
-        {
-            // 起動空氣用完:點火閘拒絕點火並封鎖(新事件種類;不沿用 engineStartBlocked,以免觸發以該事件播的語音與故障應變統計)
-            Raise(NewEvent(SimEventKinds.EngineStartNoAir, SimEventSources.Engine, null, null, "起動空氣用完,主機無法起動(車令回 STOP,待空壓機補氣後再下令)",
-                new { startsRemaining = _startsRemaining ?? 0, capacity = _startsCapacity, rpmOrder = _act.RpmOrder, telegraph }, visible: true));
-            return;
-        }
         if (outcome == StartOutcome.Started)
         {
             Raise(NewEvent(SimEventKinds.EngineStarted, SimEventSources.Engine, FaultNames.EngineStartFailure, null, $"主機起動(下令後 {_act.LastStartAfterSec:F0} s)",
                 new { after_s = _act.LastStartAfterSec, failedAttempts = _act.StartFailedAttempts, rpmOrder = _act.RpmOrder, telegraph }, visible: true));
             return;
         }
-        // 失敗的嘗試由遙控系統自動再試,每次再消耗 1 次;已經沒有空氣時,下一次自動再試在嘗試時刻被點火閘拒絕(engineStartNoAir)
         if (_startsRemaining is { } n && n > 0) _startsRemaining = n - 1;
-        else if (outcome == StartOutcome.Failed) _act.MarkStartAirUnpaid(_faults.Contains(FaultNames.EngineStartFailure));
         var blocked = outcome == StartOutcome.Blocked;
         Raise(NewEvent(blocked ? SimEventKinds.EngineStartBlocked : SimEventKinds.EngineStartFailed, SimEventSources.Engine, FaultNames.EngineStartFailure, null,
             blocked ? $"主機連續 {_act.StartConsecutiveFailures} 次起動失敗,起動封鎖(車令回 STOP 後再下令)" : $"主機起動失敗(第 {_act.StartConsecutiveFailures} 次),自動再試",
@@ -1792,9 +1754,6 @@ public sealed class SimulationEngine
         // 主機起動故障(engineStartFailure)只在成立或留有狀態時追加(未使用者雜湊與舊版相同)
         var hashStart = _act.StartFailureActive || _act.HasStartFailureState;
         if (hashStart) size += 8 * 8;
-        // 起動空氣只在剩 0 或因沒有空氣而等待 / 封鎖時追加(未用到 0 的跑法雜湊與舊版相同;第三十八輪)
-        var hashStartAir = HashStartAir;
-        if (hashStartAir) size += 5 * 8;
         // 岸壁效應只在情境有 banks 且動力學接受外力時追加(未使用者雜湊與舊版相同)
         var hashBank = _bank is { Active: true };
         if (hashBank) size += BankEffectModel.HashLongs * 8;
@@ -1866,14 +1825,6 @@ public sealed class SimulationEngine
             BinaryPrimitives.WriteInt64LittleEndian(buf[o..], _act.StartBlocked ? 1 : 0); o += 8;
             BinaryPrimitives.WriteInt64LittleEndian(buf[o..], BitConverter.DoubleToInt64Bits(_act.StartAttemptTimerSec)); o += 8;
         }
-        if (hashStartAir)
-        {
-            BinaryPrimitives.WriteInt64LittleEndian(buf[o..], 0x53544152_54414952); o += 8; // 區塊標記("STARTAIR")
-            BinaryPrimitives.WriteInt64LittleEndian(buf[o..], _startsRemaining ?? -1); o += 8;
-            BinaryPrimitives.WriteInt64LittleEndian(buf[o..], _startAirAccumulator); o += 8;
-            BinaryPrimitives.WriteInt64LittleEndian(buf[o..], _act.StartAirUnpaid ? 1 : 0); o += 8;
-            BinaryPrimitives.WriteInt64LittleEndian(buf[o..], _act.StartAirBlocked ? 1 : 0); o += 8;
-        }
         if (hashBank) o += _bank!.WriteHash(buf[o..]);
         if (hashWaves) o += _waves!.WriteHash(buf[o..]);
         if (hashInteraction) o += _interaction!.WriteHash(buf[o..]);
@@ -1895,8 +1846,7 @@ public sealed class SimulationEngine
         Motion = new MotionSnapshot(Motion.U, Motion.V, Motion.R, Motion.X, Motion.Y, Motion.Psi),
         Actuators = new ActuatorSnapshot(_act.RudderOrderDeg, _act.RudderDeg, _act.RpmOrder, _act.Rpm, _act.ThrusterOrder, _act.ThrusterActual,
             _act.EngineMode, _act.EngineTimerSec, _act.RpmTarget, _act.RpmTau,
-            _act.StartFailureDelayS, _act.StartFailureAttempts, _act.StartFailedAttempts, _act.StartConsecutiveFailures, _act.StartBlocked, _act.StartAttemptTimerSec,
-            _act.StartAirUnpaid, _act.StartAirBlocked),
+            _act.StartFailureDelayS, _act.StartFailureAttempts, _act.StartFailedAttempts, _act.StartConsecutiveFailures, _act.StartBlocked, _act.StartAttemptTimerSec),
         Telegraph = _telegraph,
         Environment = new EnvironmentSnapshot(
             Environment.WindTrueSpeedMps, Environment.WindTrueDirFromRad, Environment.Gustiness, Environment.GustFactor,
@@ -1912,7 +1862,6 @@ public sealed class SimulationEngine
         Faults = _faults.ToArray(),
         Aground = Aground,
         StartsRemaining = _startsRemaining,
-        StartAirAccumulator = _startAirAccumulator,
         Traffic = _traffic.CreateSnapshot(),
         Timeline = _timeline?.CreateSnapshot(Phase, _seq, _assessmentSeq, _ramps.Ramps, _phaseHistory, Ended),
         Assessment = _assessment?.CreateSnapshot(),
@@ -2026,8 +1975,6 @@ public sealed class SimulationEngine
             StartFailedAttempts = s.Actuators.StartFailedAttempts,
             StartConsecutiveFailures = s.Actuators.StartConsecutiveFailures,
             StartBlocked = s.Actuators.StartBlocked,
-            StartAirUnpaid = s.Actuators.StartAirUnpaid,
-            StartAirBlocked = s.Actuators.StartAirBlocked,
             StartAttemptTimerSec = s.Actuators.StartAttemptTimerSec,
         };
         _telegraph = s.Telegraph;
@@ -2077,9 +2024,7 @@ public sealed class SimulationEngine
         _alerts.Restore(s.Alerts);
         _bnwas.Restore(s.Bnwas, Scenario.Bnwas);
         Aground = s.Aground;
-        // 起動空氣:舊快照沒有累加器(= 0);FSB2 等上限缺值的船在第三十八輪以前的快照剩餘次數為 null → 視為滿
-        _startsRemaining = s.StartsRemaining ?? _startsCapacity;
-        _startAirAccumulator = s.StartAirAccumulator;
+        _startsRemaining = s.StartsRemaining;
         if (s.Traffic is { } ts) _traffic.Restore(ts, _projection);
         if (s.Timeline is { } tl && _timeline is not null)
         {
@@ -2216,8 +2161,7 @@ public sealed class SimulationEngine
         var ind = _sensors.Read(new SensorTruth(Units.RadToDeg(m.Psi), m.X, m.Y, truthCog, truthSog, stwKn, ukc), Tick);
         var (indLat, indLon) = ind.X == m.X && ind.Y == m.Y ? (lat, lon) : _projection.ToGeodetic(ind.X, ind.Y);
         // 起動封鎖(engineStartFailure 連續失敗)亦顯示 failed
-        // 起動空氣用完而封鎖(第三十八輪)同樣顯示 failed(主機方塊的指示與 engineStartFailure 封鎖時相同)
-        var engineState = _faults.Contains(FaultNames.MainEngine) || (_act.StartBlocked && _faults.Contains(FaultNames.EngineStartFailure)) || _act.StartAirBlocked ? EngineRunState.Failed
+        var engineState = _faults.Contains(FaultNames.MainEngine) || (_act.StartBlocked && _faults.Contains(FaultNames.EngineStartFailure)) ? EngineRunState.Failed
             : _act.Parameters.EngineStateMachine ? _act.EngineMode switch
             {
                 EngineMode.Stopped => EngineRunState.Stopped,

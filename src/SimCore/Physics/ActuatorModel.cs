@@ -29,8 +29,6 @@ public enum StartOutcome
     Failed,
     /// <summary>連續失敗達上限,起動封鎖(須車令回 STOP)</summary>
     Blocked,
-    /// <summary>起動空氣用完(下令時剩餘次數為 0、或起動失敗的自動再試沒有空氣):不點火,起動封鎖(須車令回 STOP;第三十八輪)</summary>
-    NoAir,
 }
 
 /// <summary>致動器參數(由 particulars 或 MMG 係數檔推得)。</summary>
@@ -167,57 +165,6 @@ public sealed class ActuatorModel
     /// <summary>本步點火(故障成立中)時距下令的秒數(EngineTimerSec;事件用)</summary>
     public double LastStartAfterSec { get; private set; }
 
-    // ---- 起動空氣(規劃書第 6.2 節「啟動空氣次數上限」;第三十八輪):剩餘次數與補氣由引擎管理(依下令計算消耗),
-    // 這裡只記「這次起動沒有空氣可用」與「因此封鎖」,由點火閘拒絕點火;兩者進快照,與引擎的剩餘次數、補氣累加器一起進雜湊(非預設時)
-
-    /// <summary>
-    /// 本次起動沒有空氣(引擎在需要起動的車令下達時剩餘次數為 0,或 engineStartFailure 失敗後的自動再試沒有空氣時設定):
-    /// 點火閘到達點火條件時拒絕點火並封鎖(<see cref="StartAirBlocked"/>)。主機在下令時軸仍與車令同向轉動而直接回到運轉(不經點火閘)時清除。
-    /// 車令回 STOP 時由引擎清除。
-    /// </summary>
-    public bool StartAirUnpaid { get; set; }
-    /// <summary>因起動空氣用完而封鎖(點火閘拒絕過一次;state.engine.state = failed);車令回 STOP 時由引擎清除,補氣不會自動點火</summary>
-    public bool StartAirBlocked { get; set; }
-    /// <summary>起動空氣相關的封鎖狀態是否非預設</summary>
-    public bool HasStartAirState => StartAirUnpaid || StartAirBlocked;
-
-    /// <summary>
-    /// 引擎在需要起動的車令下達、剩餘次數為 0 時呼叫(<see cref="RpmOrder"/> 已更新):記下「沒有空氣」。
-    /// 暫代模型(無換向狀態機)在故障未成立期間不更新 <see cref="EngineMode"/>/<see cref="RpmTarget"/>,這裡依目前軸轉速與車令重新設定
-    /// (與 <see cref="InjectStartFailure"/> 同理:避免沿用陳舊的「運轉中」而跳過點火閘)。
-    /// </summary>
-    /// <param name="startFailureFault">engineStartFailure 目前成立(引擎的 faults[];成立時暫代模型的點火閘每步自行維護狀態,不重設)</param>
-    public void MarkStartAirUnpaid(bool startFailureFault)
-    {
-        var wasGated = startFailureFault || HasStartAirState;
-        StartAirUnpaid = true;
-        if (!Parameters.CoupledRk4 && !wasGated) SyncExplicitEngineState();
-    }
-
-    /// <summary>車令回 STOP:解除起動空氣的封鎖(下一個需要起動的車令再依剩餘次數判斷)。</summary>
-    public void ClearStartAir()
-    {
-        StartAirUnpaid = false;
-        StartAirBlocked = false;
-    }
-
-    /// <summary>點火閘的起動空氣檢查:沒有空氣時封鎖並回報 <see cref="StartOutcome.NoAir"/>(封鎖後不再回報)。回傳 true = 拒絕點火。</summary>
-    private bool RefuseForNoAir()
-    {
-        if (StartAirBlocked) return true;
-        if (!StartAirUnpaid) return false;
-        StartAirBlocked = true;
-        LastStartOutcome = StartOutcome.NoAir;
-        LastStartAfterSec = EngineTimerSec;
-        return true;
-    }
-
-    /// <summary>主機不經點火閘回到運轉(軸仍與車令同向轉動):這次不需要起動空氣,清除「沒有空氣」(尚未封鎖時)。</summary>
-    private void RunWithoutStart()
-    {
-        if (!StartAirBlocked) StartAirUnpaid = false;
-    }
-
     /// <summary>起動故障相關狀態是否非預設(決定雜湊是否追加;未使用此故障者雜湊與舊版相同)</summary>
     public bool HasStartFailureState => StartFailureDelayS is not null || StartFailureAttempts is not null || StartFailedAttempts != 0
                                         || StartConsecutiveFailures != 0 || StartBlocked || StartAttemptTimerSec != 0.0;
@@ -267,13 +214,10 @@ public sealed class ActuatorModel
     /// </summary>
     private bool StartGate(double dt)
     {
-        // 起動空氣:已封鎖者一律不點火;故障未成立時到達點火條件即檢查,成立時在嘗試時刻(delay_s / 自動再試的起動時間之後)檢查
-        if (StartAirBlocked) return false;
-        if (!StartFailureActive) return !RefuseForNoAir();
+        if (!StartFailureActive) return true;
         if (StartBlocked) return false;
         StartAttemptTimerSec += dt;
         if (StartAttemptTimerSec < (StartFailureDelayS ?? 0.0) - 1e-9) return false;
-        if (RefuseForNoAir()) return false;
         var fails = StartFailureAttempts is { } n ? StartFailedAttempts < n : StartFailureDelayS is null;
         if (!fails)
         {
@@ -358,8 +302,7 @@ public sealed class ActuatorModel
         var target = RpmOrder;
         if (engineFailed) target = 0.0;
         else if (p.MinimumRpm is { } min && target != 0.0 && Math.Abs(target) < min) target = Math.Sign(target) * min;
-        // 點火閘:engineStartFailure 成立、或起動空氣用完(沒有空氣 / 封鎖)時經點火閘(兩者皆否時不呼叫,與舊版位元一致)
-        if (StartFailureActive || HasStartAirState) target = ExplicitStartGate(dt, target, orderZero: RpmOrder == 0.0);
+        if (StartFailureActive) target = ExplicitStartGate(dt, target, orderZero: RpmOrder == 0.0);
         Rpm += (target - Rpm) * (dt / p.RpmTimeConstantSec);
         if (Math.Abs(Rpm) < 1e-6 && target == 0.0) Rpm = 0.0;
 
@@ -389,11 +332,10 @@ public sealed class ActuatorModel
         var dir = Math.Sign(target);
         var running = (EngineMode == EngineMode.Run && Math.Sign(RpmTarget) == dir)
                       || (EngineMode is not (EngineMode.Starting or EngineMode.Reversing) && Math.Abs(Rpm) >= p.ShaftStillRpm && Math.Sign(Rpm) == dir);
-        if (running && !StartAirBlocked)
+        if (running)
         {
             EngineMode = EngineMode.Run;
             RpmTarget = target;
-            RunWithoutStart();
             return target;
         }
         if (EngineMode is not (EngineMode.Starting or EngineMode.Reversing))
@@ -454,18 +396,15 @@ public sealed class ActuatorModel
         {
             RpmTarget = cmd;
             RpmTau = p.RpmTimeConstantSec;
-            RunWithoutStart();
             return;
         }
         var shaftDir = Math.Abs(n) < small ? 0.0 : (n > 0 ? 1.0 : -1.0);
-        // 軸仍與車令同向轉動:直接回到運轉,不經點火閘(不需起動空氣);因起動空氣用完而封鎖者除外(等車令回 STOP)
-        if (shaftDir == cmdDir && !StartAirBlocked)
+        if (shaftDir == cmdDir)
         {
             EngineMode = EngineMode.Run;
             RpmTarget = cmd;
             RpmTau = p.RpmTimeConstantSec;
             EngineTimerSec = 0.0;
-            RunWithoutStart();
             return;
         }
         if (shaftDir != 0.0 || EngineMode == EngineMode.Reversing)

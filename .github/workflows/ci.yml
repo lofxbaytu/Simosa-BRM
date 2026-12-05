@@ -84,10 +84,12 @@ jobs:
         # --blame-hang-timeout:單一測試超過 6 分鐘沒有結束時中止該測試主機並列出當時正在執行的測試(否則只會看到整個步驟卡住;
         # run 86 的 SimCore.Tests 在 Windows 上卡住 17 分鐘、沒有任何線索)。不產生傾印檔(--blame-hang-dump-type none)
         run: dotnet test SimosaBRM.sln -c Release --no-build -m:1 --logger "trx;LogFileName=test.trx" --blame-hang-timeout 6m --blame-hang-dump-type none
-      - name: 關機時間測試的診斷(shutdown-diagnostics*.log)
+      - name: 測試的診斷(shutdown-diagnostics*.log、platform-diagnostics*.log)
         # 2026-12-05 起(HostGracefulStopTests / ServerShutdownTests 在 Windows 上連兩次逾時;推定為與吃 CPU 的測試平行執行造成,已改為不平行 —— WallClockBoundCollection):兩個測試類別每個關機案例
         # (不論成敗)把耗時、執行緒集區狀態、伺服端 log 與主控程序 stdout 尾段附加到 build/test-records/shutdown-diagnostics-<類別>.log;
         # 這裡把它們印出來,通過的 run 也看得到離上限多近、慢在哪一步(怎麼讀見 tests/SimCore.Tests/ServerShutdownTests.cs 的類別註解)。
+        # 同一個資料夾的 platform-diagnostics*.log 也印出來:跨作業系統確定性探針(ca3b417 的 Windows CI,E06 案例的 Linux 狀態雜湊在 Windows 不同之後加):
+        # 數學函式最後位元與各引擎在固定 tick 的狀態雜湊,拿去和開發容器(Linux)的輸出 diff(怎麼讀見 tests/SimCore.Tests/CrossPlatformDeterminismProbeTests.cs 的類別註解)。
         # 只是印出:if: always()(測試失敗也印)、continue-on-error(本步驟失敗不影響工作結果);run: 內只用 ASCII。
         if: always()
         continue-on-error: true
@@ -95,8 +97,9 @@ jobs:
         run: |
           try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
           $dir = Join-Path (Join-Path $env:GITHUB_WORKSPACE 'build') 'test-records'
-          $files = @(Get-ChildItem -LiteralPath $dir -Recurse -File -Filter 'shutdown-diagnostics*.log' -ErrorAction SilentlyContinue | Sort-Object FullName)
-          if ($files.Count -eq 0) { Write-Host "No shutdown-diagnostics*.log found under $dir"; exit 0 }
+          $files = @(Get-ChildItem -LiteralPath $dir -Recurse -File -Filter 'shutdown-diagnostics*.log' -ErrorAction SilentlyContinue) + @(Get-ChildItem -LiteralPath $dir -Recurse -File -Filter 'platform-diagnostics*.log' -ErrorAction SilentlyContinue)
+          $files = @($files | Sort-Object FullName)
+          if ($files.Count -eq 0) { Write-Host "No shutdown-diagnostics*.log or platform-diagnostics*.log found under $dir"; exit 0 }
           foreach ($f in $files) {
             Write-Host "===== $($f.FullName) ($($f.Length) bytes) ====="
             Get-Content -LiteralPath $f.FullName -Encoding utf8 | ForEach-Object { Write-Host $_ }
