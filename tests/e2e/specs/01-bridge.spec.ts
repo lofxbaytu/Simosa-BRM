@@ -7,6 +7,9 @@
 // 審查後補:顯示的內容沒有少(浪向玫瑰、船速方塊的中文標籤)、橫搖角警報等級看得到字、UKC 六個字元與沒有空白的長字串不被裁切。
 // 1366×768、1536×864 與 1093×614(conning 條兩列;船上文書筆電與教官筆電實際看到的排法):平常會出現的數值與狀態下
 // 讀數列各方塊不被方塊邊界水平或垂直裁切(第三十一輪)。審查後補:航線方塊速限的數值緊接在自己的標籤後面、擱淺時 UKC 的大字在紅底裡上下置中。
+// VHF 往上捲看舊訊息時的新訊息提示(第三十一輪;1280×720、1366×768 失電後,紀錄列壓縮成約兩則高):他站傳來文字與 DSC 時紀錄列出現
+// 「N 則新訊息 ↓」、標題列出現 DSC 徽章,面板各部分的外框不變、版面判定照舊通過、控制項點得到;超過畫面保留的 60 則時則數照樣對、
+// 使用者在看的那幾則留在原位;點提示(或按 Enter)看到最新一則、提示消失。
 import type { Locator, Page } from '@playwright/test';
 import { bridgeUrl, instructorUrl } from '../support/env.ts';
 import { ensureRunning, ensureScenario, expect, scenarioPath, test } from '../support/fixtures.ts';
@@ -16,6 +19,7 @@ import {
 } from '../support/conning-values.ts';
 import { BRIDGE_LAYOUT, layoutFailures, overrideConning, probeLayout, type ConningReport } from '../support/layout.ts';
 import { PageErrors, expectConningSingleRow, expectConningTwoRows, waitConnected } from '../support/pages.ts';
+import { VhfPeer, expectBadgeInTitle, expectJumpInsideLog, expectSameBoxes, vhfGeometry, waitFrames } from '../support/vhf.ts';
 import type { CoreClient } from '../support/ws.ts';
 
 /** E09 強制觸發全船失電,等 ≥ 2 筆警報與 ≥ 2 個故障(header 折成兩行、右欄最吃高度的情況) */
@@ -182,6 +186,155 @@ test('操船台 1280×720 與 1366×768(失電後、麥克風被拒):PTT 寫「�
     errors.expectNone();
   } finally {
     await instructor.close();
+    await restoreScenario(core, before, 'E09_blackout');
+  }
+});
+
+test('操船台 1280×720 與 1366×768(失電後):往上捲看舊訊息時他站傳來文字與 DSC,紀錄列出現「N 則新訊息 ↓」、標題列出現 DSC 徽章,版面不變、控制項點得到;點提示看到最新一則', async ({ page, env, core }) => {
+  // 第三十一輪:紀錄列貼底只在使用者沒有往上捲時生效。往上捲看先前的指示時,教官或他船又呼叫(含 DSC DISTRESS / URGENCY),原本除了紀錄列本身
+  // 沒有任何提示;壓縮時紀錄列只有約兩則高,新訊息完全在可見範圍外 —— 訓練裡會真的漏接呼叫。現在紀錄列右下角浮出「N 則新訊息 ↓」的按鈕
+  // (不佔版面),未讀裡有 DSC 時換成警告 / 警報色並寫明,標題列的副標換成徽章(任何捲動位置都看得到)。
+  // 另一站由測試端直接連 VHF 轉送伺服器(真實核心;support/vhf.ts 的 VhfPeer),超過 60 則的大量訊息才送得快。
+  const errors = new PageErrors(page);
+  const before = (await core.nextState()).scenario?.id;
+  await ensureScenario(core, 'E09_blackout');
+  const peer = await VhfPeer.join(env, 'VTS');
+  try {
+    await forceBlackout(core);
+    for (const [size, how] of [[{ width: 1280, height: 720 }, 'click'], [{ width: 1366, height: 768 }, 'Enter']] as const) {
+      await test.step(`${size.width}×${size.height}(${how === 'click' ? '滑鼠點提示' : '鍵盤 Enter'})`, async () => {
+        await page.setViewportSize(size);
+        const vhf = await openBridgeAfterBlackout(page, env);
+        const log = vhf.locator('.log');
+        const jump = vhf.locator('.log-jump');
+        const badge = vhf.locator('.unread-badge');
+        const tag = `VTS ${size.width}`;
+        const label = `操船台 ${size.width}×${size.height}`;
+        const lastVisible = async (): Promise<string> => (await vhfGeometry(vhf)).visible.at(-1) ?? '';
+        // 先有 12 則:紀錄列比可見範圍長、在底部(貼底),沒有提示
+        for (let i = 1; i <= 12; i++) peer.text(`${tag} 先前 ${i}`);
+        await expect(log.locator('.item .text', { hasText: `${tag} 先前 12` })).toHaveCount(1, { timeout: 5000 });
+        await expect.poll(lastVisible, { message: '貼底:看得到最新一則' }).toContain('先前 12');
+        await expect(jump).toHaveCount(0);
+        await expect(badge).toHaveCount(0);
+        const base = await vhfGeometry(vhf);
+        expect(base.boxes.logBox!.height, '紀錄列壓縮成約兩則高(px)').toBeLessThan(40);
+        // 往上捲:把「先前 8」那一則捲到紀錄列最上面(使用者在看「先前 8」「先前 9」)
+        await log.evaluate((el, text) => {
+          const item = [...el.querySelectorAll('.item')].find((n) => n.querySelector('.text')?.textContent?.includes(text))!;
+          el.scrollTop += item.getBoundingClientRect().top - el.getBoundingClientRect().top;
+        }, '先前 8');
+        await waitFrames(page);
+        const reading = (await vhfGeometry(vhf)).visible;
+        expect(reading.length, '往上捲之後看得到的訊息數').toBeGreaterThanOrEqual(1);
+        expect(reading[0], '往上捲之後看到的第一則').toContain('先前 8');
+        await expect(jump, '只是往上捲、沒有新訊息時不出現提示').toHaveCount(0);
+
+        // 他站傳來 2 則文字:提示寫明則數;一般訊息不動標題列
+        peer.text(`${tag} 呼叫 甲`);
+        peer.text(`${tag} 呼叫 乙`);
+        await expect(jump).toHaveText('2 則新訊息 ↓', { timeout: 5000 });
+        await expect(jump).toHaveAttribute('aria-label', '2 則新訊息;捲到最新一則');
+        await expect(badge).toHaveCount(0);
+        const plain = await vhfGeometry(vhf);
+        expectSameBoxes(plain, base, `${label}(2 則新訊息)`);
+        expectJumpInsideLog(plain, `${label}(2 則新訊息)`);
+        // DSC URGENCY → DISTRESS:提示寫明並換色,標題列出現徽章
+        peer.dsc('urgency', 'PAN PAN');
+        await expect(jump).toHaveText('3 則新訊息,含 DSC URGENCY ↓');
+        await expect(jump).toHaveClass(/dsc-urgency/);
+        await expect(badge).toHaveText('DSC 緊急');
+        peer.dsc('distress', 'MAYDAY');
+        await expect(jump).toHaveText('4 則新訊息,含 DSC DISTRESS ↓');
+        await expect(jump).toHaveClass(/dsc-distress/);
+        await expect(badge).toHaveText('DSC 遇險');
+        await expect(badge).toHaveClass(/dsc-distress/);
+        // 顏色是主題的警報色(--ob-alarm / --ob-alarm-text)
+        const colours = await vhf.evaluate((host) => {
+          const sr = host.shadowRoot!;
+          const probe = document.createElement('span');
+          probe.style.cssText = 'background: var(--ob-alarm); color: var(--ob-alarm-text)';
+          sr.appendChild(probe);
+          const want = { background: getComputedStyle(probe).backgroundColor, color: getComputedStyle(probe).color };
+          probe.remove();
+          const of = (sel: string): { background: string; color: string } => {
+            const cs = getComputedStyle(sr.querySelector(sel)!);
+            return { background: cs.backgroundColor, color: cs.color };
+          };
+          return { want, jump: of('.log-jump'), badge: of('.unread-badge') };
+        });
+        expect(colours.jump, '提示的顏色(DISTRESS = 警報色)').toEqual(colours.want);
+        expect(colours.badge, '標題列徽章的顏色(DISTRESS = 警報色)').toEqual(colours.want);
+
+        // 版面:使用者在看的那幾則沒有被捲走;面板各部分的外框與沒有提示時相同;提示在紀錄列內、沒有整個蓋住;徽章不讓標題列變高、不碰到連線藥丸
+        const g = await vhfGeometry(vhf);
+        expect(g.visible, '往上捲著時新訊息不把畫面拉回').toEqual(reading);
+        expectSameBoxes(g, base, `${label}(含 DSC 的提示)`);
+        expectJumpInsideLog(g, `${label}(含 DSC 的提示)`);
+        expectBadgeInTitle(g, base, `${label}(含 DSC 的提示)`);
+        const report = await page.evaluate(probeLayout, BRIDGE_LAYOUT);
+        expect(layoutFailures(report), `${label}(有提示與徽章)的版面問題`).toEqual([]);
+        // 真實點擊(被提示攔截時 Playwright 會失敗):頻道鈕、文字欄與送出、DISTRESS(第一次只進入待確認)→ 取消、URGENCY、PTT(點擊前檢查)
+        await vhf.locator('.channels button', { hasText: /^77$/ }).click({ trial: true });
+        await vhf.locator('button.ptt').click({ trial: true });
+        const text = vhf.locator('.text-row input');
+        await text.click();
+        await text.fill('版面測試');
+        await vhf.locator('button.send').click({ trial: true });
+        await text.fill('');
+        const distress = vhf.locator('button.distress');
+        await distress.click();
+        await expect(distress).toContainText('再按一次送出 DISTRESS');
+        await vhf.locator('.dsc button.cancel').click();
+        await vhf.locator('button.urgency').click({ trial: true });
+        await expect(jump, '操作其他控制項不影響提示').toHaveText('4 則新訊息,含 DSC DISTRESS ↓');
+
+        // 再來 48 則:紀錄共 65 則(連線訊息 + 12 + 2 + 2 + 48),畫面只留最近 60 則,最舊的 5 則(連線訊息與「先前 1–4」)被移除 ——
+        // 則數照樣對(52),使用者在看的「先前 8」「先前 9」仍在原位(節點跟著訊息走,瀏覽器把捲動位置往上調整被移除的高度)
+        for (let i = 1; i <= 48; i++) peer.text(`${tag} 連續 ${i}`);
+        await expect(jump).toHaveText('52 則新訊息,含 DSC DISTRESS ↓', { timeout: 10_000 });
+        await expect(log.locator('.item')).toHaveCount(60);
+        await expect(log.locator('.item .text').first(), '最舊的 5 則被移出畫面').toContainText('先前 5');
+        await waitFrames(page);
+        const many = await vhfGeometry(vhf);
+        expect(many.visible, '舊訊息被移出畫面之後,使用者在看的那幾則仍在原位').toEqual(reading);
+        expectSameBoxes(many, base, `${label}(52 則新訊息)`);
+        expectJumpInsideLog(many, `${label}(52 則新訊息)`);
+
+        // 點提示(或在提示上按 Enter):捲到最新一則,提示與徽章消失,版面仍相同
+        if (how === 'click') await jump.click();
+        else {
+          await jump.focus();
+          await page.keyboard.press('Enter');
+        }
+        await expect(jump).toHaveCount(0);
+        await expect(badge).toHaveCount(0);
+        await expect.poll(lastVisible, { message: '點提示之後看得到最新一則' }).toContain('連續 48');
+        const after = await vhfGeometry(vhf);
+        expectSameBoxes(after, base, `${label}(點提示之後)`);
+        expect(layoutFailures(await page.evaluate(probeLayout, BRIDGE_LAYOUT)), `${label}(點提示之後)的版面問題`).toEqual([]);
+        // 回到貼底:再來一則直接看得到,不出現提示
+        peer.text(`${tag} 之後`);
+        await expect.poll(lastVisible, { message: '回到貼底後新訊息直接看得到' }).toContain('之後');
+        await expect(jump).toHaveCount(0);
+        // 再往上捲、對方再送一則:則數從 1 算起。滑鼠停在提示上滾動(提示蓋住的那一角)捲的是紀錄列;自己捲回底部,提示就消失
+        await log.evaluate((el) => (el.scrollTop = 0));
+        await waitFrames(page);
+        peer.text(`${tag} 最後`);
+        await expect(jump).toHaveText('1 則新訊息 ↓', { timeout: 5000 });
+        const jb = (await jump.boundingBox())!;
+        await page.mouse.move(jb.x + jb.width / 2, jb.y + jb.height / 2);
+        await page.mouse.wheel(0, 40);
+        await expect.poll(async () => (await vhfGeometry(vhf)).log.scrollTop, { message: '滑鼠在提示上滾動,捲的是紀錄列(scrollTop)' }).toBeGreaterThan(0);
+        await expect(jump, '還沒捲到底,提示還在').toHaveText('1 則新訊息 ↓');
+        await page.mouse.wheel(0, 5000);
+        await expect(jump, '自己捲回底部,提示消失').toHaveCount(0);
+        await expect.poll(lastVisible, { message: '捲回底部後看得到最新一則' }).toContain('最後');
+      });
+    }
+    errors.expectNone();
+  } finally {
+    peer.close();
     await restoreScenario(core, before, 'E09_blackout');
   }
 });

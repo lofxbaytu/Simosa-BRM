@@ -55,6 +55,10 @@ idle ──pttDown(已 join)──► transmitting ──pttUp──► idle(記
 - 狀態機只回傳效果(送訊息、開始/停止擷取與播放、記錄),由 `VhfClient` 接上 WebSocket、`getUserMedia`/`MediaRecorder` 與播放器;瀏覽器 API 全部可注入,vitest 以假物件驗證。
 - 放開 PTT 時先停錄音、等最後一片送出,再送 `pttEnd`(尾音不遺失;伺服器在 `pttEnd` 前仍轉送)。
 - 斷線:回 idle、停止擷取/播放、指數退避 1 → 5 s 重連並重新 `join`(頻道/守聽沿用)。
+- 面板的訊息紀錄列(`components/vhf-panel.ts`;不在狀態機裡):由舊到新排列、貼底,畫面只留最近 60 則(狀態機留 200 則)。使用者往上捲看舊訊息時不拉回;
+  這時他站傳來的訊息(文字、通話紀錄、DSC)以紀錄列右下角的「N 則新訊息 ↓」按鈕提示,未讀裡有 DSC DISTRESS / URGENCY 時按鈕換成警報 / 警告色並寫明、
+  標題列的副標換成「DSC 遇險」/「DSC 緊急」的徽章;自己送出訊息(文字、通話、DSC)後回到最新一則(第三十一輪;規則、版面量測與限制在 `docs/design/web-layout.md` 第 2.1、6 節)。
+  DSC 沒有聲音、不進警報面板(它不是核心的警報);教官站另在事件流看得到(第 4 節)。
 
 ## 4. 紀錄與講評
 

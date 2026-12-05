@@ -23,6 +23,9 @@
 // conning 條兩列(視窗 ≤ 1900 px;第三十一輪):完整教官站 1366×768 / 1536×864(另 1536×730 與 1900×700)合成的平常數值與狀態、
 // 教官站按「凍結」後駕駛台與教官站的時間方塊(真實流程)、重播檢視載入有流場與航線的夾具(E06b),讀數列各方塊不被方塊邊界水平或垂直裁切。
 // 審查後補:方塊寬度剛好在排法門檻上緣的兩種視窗(1550×872 的 13 格:風方塊;1813×1020 的 10 格:艏側推)、UKC 兩欄時數值緊接在自己的標籤後面。
+// VHF 往上捲看舊訊息時的新訊息提示(第三十一輪;完整教官站 1366×768):操船台(另一個頁面)傳來文字、DSC URGENCY 與通話時,紀錄列出現
+// 「N 則新訊息 ↓」、標題列出現 DSC 徽章(對方發話中、標題列最擠時也不折行),面板各部分的外框不變、版面判定通過;
+// 在提示上按空白鍵是捲到最新一則、不是發話,提示消失後空白鍵照常是 PTT。
 import fs from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -34,6 +37,7 @@ import { ensureRunning, ensureScenario, expect, test } from '../support/fixtures
 import { CONNING_NONE, CONNING_ROLL, CONNING_TWO_ROW_ASTERN, CONNING_TWO_ROW_ROUTE, CONNING_TWO_ROW_SEA, CONNING_TWO_ROW_STATUSES, CONNING_UNDERWAY, CONNING_USUAL } from '../support/conning-values.ts';
 import { BRIDGE_LAYOUT, INSTRUCTOR_LAYOUT, REPLAY_LAYOUT, SIMPLE_RUN_LAYOUT, layoutFailures, overrideConning, probeConning, probeLayout } from '../support/layout.ts';
 import { PageErrors, dropFiles, expectConningSingleRow, expectConningTwoRows, scenarioLoadButton, selectThenModify, waitConnected } from '../support/pages.ts';
+import { VhfPeer, expectBadgeInTitle, expectJumpInsideLog, expectSameBoxes, vhfGeometry, waitFrames } from '../support/vhf.ts';
 
 /** 與 tests/SimCore.Tests/ScenarioLoadRejectionTests.cs 相同的兩個結構 error:多邊形只有 2 點、hardFail 引用不存在的區域 */
 const INVALID_INLINE = {
@@ -236,6 +240,123 @@ test('完整教官站 1366×768、1536×864 與 1920×1080:控制項不被蓋住
   } finally {
     // 不論斷言結果:核心恢復執行、時間倍率回 1(後面的案例各自以 ensureScenario 載入需要的情境)
     core.send({ type: 'timeScale', value: 1 });
+    await ensureRunning(core);
+  }
+});
+
+test('完整教官站 1366×768:往上捲看舊訊息時操船台傳來文字、DSC 與通話,VHF 紀錄列出現「N 則新訊息 ↓」、標題列出現 DSC 徽章,版面不變;在提示上按空白鍵是捲到最新一則、不是發話', async ({ page, env, core }) => {
+  // 第三十一輪:教官在 VHF 面板往上捲看先前的對話時,學員(操船台)又呼叫或送 DSC,原本只有紀錄列最下面多一則(看不到)。
+  // 教官站的面板不壓縮(紀錄列 150 px),右欄 320 px 是三個頁面裡最窄的:對方發話中標題列寫「RX bridge CH16」時最擠,
+  // 徽章疊在副標的位置上、不佔寬度,所以標題列不折行。面板原本以空白鍵當 PTT:焦點在提示上時空白鍵要交給按鈕(捲到最新一則),不發話。
+  // 1366×768 的完整教官站,VHF 面板大半在右欄的捲動範圍下面(原本就是;右欄自己捲動):以滑鼠座標操作前先把它捲進可見範圍,
+  // 跑整頁的版面判定前把右欄捲回最上面(判定的「事件串流清單不捲動就看得到」是對沒有捲動的頁面說的)。
+  const errors = new PageErrors(page);
+  // 情境固定在 E13(拖船、錨、繫纜、泊位面板都有;上一個版面案例已經載入,單獨執行時由測試端載入),版面判定的結果才不隨前面的案例而變
+  await ensureScenario(core, 'E13_tug_berthing_mailiao');
+  await ensureRunning(core);
+  const peer = await VhfPeer.join(env, 'VTS');
+  const bridge = await page.context().newPage();
+  try {
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.goto(instructorUrl(env));
+    await waitConnected(page);
+    const vhf = page.locator('brm-vhf');
+    await expect(vhf.locator('.status .pill')).toHaveText('已連線', { timeout: 15_000 });
+    await bridge.goto(bridgeUrl(env));
+    await waitConnected(bridge);
+    const vhfB = bridge.locator('brm-vhf');
+    await expect(vhfB.locator('.status .pill')).toHaveText('已連線', { timeout: 15_000 });
+    const log = vhf.locator('.log');
+    const jump = vhf.locator('.log-jump');
+    const badge = vhf.locator('.unread-badge');
+    const ptt = vhf.locator('button.ptt');
+    const ownCalls = vhf.locator('.log .item.tx[data-kind="call"]');
+    const lastVisible = async (): Promise<string> => (await vhfGeometry(vhf)).visible.at(-1) ?? '';
+    const label = '完整教官站 1366×768';
+
+    // 教官先按一次 PTT(滑鼠):取得麥克風授權(之後按下就立刻發話),留下一則本站的通話紀錄
+    await vhf.locator('.dsc').scrollIntoViewIfNeeded();
+    const pb = (await ptt.boundingBox())!;
+    await page.mouse.move(pb.x + pb.width / 2, pb.y + pb.height / 2);
+    await page.mouse.down();
+    await expect(ptt).toHaveClass(/transmitting/, { timeout: 10_000 });
+    await page.mouse.up();
+    await expect(ownCalls).toHaveCount(1, { timeout: 5000 });
+    // 先有 12 則(紀錄列到達最大高度並可捲動):在底部,沒有提示
+    for (let i = 1; i <= 12; i++) peer.text(`VTS 先前 ${i}`);
+    await expect.poll(lastVisible, { message: '貼底:看得到最新一則' }).toContain('先前 12');
+    await expect(jump).toHaveCount(0);
+    const base = await vhfGeometry(vhf);
+    expect(base.log.scrollHeight, '紀錄列可以捲動').toBeGreaterThan(base.log.clientHeight);
+
+    // 往上捲到最上面;操船台送一則文字(真實的另一站)
+    await log.evaluate((el) => (el.scrollTop = 0));
+    await waitFrames(page);
+    await vhfB.locator('.text-row input').fill('Instructor, bridge, request pilot');
+    await vhfB.locator('.text-row button.send').click();
+    await expect(jump).toHaveText('1 則新訊息 ↓', { timeout: 5000 });
+    await expect(badge).toHaveCount(0);
+    // 操船台送 DSC URGENCY(二次確認)
+    await vhfB.locator('button.urgency').click();
+    await vhfB.locator('button.urgency').click();
+    await expect(jump).toHaveText('2 則新訊息,含 DSC URGENCY ↓', { timeout: 5000 });
+    await expect(jump).toHaveClass(/dsc-urgency/);
+    await expect(badge).toHaveText('DSC 緊急');
+    // 操船台按住 PTT:教官站的狀態燈寫「RX bridge CH16」(標題列最擠的時候)—— 標題列沒有變高或折行,徽章沒有碰到連線藥丸
+    const bb = (await vhfB.locator('button.ptt').boundingBox())!;
+    await bridge.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2);
+    await bridge.mouse.down();
+    await expect(vhf.locator('.lamp')).toContainText('RX bridge CH16', { timeout: 10_000 });
+    expectBadgeInTitle(await vhfGeometry(vhf), base, `${label}(對方發話中)`);
+    await bridge.mouse.up();
+    // 對方的通話紀錄也算一則
+    await expect(jump).toHaveText('3 則新訊息,含 DSC URGENCY ↓', { timeout: 10_000 });
+    await expect(vhf.locator('.lamp')).toHaveText('守聽');
+
+    // 版面:沒有被拉回;面板各部分的外框與沒有提示時相同;提示在紀錄列內;完整教官站的版面判定通過
+    const g = await vhfGeometry(vhf);
+    expect(g.log.scrollTop, '往上捲著時新訊息不把畫面拉回').toBe(0);
+    expectSameBoxes(g, base, `${label}(有提示與徽章)`, { relative: true });
+    expectJumpInsideLog(g, `${label}(有提示與徽章)`);
+    expectBadgeInTitle(g, base, `${label}(有提示與徽章)`);
+    await page.locator('.col.right').evaluate((el) => (el.scrollTop = 0));
+    await waitFrames(page);
+    expect(layoutFailures(await page.evaluate(probeLayout, INSTRUCTOR_LAYOUT)), `${label}(有提示與徽章)的版面問題`).toEqual([]);
+    await expect(jump, '右欄捲回最上面不影響提示').toHaveText('3 則新訊息,含 DSC URGENCY ↓');
+    // 真實點擊(被提示攔截時 Playwright 會失敗):文字欄、送出、DSC、守聽選單(點擊前檢查)
+    const text = vhf.locator('.text-row input');
+    await text.click();
+    await text.fill('版面測試');
+    await vhf.locator('button.send').click({ trial: true });
+    await text.fill('');
+    await vhf.locator('button.distress').click({ trial: true });
+    await vhf.locator('button.urgency').click({ trial: true });
+    await vhf.locator('.watch select').click({ trial: true });
+
+    // 鍵盤:由音量滑桿按 Tab 走得到提示(中間可能先停在可捲動的紀錄列);在提示上按空白鍵 —— 不發話,放開時捲到最新一則
+    await vhf.locator('.volume input').focus();
+    for (let i = 0; i < 2 && !(await jump.evaluate((el) => el.matches(':focus'))); i++) await page.keyboard.press('Tab');
+    await expect(jump).toBeFocused();
+    await page.keyboard.down('Space');
+    await waitFrames(page, 3);
+    await expect(ptt, '在提示上按住空白鍵時不發話').not.toHaveClass(/transmitting/);
+    await expect(ptt).toHaveText('PTT CH16');
+    await page.keyboard.up('Space');
+    await expect(jump).toHaveCount(0);
+    await expect(badge).toHaveCount(0);
+    await expect.poll(lastVisible, { message: '在提示上按空白鍵之後看得到最新一則(對方的通話紀錄)' }).toContain('bridge 發話');
+    await expect(ownCalls, '沒有多出本站的通話紀錄').toHaveCount(1);
+    await expect(log, '提示消失後焦點在紀錄列(可以用方向鍵捲)').toBeFocused();
+    expectSameBoxes(await vhfGeometry(vhf), base, `${label}(提示消失後)`, { relative: true });
+    // 提示消失後空白鍵照常是 PTT
+    await page.keyboard.down('Space');
+    await expect(ptt).toHaveClass(/transmitting/, { timeout: 10_000 });
+    await page.keyboard.up('Space');
+    await expect(ownCalls).toHaveCount(2, { timeout: 5000 });
+    errors.expectNone();
+  } finally {
+    peer.close();
+    await bridge.close();
     await ensureRunning(core);
   }
 });
