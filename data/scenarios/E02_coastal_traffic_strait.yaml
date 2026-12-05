@@ -95,7 +95,7 @@ timeline:
     when: { type: time, atLeast: 600 }
     actions:
       - voiceScript: { role: lookout, channel: bridge, text: "報告,左舷前方那艘貨輪 X1,方位一直沒變,距離大約兩浬,看不出有讓路。", lang: zh-TW }
-      - message: { to: instructor, text: "X1(讓路船)不採取行動:觀察五短聲/燈號警告、通知船長、依第 17 條 (a)(ii) 行動(避免向左轉)。學員若以自動舵改設定航向向右改向(系統不自動計入直航船行動),請按「口頭」確認", severity: warning }
+      - message: { to: instructor, text: "X1(讓路船)不採取行動:觀察五短聲/燈號警告、通知船長、依第 17 條 (a)(ii) 行動(避免向左轉)。學員以自動舵改設定航向(≥ 1°)、舵令或車令行動會自動記為直航船行動,方向(應避免向左轉)與幅度是否恰當仍由教官判斷;以其他方式行動時請按「口頭」確認", severity: warning }
   - id: overtakingAndFishing
     name: T+25 追越船與漁船群
     phase: emergency
@@ -157,9 +157,10 @@ assessment:
       latePenaltyPer_s: 0.05
     - id: standOnAction
       after: { event: timelineTriggered, itemId: crossingNoAction }
-      # 自動舵改設定航向(核心觀察 autopilotHeading)尚未列入 expect 名稱(需核心 ExpectSpec.SimpleNames 與 schema 同步加入);在那之前由教官以「口頭」確認,
+      # 自動舵改設定航向(autopilotHeading:啟用中改 ≥ 1°,學員站或教官站;第三十七輪起)會自動記到;與 rudderOrder 一樣沒有方向與幅度條件,
+      # 是否向右、幅度是否明顯(第 17 條 (a)(ii)、(c))由教官判斷。口頭確認保留為備援(例如以其他方式行動)。
       # X1 的 encounterFirstAction 通常已被讓 X2 的行動用掉(一次行動同時記給所有進行中的會遇)
-      expect: { any: [ rudderOrder, telegraphChange, rpmOrder, autopilotOff, { event: { kind: encounterFirstAction, targetId: X1 } }, { acknowledge: { kind: verbal } } ] }
+      expect: { any: [ rudderOrder, autopilotHeading, telegraphChange, rpmOrder, autopilotOff, { event: { kind: encounterFirstAction, targetId: X1 } }, { acknowledge: { kind: verbal } } ] }
       within_s: "${params:navigation.encounter.standOnAction_s}"
       penalty: 10
       latePenaltyPer_s: 0.05

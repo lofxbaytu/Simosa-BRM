@@ -317,11 +317,14 @@ public class ScenarioLibraryReviewTests
     // ------------------------------------------------------------------ E02
 
     /// <summary>
-    /// 審查發現 4:直航船在自動舵下以改設定航向向右改向(第 17 條 (a)(ii)),核心目前不把 autopilotHeading 列為 expect;
-    /// 情境改為接受教官的「口頭」確認(acknowledge verbal),教官提示寫明此用法。腳本同作者 E02 腳本,只把 t = 620 的 HAH 換成自動舵 020°(右轉 30°)。
+    /// 審查發現 4:直航船在自動舵下以改設定航向向右改向(第 17 條 (a)(ii))。第三十七輪起 expect 接受 autopilotHeading(學員站或教官站在自動舵啟用中改 ≥ 1°),
+    /// t = 620 的自動舵 350 → 020 就自動記到(dt ≈ 20 s);口頭確認(acknowledge verbal)保留為備援:沒有改自動舵、教官在 t = 630 按「口頭」時照舊以口頭達成。
+    /// 腳本同作者 E02 腳本,只把 t = 620 的 HAH 換成自動舵 020°(右轉 30°)。修改前:autopilotAlteration = true 時 By 為 acknowledge:verbal(t = 630 才達成)。
     /// </summary>
-    [Fact]
-    public void E02_StandOnAutopilotAlterationCountsWithInstructorConfirmation()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void E02_StandOnAutopilotAlterationCountsAutomatically_VerbalStaysAsFallback(bool autopilotAlteration)
     {
         var reported = false;
         var (e, ev, path) = Run(E02, 3400, (eng, events, t) =>
@@ -332,8 +335,8 @@ public class ScenarioLibraryReviewTests
                 case 90: eng.Enqueue(SimCommand.Autopilot(true, 60)); break;
                 case 420: eng.Enqueue(SimCommand.Autopilot(true, 350)); break;
                 case 610: eng.Enqueue(SimCommand.Acknowledge("callMaster")); break;
-                case 620: eng.Enqueue(SimCommand.Autopilot(true, 20)); break;      // 直航船以自動舵向右改向 30°
-                case 630: eng.Enqueue(SimCommand.Acknowledge("verbal", note: "直航船行動:自動舵 350 → 020 向右改向")); break;   // 教官確認
+                case 620: if (autopilotAlteration) eng.Enqueue(SimCommand.Autopilot(true, 20)); break;      // 直航船以自動舵向右改向 30°
+                case 630: eng.Enqueue(SimCommand.Acknowledge("verbal", note: "直航船行動")); break;   // 教官確認(備援)
                 case 1510: eng.Enqueue(SimCommand.Telegraph(TelegraphOrder.HAH)); break;
                 case 1650: eng.Enqueue(SimCommand.Autopilot(true, 40)); break;
                 case 2410: eng.Enqueue(SimCommand.Acknowledge("verbal", note: "VHF 干擾:不同意右舷對右舷")); break;
@@ -350,11 +353,23 @@ public class ScenarioLibraryReviewTests
         Dump(ev, s);
         var r = Req(s, "standOnAction");
         Assert.Equal("met", r.State);
-        Assert.Equal("acknowledge:verbal", r.By);
-        Assert.InRange(r.DtS!.Value, 25, 35);
+        if (autopilotAlteration)
+        {
+            Assert.Equal("autopilotHeading", r.By);
+            Assert.InRange(r.DtS!.Value, 15, 25);
+        }
+        else
+        {
+            Assert.Equal("acknowledge:verbal", r.By);
+            Assert.InRange(r.DtS!.Value, 25, 35);
+        }
         Assert.Equal("met", Req(s, "vhfChallenge").State);
-        // 情境提示:教官訊息寫明自動舵改向時以「口頭」確認
+        // 情境:expect 有 autopilotHeading 與口頭備援;教官訊息寫明自動舵改航向會自動記到、方向與幅度由教官判斷、其他方式按「口頭」
+        var rule = Load(E02).Assessment!.Required.Single(x => x.Id == "standOnAction");
+        Assert.Contains(rule.Expect.Leaves(), l => l.Name == ActionKinds.AutopilotHeading);
+        Assert.Contains(rule.Expect.Leaves(), l => l.Acknowledge?.Kind == "verbal");
         var msg = Load(E02).Timeline.Single(t => t.Id == "crossingNoAction").Actions.Single(a => a.Kind == "message").Payload.GetProperty("text").GetString();
+        Assert.Contains("自動舵改設定航向", msg);
         Assert.Contains("口頭", msg);
         AssertReplays(path!);
     }

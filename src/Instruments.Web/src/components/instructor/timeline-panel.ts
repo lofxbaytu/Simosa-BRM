@@ -143,17 +143,20 @@ export function requiredCountdowns(rules: AssessmentRules, events: readonly SimE
   });
 }
 
+/** 必要事件 expect 動作名稱的中文標籤(鍵與 scenario-editor.ts EXPECT_ACTIONS、scenario.schema.json expectSpec 的 enum 相同;tests/expect-names.test.ts 把關)。 */
+export const EXPECT_LABEL: Readonly<Record<string, string>> = {
+  rudderOrder: '舵令',
+  telegraphChange: '車令',
+  rpmOrder: '轉速令',
+  thrusterOrder: '側推',
+  steeringModeChange: '切換操舵模式',
+  autopilotOn: '自動舵開',
+  autopilotOff: '自動舵關',
+  autopilotHeading: '自動舵改航向',
+  acknowledge: '確認',
+};
+
 function expectLabel(items: ExpectItem[]): string {
-  const EXPECT_LABEL: Record<string, string> = {
-    rudderOrder: '舵令',
-    telegraphChange: '車令',
-    rpmOrder: '轉速令',
-    thrusterOrder: '側推',
-    steeringModeChange: '切換操舵模式',
-    autopilotOn: '自動舵開',
-    autopilotOff: '自動舵關',
-    acknowledge: '確認',
-  };
   return items
     .map((it) => (it.type === 'action' ? (EXPECT_LABEL[it.name] ?? it.name) : it.type === 'acknowledge' ? `確認:${ACK_KIND_LABEL[it.kind] ?? it.kind}` : `事件 ${it.kind}${it.itemId ? ` ${it.itemId}` : ''}`))
     .join(' / ');

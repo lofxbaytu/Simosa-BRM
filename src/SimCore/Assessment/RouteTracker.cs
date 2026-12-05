@@ -66,12 +66,11 @@ public sealed class RouteTracker
 
     public string? NextWaypointName => State.Complete || State.LegIndex + 1 >= _route.Waypoints.Count ? null : _route.Waypoints[State.LegIndex + 1].Name;
 
-    /// <summary>每秒更新;事件經 <paramref name="raise"/>(kind, data)。</summary>
-    public void Update(Situation sit, Action<string, string?, object?> raise)
+    /// <summary>自船相對航段 <paramref name="leg"/> 的幾何:沿航跡距離 s、航跡偏差 xtd(右正)、到 B 的距離與方位、航段長與航段航向。</summary>
+    private readonly record struct LegGeometry(double S, double Xtd, double DistToB, double BearingToB, double Len, double LegCourse);
+
+    private LegGeometry Geometry(int leg, double x, double y)
     {
-        var st = State;
-        if (st.Complete || LegCount == 0) { st.Xtd = null; return; }
-        var leg = st.LegIndex;
         var (ax, ay) = _wp[leg];
         var (bx, by) = _wp[leg + 1];
         var dx = bx - ax;
@@ -79,22 +78,48 @@ public sealed class RouteTracker
         var len = Math.Sqrt(dx * dx + dy * dy);
         var ux = dx / len;
         var uy = dy / len;
-        var px = sit.X - ax;
-        var py = sit.Y - ay;
+        var px = x - ax;
+        var py = y - ay;
         var s = px * ux + py * uy;
         var xtd = px * uy - py * ux; // 右舷法線 (uy, −ux)
-        var distToB = Math.Sqrt((bx - sit.X) * (bx - sit.X) + (by - sit.Y) * (by - sit.Y));
+        var distToB = Math.Sqrt((bx - x) * (bx - x) + (by - y) * (by - y));
+        var bearing = Units.NormalizeHeadingDeg(Units.RadToDeg(Math.Atan2(bx - x, by - y)));
+        var legCourse = Units.NormalizeHeadingDeg(Units.RadToDeg(Math.Atan2(ux, uy)));
+        return new LegGeometry(s, xtd, distToB, bearing, len, legCourse);
+    }
+
+    /// <summary>
+    /// 對外回報(state.route / NMEA / 紀錄的 state 行)的航段欄位:Xtd、DistanceToWpM、BearingToWpDeg、LegCourseDeg、XtdLimitM、SpeedLimitKn。
+    /// 評估的取樣與累計(OffRoute、XtdExceeded、SumAbsXtd 等)不經過這裡。
+    /// </summary>
+    private void SetBroadcast(RouteState st, int leg, in LegGeometry g)
+    {
+        var limit = XtdLimit(leg);
+        st.Xtd = g.Xtd;
+        st.DistanceToWpM = g.DistToB;
+        st.BearingToWpDeg = g.BearingToB;
+        st.LegCourseDeg = g.LegCourse;
+        st.XtdLimitM = double.IsFinite(limit) ? limit : null;
+        st.SpeedLimitKn = SpeedLimit(leg);
+    }
+
+    /// <summary>每秒更新;事件經 <paramref name="raise"/>(kind, data)。</summary>
+    public void Update(Situation sit, Action<string, string?, object?> raise)
+    {
+        var st = State;
+        if (st.Complete || LegCount == 0) { st.Xtd = null; return; }
+        var leg = st.LegIndex;
+        var g = Geometry(leg, sit.X, sit.Y);
+        var s = g.S;
+        var xtd = g.Xtd;
+        var distToB = g.DistToB;
+        var len = g.Len;
         var wpB = _route.Waypoints[leg + 1];
         var radius = wpB.ArrivalRadiusM ?? _defaultArrivalRadius;
         var limit = XtdLimit(leg);
-        var legCourse = Units.NormalizeHeadingDeg(Units.RadToDeg(Math.Atan2(ux, uy)));
+        var legCourse = g.LegCourse;
 
-        st.Xtd = xtd;
-        st.DistanceToWpM = distToB;
-        st.BearingToWpDeg = Units.NormalizeHeadingDeg(Units.RadToDeg(Math.Atan2(bx - sit.X, by - sit.Y)));
-        st.LegCourseDeg = legCourse;
-        st.XtdLimitM = double.IsFinite(limit) ? limit : null;
-        st.SpeedLimitKn = SpeedLimit(leg);
+        SetBroadcast(st, leg, g);
         st.OffRoute = Math.Abs(xtd) > 5.0 * Units.MetresPerNauticalMile;
 
         // 累計
@@ -149,6 +174,11 @@ public sealed class RouteTracker
             return;
         }
         st.LegIndex = leg + 1;
+        // 換航段的這一次就把對外回報的航段欄位改成新航段的值(第三十七輪 S4;修改前要等下一次 Update(1 s 後),這 1 s 內 state.route 是
+        // 「新航段的 legIndex / nextWaypoint 配舊航段的 xtd_m、xtdLimit_m、距離、方位、航段航向、速限」)。上面對舊航段的取樣與累計
+        // (Samples、SumAbsXtd、MaxAbsXtd、走廊外時間、偏航事件、OffRoute)照舊算在舊航段,不重算;狀態雜湊只含 LegIndex,不受影響。
+        // 時間表的 xtd 條件(TimelineEngine 讀 State.Xtd)在換段這一秒看到的也因此是新航段的偏差。
+        SetBroadcast(st, leg + 1, Geometry(leg + 1, sit.X, sit.Y));
         raise(SimEventKinds.RouteLegChanged, null, new { legIndex = leg + 1, from = leg, to = leg + 1, waypoint = wpB.Name });
     }
 

@@ -624,6 +624,24 @@ def test_structural_check_errors(mutate: Any, path: str, message: str) -> None:
         validate_scenario(_mutate(mutate))
 
 
+def test_expect_names_match_contract_enum() -> None:
+    """第三十七輪 S2:EXPECT_NAMES 與 scenario.schema.json $defs.expectSpec 的字串 enum 相同(順序也相同;C# ExpectNamesContractTests、
+    網頁 tests/expect-names.test.ts 各自比對同一份契約,漏改任何一處都會失敗)。"""
+    from simosa_brm.scenario import EXPECT_NAMES
+
+    schema = json.loads((paths.contracts_dir() / "scenario.schema.json").read_text(encoding="utf-8"))
+    enum = next(o["enum"] for o in schema["$defs"]["expectSpec"]["oneOf"] if o.get("type") == "string")
+    assert "autopilotHeading" in enum
+    assert list(EXPECT_NAMES) == enum
+
+
+@pytest.mark.parametrize("expect", ["autopilotHeading", {"any": ["rudderOrder", "autopilotHeading", {"acknowledge": {"kind": "verbal"}}]}])
+def test_structural_check_accepts_autopilot_heading_expect(expect: Any) -> None:
+    """自動舵改設定航向(autopilotHeading)可當必要事件的 expect(修改前報「未知的 expect」)。"""
+    tree = _mutate(lambda t: t["assessment"]["required"].append({"id": "r9", "after": {"event": "x"}, "expect": expect, "within_s": 60}))
+    assert structural_issues(tree) == []
+
+
 def test_structural_check_derives_origin_before_geometry_checks() -> None:
     """C# Scenario.Validate 先以 initial.position 補 origin 再做 StructuralIssues:無 origin 的情境也會檢查航點重合與多邊形自交。"""
     t = _full_tree()

@@ -2281,7 +2281,7 @@
       }
     },
     "expectSpec": {
-      "description": "可偵測的期望動作:字串(rudderOrder | telegraphChange | rpmOrder | thrusterOrder | steeringModeChange | autopilotOn | autopilotOff | acknowledge)、{acknowledge: {kind}}、{event: {kind, itemId?, targetId?}}、{any: [...]}",
+      "description": "可偵測的期望動作:字串(rudderOrder | telegraphChange | rpmOrder | thrusterOrder | steeringModeChange | autopilotOn | autopilotOff | autopilotHeading | acknowledge)、{acknowledge: {kind}}、{event: {kind, itemId?, targetId?}}、{any: [...]}。動作名稱都是學員站或教官站送的指令(時間表執行的不算);rudderOrder 與 autopilotHeading(自動舵啟用中改設定航向 ≥ 1°)沒有幅度與方向條件,任何方向都算。這份 enum 與 C# ExpectSpec.SimpleNames、Python EXPECT_NAMES、網頁情境編輯器 EXPECT_ACTIONS 相同(各自有測試比對)",
       "oneOf": [
         {
           "type": "string",
@@ -2293,6 +2293,7 @@
             "steeringModeChange",
             "autopilotOn",
             "autopilotOff",
+            "autopilotHeading",
             "acknowledge"
           ]
         },

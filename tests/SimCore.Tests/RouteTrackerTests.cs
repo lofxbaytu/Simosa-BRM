@@ -2,6 +2,7 @@ using SimosaBRM.SimCore.Assessment;
 using SimosaBRM.SimCore.Contracts;
 using SimosaBRM.SimCore.Engine;
 using SimosaBRM.SimCore.Geo;
+using SimosaBRM.SimCore.Physics.Mmg;
 using SimosaBRM.SimCore.Scenario;
 using Xunit;
 
@@ -164,5 +165,117 @@ public class RouteTrackerTests
         Assert.Equal(2, t.State.LegIndex);
         t.Update(At(0, 4900, 0, 300), Raise);
         Assert.True(t.State.Complete);
+    }
+
+    // ------------------------------------------------------------------ 第三十七輪 S4:換航段那一次 Update 的對外欄位
+
+    /// <summary>寬 → 窄:航段 0 走廊 300 m(到 B),航段 1 走廊 50 m(航線預設)、速限 6 kn(到 C)。</summary>
+    private const string WideToNarrow = """
+        xtdLimit_m: 50
+        waypoints:
+          - { name: A, x: 0, y: 0 }
+          - { name: B, x: 0, y: 2000, xtdLimit_m: 300 }
+          - { name: C, x: 2000, y: 2000, speedLimit_kn: 6 }
+          - { name: D, x: 2000, y: 4000 }
+        """;
+
+    [Fact]
+    public void LegChangeUpdate_ReportsNewLegBroadcastFields()
+    {
+        // 修改前:換段的這一次 Update 回報 legIndex 1 / nextWaypoint C,但 xtd、xtdLimit、距離、方位、航段航向、速限都還是航段 0 的(要等下一次 Update,1 s 後)
+        var (t, ev) = Make(WideToNarrow);
+        void Raise(string k, string? id, object? d) => ev.Add((k, d));
+        t.Update(At(-60, 1500, 0, 50), Raise);
+        Assert.Equal(0, t.State.LegIndex);
+        Assert.Equal(300.0, t.State.XtdLimitM);
+        Assert.Null(t.State.SpeedLimitKn);
+        // 正橫越過 B(s = 2060 ≥ 2000):換到航段 1(向東)。新航段的 xtd = −(y − 2000) = −60(左),距 C √(2060² + 60²)
+        t.Update(At(-60, 2060, 90, 100), Raise);
+        Assert.Equal(1, t.State.LegIndex);
+        Assert.Contains(ev, e => e.Kind == SimEventKinds.RouteLegChanged);
+        Assert.Equal(-60.0, t.State.Xtd!.Value, 9);
+        Assert.Equal(50.0, t.State.XtdLimitM);
+        Assert.Equal(6.0, t.State.SpeedLimitKn);
+        Assert.Equal(90.0, t.State.LegCourseDeg, 9);
+        Assert.Equal(Math.Sqrt(2060.0 * 2060.0 + 60.0 * 60.0), t.State.DistanceToWpM, 9);
+        Assert.Equal(Units.NormalizeHeadingDeg(Units.RadToDeg(Math.Atan2(2060.0, -60.0))), t.State.BearingToWpDeg, 9);
+        var status = t.Status();
+        Assert.Equal(1, status.LegIndex);
+        Assert.Equal("C", status.NextWaypoint);
+        Assert.Equal(-60.0, status.XtdM!.Value, 9);
+        Assert.Equal(50.0, status.XtdLimitM);
+        Assert.Equal(6.0, status.SpeedLimitKn);
+        Assert.Equal(90.0, status.LegCourseDeg!.Value, 9);
+    }
+
+    [Fact]
+    public void LegChangeUpdate_AssessmentSampleStaysOnTheOldLeg()
+    {
+        // 換段那一次的取樣照舊算在舊航段:|xtd| 60 在航段 0 的 300 m 走廊內 → 沒有 xtdExceeded、走廊外時間 0、最近邊界 240 m、通過 B 的 xtd 為舊航段的 −60;
+        // 雖然新航段(50 m)上 |xtd| 也是 60,偏航事件要到下一次 Update(航段 1 的取樣)才成立(與修改前相同)
+        var (t, ev) = Make(WideToNarrow);
+        void Raise(string k, string? id, object? d) => ev.Add((k, d));
+        t.Update(At(-60, 1500, 0, 50), Raise);
+        t.Update(At(-60, 2060, 90, 100), Raise);
+        Assert.DoesNotContain(ev, e => e.Kind == SimEventKinds.XtdExceeded);
+        Assert.Equal(2, t.State.Samples);
+        Assert.Equal(120.0, t.State.SumAbsXtd, 9);
+        Assert.Equal(60.0, t.State.MaxAbsXtd, 9);
+        Assert.Equal(0, t.State.MaxXtdLeg);
+        Assert.Equal(0, t.State.TimeOutsideS);
+        Assert.Equal(0, t.State.Excursions);
+        Assert.Equal(240.0, t.State.MinEdgeDistance!.Value, 9);
+        Assert.False(t.State.XtdExceeded);
+        Assert.False(t.State.OffRoute);
+        Assert.Equal(-60.0, t.State.PassedWaypoints.Single().XtdM, 9);
+        Assert.Equal(2, t.State.HeadingDevSamples);
+        // 下一次 Update(航段 1):偏航事件照舊在這裡成立
+        t.Update(At(-60, 2060, 90, 150), Raise);
+        Assert.Single(ev, e => e.Kind == SimEventKinds.XtdExceeded);
+        Assert.Equal(1, t.State.TimeOutsideS);
+        Assert.Equal(-10.0, t.State.MinEdgeDistance!.Value, 9);
+    }
+
+    /// <summary>
+    /// 真實情境回歸(E06 退潮,無人操作 420 s,自動舵 116° 由時間表開):換航段(WP1,300 → 50 m)發生在 tick 17650。
+    /// 修改前同一 tick 的 state.route 是 legIndex 1 配 xtdLimit_m 300、距 WP1 0.11 nm、無速限;修改後是航段 1 的 50 m、距 WP2 約 1.61 nm、速限 10 kn。
+    /// 狀態雜湊、評估事件序列與 summary.track 都與修改前相同(下列常數取自修改前的主控程序紀錄:基準提交 04ad405,--duration 420)。
+    /// </summary>
+    [Fact]
+    public void E06WideToNarrowLegChange_BroadcastIsNewLeg_AssessmentAndHashUnchanged()
+    {
+        var sc = ScenarioLoader.Load(Path.Combine(TestData.Root, "data", "scenarios", "E06_taichung_channel_ebb.yaml"));
+        var e = new SimulationEngine(TestData.Ship(sc.Ship.Id), sc, (s, l) => MmgDynamics.Load(TestData.Root, s, l));
+        var events = TestData.Capture(e);
+        RouteStatus? before = null, atChange = null, after = null;
+        while (e.Tick < 21000)
+        {
+            e.Step();
+            if (e.Tick == 17600) before = e.BuildState().Route;
+            if (e.Tick == 17650) atChange = e.BuildState().Route;
+            if (e.Tick == 17700) after = e.BuildState().Route;
+        }
+        Assert.Equal(17650, events.Single(x => x.Kind == SimEventKinds.RouteLegChanged).Tick);
+        Assert.Equal(0, before!.LegIndex);
+        Assert.Equal(300.0, before.XtdLimitM);
+        Assert.Equal(1, atChange!.LegIndex);
+        Assert.Equal("WP2", atChange.NextWaypoint);
+        Assert.Equal(50.0, atChange.XtdLimitM);
+        Assert.Equal(10.0, atChange.SpeedLimitKn);
+        Assert.Equal(after!.LegCourseDeg!.Value, atChange.LegCourseDeg!.Value, 12);
+        Assert.InRange(atChange.DistanceToWaypointNm!.Value, 1.60, 1.62);
+        Assert.InRange(atChange.XtdM!.Value, -48.0, -46.0);
+        // 修改前(04ad405)的數值:雜湊與 summary.track
+        Assert.Equal("A0CFAC02BC7C6392A22E1386770971ED57893706649430295420F8E9F03EE7B0", e.StateHash);
+        var track = e.Assessment!.BuildSummary(e.Tick, final: false).Track!;
+        Assert.Equal(25.041721599196066, track.MeanAbsXtdM, 12);
+        Assert.Equal(64.93468805603504, track.MaxXtdM, 12);
+        Assert.Equal(1, track.MaxXtdLeg);
+        Assert.Equal(59, track.TimeOutsideCorridorS);
+        Assert.Equal(1, track.CorridorExcursions);
+        Assert.Equal(-14.934688056035043, track.MinDistanceToCorridorEdgeM!.Value, 12);
+        Assert.Equal(8.195879443727474, track.MeanHeadingDeviationDeg, 12);
+        Assert.Equal(-47.105757151136004, track.Waypoints.Single().XtdM, 12);
+        Assert.Equal(1, events.Count(x => x.Kind == SimEventKinds.XtdExceeded));
     }
 }

@@ -138,8 +138,11 @@ public sealed class AfterSpec
 }
 
 /// <summary>
-/// 可偵測的期望動作:字串(rudderOrder | telegraphChange | rpmOrder | thrusterOrder | steeringModeChange | autopilotOn | autopilotOff | acknowledge)、
+/// 可偵測的期望動作:字串(rudderOrder | telegraphChange | rpmOrder | thrusterOrder | steeringModeChange | autopilotOn | autopilotOff | autopilotHeading | acknowledge)、
 /// <c>{acknowledge: {kind}}</c>、<c>{event: {kind, itemId?, targetId?}}</c>、<c>{any: [...]}</c>。
+/// autopilotHeading(第三十七輪):學員站或教官站在自動舵啟用中改設定航向 ≥ 1°(任何方向;時間表改的不算),與 rudderOrder 同樣寬鬆,沒有幅度與方向條件。
+/// <see cref="SimpleNames"/> 與 Python scenario.py EXPECT_NAMES、scenario.schema.json expectSpec 的 enum、網頁 scenario-editor.ts EXPECT_ACTIONS
+/// 必須相同(ExpectNamesContractTests 與兩邊的對應測試把關)。
 /// </summary>
 [JsonConverter(typeof(ExpectSpecConverter))]
 public sealed class ExpectSpec
@@ -151,7 +154,7 @@ public sealed class ExpectSpec
 
     public static readonly string[] SimpleNames =
     {
-        "rudderOrder", "telegraphChange", "rpmOrder", "thrusterOrder", "steeringModeChange", "autopilotOn", "autopilotOff", "acknowledge",
+        "rudderOrder", "telegraphChange", "rpmOrder", "thrusterOrder", "steeringModeChange", "autopilotOn", "autopilotOff", "autopilotHeading", "acknowledge",
     };
 
     /// <summary>未給任何內容(YAML 缺 expect 時反序列化的預設值);Scenario.StructuralIssues 視為錯誤,與 Python scenario.py 一致。</summary>

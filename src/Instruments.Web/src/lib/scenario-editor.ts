@@ -1330,7 +1330,11 @@ export const AFTER_EVENT_SUGGESTIONS: readonly string[] = [
   'engineStartFailed',
 ] as const;
 
-export const EXPECT_ACTIONS: readonly string[] = ['rudderOrder', 'telegraphChange', 'rpmOrder', 'thrusterOrder', 'steeringModeChange', 'autopilotOn', 'autopilotOff', 'acknowledge'] as const;
+/**
+ * 必要事件 expect 的動作名稱(與 C# ExpectSpec.SimpleNames、Python EXPECT_NAMES、scenario.schema.json expectSpec 的 enum 相同;tests/expect-names.test.ts 比對契約)。
+ * autopilotHeading:自動舵啟用中改設定航向 ≥ 1°(學員站或教官站;時間表改的不算;任何方向都算,與 rudderOrder 同樣沒有幅度與方向條件)。
+ */
+export const EXPECT_ACTIONS: readonly string[] = ['rudderOrder', 'telegraphChange', 'rpmOrder', 'thrusterOrder', 'steeringModeChange', 'autopilotOn', 'autopilotOff', 'autopilotHeading', 'acknowledge'] as const;
 export const ACKNOWLEDGE_KINDS: readonly string[] = ['verbal', 'notifyEcr', 'callMaster', 'report', 'checklist', 'steeringMode', 'anchorReady', 'gyroCheck', 'prediction', 'driftCalculation', 'anchorDecision', 'notifyCompany', 'notifySar', 'lookoutReport', 'other'] as const;
 
 /** expect 欄位的流式 YAML 建議(datalist)。 */

@@ -70,8 +70,8 @@ TRIGGER_LEAF_TYPES = (  # TriggerCondition.LeafTypes
 )
 ZONE_TYPES = ("noGo", "speedLimit", "ukcPolicy", "reporting")  # ScenarioRoute.cs ZoneType
 HARD_FAIL_RULES = ("grounding", "collision", "cpa", "ukc", "zoneEntered", "event")  # ScenarioAssessment.cs HardFailRule.Rules
-EXPECT_NAMES = (  # ExpectSpec.SimpleNames
-    "rudderOrder", "telegraphChange", "rpmOrder", "thrusterOrder", "steeringModeChange", "autopilotOn", "autopilotOff", "acknowledge",
+EXPECT_NAMES = (  # ExpectSpec.SimpleNames(與 scenario.schema.json expectSpec 的 enum 相同;tests/test_scenario_params.py 把關)
+    "rudderOrder", "telegraphChange", "rpmOrder", "thrusterOrder", "steeringModeChange", "autopilotOn", "autopilotOff", "autopilotHeading", "acknowledge",
 )
 METRIC_NAMES = (  # Assessment/MetricNames.cs
     "track.meanAbsXtd_m", "track.maxXtd_m", "track.timeOutsideCorridor_s", "track.corridorExcursions", "track.fractionOutsideCorridor",
