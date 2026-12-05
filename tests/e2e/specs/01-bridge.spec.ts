@@ -10,7 +10,7 @@
 // VHF 往上捲看舊訊息時的新訊息提示(第三十一輪;1280×720、1366×768 失電後,紀錄列壓縮成約兩則高):他站傳來文字與 DSC 時紀錄列出現
 // 「N 則新訊息 ↓」(含 DSC 時「N 則 · DSC DISTRESS ↓」)、標題列出現 DSC 徽章,面板各部分的外框不變、版面判定照舊通過、控制項點得到;
 // 超過在底部時畫面保留的 60 則時則數照樣對、舊的不移除(未讀的 DSC 讀得到)、使用者在看的那幾則留在原位;點提示(或按 Enter)看到最新一則、
-// 提示消失,回到底部後畫面回到 60 則。
+// 提示消失,回到底部後畫面回到 60 則。觸控(審查後補):在提示上拖曳捲的是紀錄列、放開不算點,拖到底之後下一次輕點照常。
 import type { Locator, Page } from '@playwright/test';
 import { bridgeUrl, instructorUrl } from '../support/env.ts';
 import { ensureRunning, ensureScenario, expect, scenarioPath, test } from '../support/fixtures.ts';
@@ -343,6 +343,73 @@ test('操船台 1280×720 與 1366×768(失電後):往上捲看舊訊息時他�
     peer.close();
     await restoreScenario(core, before, 'E09_blackout');
   }
+});
+
+test.describe('觸控', () => {
+  test.use({ hasTouch: true });
+
+  test('操船台 1280×720(觸控):在「N 則新訊息 ↓」上拖曳捲的是紀錄列、放開不算點;拖到底提示消失之後,下一個提示輕點照常', async ({ page, env }) => {
+    // 審查後補(R31H-REV-7):提示蓋住紀錄列的右下角,而它不在捲動區裡,瀏覽器不會替它捲紀錄列 —— 元件把觸控在提示上的拖曳轉成紀錄列的捲動
+    // (超過 15 px 的容差才算拖曳,與 Chromium 直接拖捲動區相同:拖 40 px 捲 25 px)。拖到底時提示在拖曳途中消失,剩下的移動曾經被 Chromium
+    // 當成捲動手勢,接著約半秒內的第一次輕點被吞掉(沒有 click);提示上的 touchmove 一律取消預設行為之後不再發生。
+    // 觸控事件以 CDP Input.dispatchTouchEvent 送(真實 Chromium 的觸控流程:pointer / touch 事件、觸控容差、輕點產生 click)。
+    const errors = new PageErrors(page);
+    const peer = await VhfPeer.join(env, 'VTS');
+    try {
+      await page.setViewportSize({ width: 1280, height: 720 });
+      await page.goto(bridgeUrl(env));
+      await waitConnected(page);
+      const vhf = page.locator('brm-vhf');
+      await expect(vhf.locator('.pill')).toHaveText('已連線');
+      const log = vhf.locator('.log');
+      const jump = vhf.locator('.log-jump');
+      const lastVisible = async (): Promise<string> => (await vhfGeometry(vhf)).visible.at(-1) ?? '';
+      const scrollTop = async (): Promise<number> => (await vhfGeometry(vhf)).log.scrollTop;
+      const cdp = await page.context().newCDPSession(page);
+      const drag = async (x: number, y0: number, y1: number, steps = 8): Promise<void> => {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: y0 }] });
+        for (let i = 1; i <= steps; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y0 + ((y1 - y0) * i) / steps }] });
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      };
+      const centre = async (): Promise<{ x: number; y: number }> => {
+        const b = (await jump.boundingBox())!;
+        return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+      };
+      for (let i = 1; i <= 14; i++) peer.text(`觸控 先前 ${i}`);
+      await expect.poll(lastVisible, { message: '貼底:看得到最新一則' }).toContain('先前 14');
+      await log.evaluate((el) => (el.scrollTop = 60));
+      await waitFrames(page);
+      peer.text('觸控 呼叫 1');
+      await expect(jump).toHaveText('1 則新訊息 ↓', { timeout: 5000 });
+      // 在提示上往上拖 40 px:紀錄列往下捲 25 px(40 − 容差 15),提示還在(放開不算點)
+      let c = await centre();
+      await drag(c.x, c.y, c.y - 40);
+      await expect.poll(scrollTop, { message: '在提示上往上拖 40 px 之後紀錄列的 scrollTop' }).toBe(85);
+      await waitFrames(page, 3);
+      await expect(jump, '拖曳放開不算點').toHaveText('1 則新訊息 ↓');
+      // 往下拖 40 px:往上捲 25 px
+      await drag(c.x, c.y, c.y + 40);
+      await expect.poll(scrollTop, { message: '在提示上往下拖 40 px 之後紀錄列的 scrollTop' }).toBe(60);
+      await expect(jump).toHaveText('1 則新訊息 ↓');
+      // 一路往上拖到底:提示在拖曳途中消失,看得到最新一則
+      await drag(c.x, c.y, c.y - 600, 12);
+      await expect(jump, '拖到底,提示消失').toHaveCount(0);
+      await expect.poll(lastVisible).toContain('呼叫 1');
+      // 緊接著再往上捲、來一則、輕點新的提示:照常捲到最新一則(原本這一次輕點會被吞掉)
+      await log.evaluate((el) => (el.scrollTop = 0));
+      peer.text('觸控 呼叫 2');
+      await expect(jump).toHaveText('1 則新訊息 ↓', { timeout: 5000 });
+      c = await centre();
+      await page.touchscreen.tap(c.x, c.y);
+      await expect(jump, '拖到底之後的下一次輕點照常').toHaveCount(0);
+      await expect.poll(lastVisible).toContain('呼叫 2');
+      await expect(vhf.locator('button.ptt'), '觸控操作提示不會發話').toHaveText('PTT CH16');
+      await expect(vhf.locator('.log .item.tx[data-kind="call"]')).toHaveCount(0);
+      errors.expectNone();
+    } finally {
+      peer.close();
+    }
+  });
 });
 
 /** 浮貼外力讀數的狀態:內容是否放不下([scrollable] 由元件以 ResizeObserver 設定)、是否接收滑鼠 */

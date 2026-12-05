@@ -5,9 +5,9 @@
 //
 // 訊息紀錄列(docs/design/web-layout.md 第 2.1 節):由舊到新、貼底(第二十九輪 L4);使用者往上捲看舊訊息時不拉回。
 // 第三十一輪:往上捲著時他站傳來的訊息(文字、通話紀錄、DSC)記成「未讀」——紀錄列右下角浮出「N 則新訊息 ↓」的按鈕(不佔版面),
-// 未讀裡有 DSC DISTRESS / URGENCY 時按鈕換成警報 / 警告色並寫明,標題列的副標「角色扮演頻道」換成「DSC 遇險」/「DSC 緊急」的徽章;
+// 未讀裡有 DSC DISTRESS / URGENCY 時按鈕換成警報 / 警告色並寫明(短字「N 則 · DSC DISTRESS ↓」),標題列的副標「角色扮演頻道」換成「DSC 遇險」/「DSC 緊急」的徽章;
 // 點按鈕、自己捲回底部、自己送出訊息(文字 / 通話 / DSC)或換 client 之後歸零。
-// 審查後補:滑鼠 / 觸控點按鈕不搬動焦點(打字到一半點它,接著打的字仍進文字欄);觸控在按鈕上拖曳捲的是紀錄列;
+// 審查後修正(R31H-REV-1 至 7):滑鼠 / 觸控點按鈕不搬動焦點(打字到一半點它,接著打的字仍進文字欄);觸控在按鈕上拖曳捲的是紀錄列;
 // 往上捲著時畫面不移除舊的紀錄(未讀的那一則 DSC 與正在看的那幾則都留著,到狀態機保留的 200 則為止);面板被藏起來時不重量捲軸寬度。
 
 import { LitElement, html, css, nothing } from 'lit';
@@ -37,8 +37,11 @@ export const PTT_NO_MIC_NO_AUDIO_LABEL = '無麥克風 / 無音訊 · 只能用�
 const LOG_BOTTOM_SLACK_PX = 4;
 /** 看著最新一則(在底部)時畫面保留的紀錄則數;往上捲著時不移除舊的(見 logFloorSeq),最多到狀態機保留的則數(VhfMachine 的 maxLog,預設 200) */
 export const VHF_LOG_KEEP = 60;
-/** 觸控 / 觸控筆在「N 則新訊息」上移動超過這個距離(px)算拖曳(捲紀錄列),放開時不算點 */
-const JUMP_DRAG_SLOP_PX = 6;
+/**
+ * 觸控 / 觸控筆在「N 則新訊息」上移動超過這個距離(px)才算拖曳(開始捲紀錄列,放開時不算點);這段距離本身不捲。
+ * 與 Chromium 的觸控容差相同(直接在紀錄列上拖 40 px,紀錄列捲 25 px;在提示上拖也是 25 px —— 實測,docs/design/web-layout.md 第 2.1 節)
+ */
+const JUMP_DRAG_SLOP_PX = 15;
 
 /** 未讀訊息裡要特別標示的 DSC 類別(safety / routine 與一般訊息一樣只計數) */
 export type VhfUnreadDsc = 'distress' | 'urgency';
@@ -74,8 +77,8 @@ export function vhfUnreadText(count: number, dsc: VhfUnreadDsc | null): string {
 
 /**
  * 「N 則新訊息」提示上看得到的字(不含箭頭)。一般的寫「N 則新訊息」;含 DSC 時寫短的「N 則 · DSC DISTRESS」——
- * 壓縮時紀錄列只有兩則高,完整的句子(約 181–195 px)會把下面那一則的訊息內容整段蓋住(審查 R31H-REV-6);
- * 完整的句子在按鈕的 aria-label 與 title
+ * 壓縮時紀錄列只有兩則高,完整的句子(181 / 195 px 寬)會把下面那一則的訊息內容整段蓋住(審查 R31H-REV-6;短字是 141 / 154 px,
+ * 本機字型 Inter / DejaVu Sans)。不分版面一律用短字;完整的句子在按鈕的 aria-label 與 title
  */
 export function vhfUnreadLabel(count: number, dsc: VhfUnreadDsc | null): string {
   return dsc ? `${count} 則 · DSC ${UNREAD_DSC_LABEL[dsc]}` : `${count} 則新訊息`;
@@ -274,9 +277,11 @@ export class VhfPanel extends LitElement {
       }
       /* 「N 則新訊息 ↓」:往上捲著時他站傳來訊息才出現的按鈕(點它捲到最新一則)。浮在紀錄列外框的右下角,不擠動也不蓋到外框以外的控制項;
          高 22 px(與頻道鈕、DSC 鈕的下限相同)、貼著外框的下緣:壓縮時紀錄列約 35 px 高(兩則各約 16 px),蓋到的是下面那一則的右邊
-         與上面那一則最下面約 4 px(字框的下緣,字幾乎不受影響)。下面那一則被蓋住多少看提示的寬度(docs/design/web-layout.md 第 2.1 節的量測):
-         一般的提示(約 85 px)只蓋到訊息最後幾個字;含 DSC 的提示(約 181–195 px)蓋住下面那一則約一半的字 —— 對方是 instructor 時
-         只剩時間、頻道與站名的前半,訊息內容要再往下捲一則(它就到上面那一格)或點提示才看得到。上面那一則一直讀得到。
+         與上面那一則字的下緣(1.7–2.7 px;上面那一則折成兩行時,第二行的右邊也被蓋到)。實際量到的(docs/design/web-layout.md 第 2.1 節;
+         Linux Chromium,本機字型 Inter / CI 的 DejaVu Sans,對方站名 instructor):一般的提示 85 / 87 px 寬,只蓋到訊息最後幾個字;
+         含 DSC 的提示用短字(「N 則 · DSC DISTRESS ↓」,141 / 154 px 寬),操船台 1280×720 下面那一則看得到「…instructor: report」/「…instructor: rep」,
+         1093×614 是「…instructor: repo」/「…instructor: r」,1093×614 又有傳統捲軸時(DejaVu Sans)只到「…instruc」。
+         被蓋住的部分再往下捲一則(它就到上面那一格)或點提示就看得到。
          紀錄列有佔寬度的捲軸時(Windows)往左讓出捲軸的寬度(--brm-vhf-log-sb 由 reserveLogScrollbar() 量)。
          touch-action: none:觸控在提示上拖曳由 onJumpPointerMove 轉成捲紀錄列(提示不在捲動區裡,瀏覽器自己不會捲它;滑鼠滾輪見 onJumpWheel)。
          顏色:一般訊息用強調色(藍;資訊,不是警示),未讀裡有 DSC URGENCY 用警告色、DISTRESS 用警報色(與紀錄列裡那一則、DSC 鈕的顏色語意相同)。
@@ -672,7 +677,7 @@ export class VhfPanel extends LitElement {
   }
 
   /**
-   * 觸控 / 觸控筆在提示上拖曳:提示蓋住紀錄列的右下角(壓縮時含 DSC 的提示佔紀錄列寬度的一半以上),而它不在捲動區裡,
+   * 觸控 / 觸控筆在提示上拖曳:提示蓋住紀錄列的右下角(壓縮時含 DSC 的提示佔紀錄列寬度的 43–51 %),而它不在捲動區裡,
    * 瀏覽器不會替它捲紀錄列 —— 自己把移動量轉成紀錄列的捲動(樣式 touch-action: none,移動事件才會一直送來)。
    * 移動超過 JUMP_DRAG_SLOP_PX 算拖曳,放開時不算點(onJumpClick);沒有移動的輕點照常是「捲到最新一則」。滑鼠不適用(滑鼠用滾輪,見 onJumpWheel)
    */
@@ -685,7 +690,14 @@ export class VhfPanel extends LitElement {
     const drag = this.jumpDrag;
     const log = this.logElement;
     if (!drag || drag.id !== ev.pointerId || !log) return;
-    if (Math.abs(ev.clientY - drag.startY) > JUMP_DRAG_SLOP_PX) this.jumpDragged = true;
+    if (!this.jumpDragged) {
+      // 還在容差內:可能只是輕點時手指的晃動,不捲
+      const moved = drag.startY - ev.clientY;
+      if (Math.abs(moved) <= JUMP_DRAG_SLOP_PX) return;
+      this.jumpDragged = true;
+      // 從離開容差的那一點開始捲(與瀏覽器直接拖捲動區的手感相同)
+      drag.lastY = drag.startY - Math.sign(moved) * JUMP_DRAG_SLOP_PX;
+    }
     // 手指往上 = 內容跟著往上 = scrollTop 增加(與直接拖紀錄列相同的方向)
     const dy = drag.lastY - ev.clientY;
     drag.lastY = ev.clientY;

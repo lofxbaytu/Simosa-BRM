@@ -1174,7 +1174,7 @@ describe('<brm-vhf> 往上捲著時的新訊息提示', () => {
     el.remove();
   });
 
-  it('觸控在提示上拖曳:捲的是紀錄列,放開後的 click 不算點;沒有移動的輕點照常捲到最新一則;滑鼠拖曳不捲', async () => {
+  it('觸控在提示上拖曳:超過容差(15 px)後捲的是紀錄列,放開後的 click 不算點;容差內的輕點照常捲到最新一則;滑鼠拖曳不捲;touchmove 取消預設行為', async () => {
     const { el, ws, log, m } = await mountWithLog();
     const pointer = (type: string, y: number, pointerType = 'touch', id = 7): Event => {
       const ev = new Event(type, { bubbles: true, cancelable: true });
@@ -1187,36 +1187,38 @@ describe('<brm-vhf> 往上捲著時的新訊息提示', () => {
     await rxText(el, ws, 'Bridge, VTS, do you read');
     await rxText(el, ws, 'Bridge, VTS, over');
     let jump = jumpOf(el)!;
-    // 手指按在提示上往上拖 30 px:紀錄列往下捲 30 px(與直接拖紀錄列同方向)
+    // 手指按在提示上往上拖:容差(15 px,與 Chromium 相同)之內不捲,超過之後紀錄列跟著手指往下捲(與直接拖紀錄列同方向)
     jump.dispatchEvent(pointer('pointerdown', 100));
     jump.dispatchEvent(pointer('pointermove', 90));
-    expect(log.scrollTop).toBe(10);
+    expect(log.scrollTop).toBe(0);
     jump.dispatchEvent(pointer('pointermove', 70));
-    expect(log.scrollTop).toBe(30);
+    expect(log.scrollTop).toBe(15);
+    jump.dispatchEvent(pointer('pointermove', 60));
+    expect(log.scrollTop).toBe(25);
     // 別的指頭的移動不算
     jump.dispatchEvent(pointer('pointermove', 10, 'touch', 8));
-    expect(log.scrollTop).toBe(30);
-    jump.dispatchEvent(pointer('pointerup', 70));
+    expect(log.scrollTop).toBe(25);
+    jump.dispatchEvent(pointer('pointerup', 60));
     log.dispatchEvent(new Event('scroll'));
-    // 放開後瀏覽器若仍送出 click(移動量在瀏覽器的輕點容差內):不算點,提示還在、位置不變
+    // 放開後瀏覽器若仍送出 click:不算點,提示還在、位置不變
     jump.dispatchEvent(tapClick());
     await settle(el);
-    expect(log.scrollTop).toBe(30);
+    expect(log.scrollTop).toBe(25);
     expect(label(jumpOf(el))).toBe('2 則新訊息 ↓');
     // 放開之後的移動不再捲
     jump.dispatchEvent(pointer('pointermove', 20));
-    expect(log.scrollTop).toBe(30);
-    // 往下拖(手指往下 20 px):紀錄列往上捲
+    expect(log.scrollTop).toBe(25);
+    // 往下拖(手指往下 35 px = 容差 15 + 20):紀錄列往上捲 20 px
     jump.dispatchEvent(pointer('pointerdown', 50));
-    jump.dispatchEvent(pointer('pointermove', 70));
-    jump.dispatchEvent(pointer('pointercancel', 70));
-    expect(log.scrollTop).toBe(10);
+    jump.dispatchEvent(pointer('pointermove', 85));
+    jump.dispatchEvent(pointer('pointercancel', 85));
+    expect(log.scrollTop).toBe(5);
     // 拖曳之後(瀏覽器沒有送 click)鍵盤照常:Enter / 空白鍵的 click(detail 0)捲到最新一則
     jump.click();
     await settle(el);
     expect(log.scrollTop).toBe(m.bottom());
     expect(jumpOf(el)).toBeNull();
-    // 輕點(移動在 6 px 內):照常捲到最新一則
+    // 輕點(移動在容差內):照常捲到最新一則
     scrollUp(log);
     await rxText(el, ws, 'Bridge, VTS, one more');
     jump = jumpOf(el)!;
@@ -1244,7 +1246,7 @@ describe('<brm-vhf> 往上捲著時的新訊息提示', () => {
     await rxText(el, ws, 'Bridge, VTS, again');
     jump = jumpOf(el)!;
     jump.dispatchEvent(pointer('pointerdown', 100));
-    jump.dispatchEvent(pointer('pointermove', 100 - m.bottom()));
+    jump.dispatchEvent(pointer('pointermove', 100 - m.bottom() - 20));
     log.dispatchEvent(new Event('scroll'));
     await settle(el);
     expect(jumpOf(el)).toBeNull();
@@ -1260,6 +1262,10 @@ describe('<brm-vhf> 往上捲著時的新訊息提示', () => {
     await settle(el);
     expect(jumpOf(el)).toBeNull();
     expect(log.scrollTop).toBe(m.bottom());
+    // 提示上的 touchmove 一律取消預設行為(非被動):拖到底、提示在拖曳途中消失時,剩下的移動不會變成瀏覽器的捲動手勢而吞掉下一次輕點
+    const tm = new Event('touchmove', { bubbles: true, cancelable: true });
+    jump.dispatchEvent(tm);
+    expect(tm.defaultPrevented).toBe(true);
     // 樣式:提示上的觸控不交給瀏覽器平移(移動事件才會一直送來)
     const ctor = customElements.get('brm-vhf') as unknown as { styles: CSSResultGroup };
     const flat = (g: CSSResultGroup): string => (Array.isArray(g) ? g.map((x) => flat(x as CSSResultGroup)).join('\n') : (g as CSSResult).cssText);
