@@ -38,7 +38,7 @@ describe('航線監控', () => {
 
   it('數值:第一航段 10 kn,DTG/TTG/預定航向/下一轉向/走廊', () => {
     const m = new RouteMonitor(route);
-    const s = m.update({ x: 40, y: 500 }, 10, null)!;
+    const s = m.update({ x: 40, y: 500 }, 10, null, 0)!;
     expect(s.legIndex).toBe(0);
     expect(s.legCount).toBe(3);
     expect(s.nextWaypoint.name).toBe('WP2');
@@ -55,7 +55,7 @@ describe('航線監控', () => {
     expect(legXtdLimit(route, 0)).toBe(100);
     expect(legXtdLimit(route, 1)).toBe(150);
     // SOG 0 → TTG null;XTD 超限
-    const slow = m.update({ x: -120, y: 600 }, 0, null)!;
+    const slow = m.update({ x: -120, y: 600 }, 0, null, 0)!;
     expect(slow.ttg_s).toBeNull();
     expect(slow.xtdExceeded).toBe(true);
     expect(slow.xtd_m).toBeCloseTo(-120);
@@ -63,14 +63,14 @@ describe('航線監控', () => {
 
   it('抵達 WP2 自動切到第二航段;連續越過多個航點時連跳;抵達終點 complete', () => {
     const m = new RouteMonitor(route);
-    m.update({ x: 0, y: 1000 }, 10, null);
-    const s = m.update({ x: 30, y: 2010 }, 10, null)!;
+    m.update({ x: 0, y: 1000 }, 10, null, 0);
+    const s = m.update({ x: 30, y: 2010 }, 10, null, 0)!;
     expect(s.legIndex).toBe(1);
     expect(s.nextWaypoint.name).toBe('WP3');
     expect(s.plannedCourse_deg).toBe(90);
     expect(s.xtd_m).toBeCloseTo(-10); // 東行航段,北側(左)為負
     // 直接跳到終點附近:連跳
-    const end = m.update({ x: 2000, y: 2900 }, 5, null)!;
+    const end = m.update({ x: 2000, y: 2900 }, 5, null, 0)!;
     expect(end.complete).toBe(true);
     expect(end.legIndex).toBe(2);
     expect(end.nextWaypoint.name).toBe('END');
@@ -78,11 +78,11 @@ describe('航線監控', () => {
     // 手動切回第一航段
     m.setLeg(0);
     expect(m.complete).toBe(false);
-    expect(m.update({ x: 0, y: 500 }, 10, null)!.legIndex).toBe(0);
+    expect(m.update({ x: 0, y: 500 }, 10, null, 0)!.legIndex).toBe(0);
   });
 
   it('航點少於 2 → null;formatTtg', () => {
-    expect(new RouteMonitor({ name: 'x', waypoints: [route.waypoints[0]!] }).update({ x: 0, y: 0 }, 5, null)).toBeNull();
+    expect(new RouteMonitor({ name: 'x', waypoints: [route.waypoints[0]!] }).update({ x: 0, y: 0 }, 5, null, 0)).toBeNull();
     expect(formatTtg(null)).toBe('--:--');
     expect(formatTtg(65)).toBe('01:05');
     expect(formatTtg(3725)).toBe('1:02:05');

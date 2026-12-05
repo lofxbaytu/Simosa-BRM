@@ -358,7 +358,7 @@ export class EcdisStore {
     }
     const posValid = state.sensors?.positionValid ?? true;
     if (posValid && this.settings.trailInterval_s > 0) this.trail.push(state.pos.x, state.pos.y, state.t);
-    this.routeStatus = this.routeMonitor ? this.routeMonitor.update(state.pos, state.sog, state.route ?? null) : null;
+    this.routeStatus = this.routeMonitor ? this.routeMonitor.update(state.pos, state.sog, state.route ?? null, state.t) : null;
     this.ahead = scanAhead(this.chart.depth, state.tideHeight_m, state.pos, state.cog, state.sog, this.chart.contours.safety_m, this.settings.vectorMinutes);
     this.targets = ecdisTargets(state, this.chart.origin, this.chart.minCpa_nm, this.chart.tcpaLimit_min);
     // 即時模式:危險目標 = 核心 cpaAlarm 中者(本地門檻只用於數值顯示;審查第二十三輪 major:E05 引水船跟隨自船會被本地門檻誤判)
@@ -521,7 +521,7 @@ export class EcdisStore {
   setLeg(i: number): void {
     if (!this.routeMonitor || !this.state) return;
     this.routeMonitor.setLeg(i);
-    this.routeStatus = this.routeMonitor.update(this.state.pos, this.state.sog, this.state.route ?? null);
+    this.routeStatus = this.routeMonitor.update(this.state.pos, this.state.sog, this.state.route ?? null, this.state.t);
     this.notify();
   }
 }
