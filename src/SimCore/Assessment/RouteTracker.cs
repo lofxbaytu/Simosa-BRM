@@ -176,8 +176,9 @@ public sealed class RouteTracker
         st.LegIndex = leg + 1;
         // 換航段的這一次就把對外回報的航段欄位改成新航段的值(第三十七輪 S4;修改前要等下一次 Update(1 s 後),這 1 s 內 state.route 是
         // 「新航段的 legIndex / nextWaypoint 配舊航段的 xtd_m、xtdLimit_m、距離、方位、航段航向、速限」)。上面對舊航段的取樣與累計
-        // (Samples、SumAbsXtd、MaxAbsXtd、走廊外時間、偏航事件、OffRoute)照舊算在舊航段,不重算;狀態雜湊只含 LegIndex,不受影響。
-        // 時間表的 xtd 條件(TimelineEngine 讀 State.Xtd)在換段這一秒看到的也因此是新航段的偏差。
+        // (Samples、SumAbsXtd、MaxAbsXtd、走廊外時間、偏航事件、OffRoute)照舊算在舊航段,不重算;雜湊裡的航線部分只有 LegIndex。
+        // 時間表的 xtd 條件(TimelineEngine 讀 State.Xtd)在換段這一秒看到的也因此是新航段的偏差(刻意的語意,RouteTrackerTests 釘住):
+        // 條件真假與修改前不同時,時間表項目的觸發 tick 進狀態雜湊,舊紀錄重播會雜湊不一致(scenario-engine.md 第 11 節「舊紀錄重播(第三十七輪,已知、預期)」)。
         SetBroadcast(st, leg + 1, Geometry(leg + 1, sit.X, sit.Y));
         raise(SimEventKinds.RouteLegChanged, null, new { legIndex = leg + 1, from = leg, to = leg + 1, waypoint = wpB.Name });
     }

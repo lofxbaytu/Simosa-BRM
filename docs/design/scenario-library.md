@@ -261,7 +261,7 @@ R2 的出現距離經掃描決定:保持 FAH 不應變時 R2 最近距離約 0.1
 
 1. 以 ENC/港方資料校正三個區域檔與情境航點(含 E05 共用的 Charlie 引水站),重錄夾具。
 2. schema 與教官站加入 `acknowledge` 種類 `lookoutReport`;教官站顯示/播放 `prolongedTwoShort` 等聲號。
-2a. ~~核心 `ExpectSpec.SimpleNames`、Python `scenario.py` 與 `scenario.schema.json` 加入 `autopilotHeading`~~ 第三十七輪完成(另加網頁情境編輯器與時間表面板標籤,四份清單各有對契約的一致性測試);E02 `standOnAction` 已自動判定自動舵改航向,「口頭」**保留**當其他行動方式的備援(不移除)。仍待辦(另案):自動舵改航向與舵令的方向與幅度條件(例如直航船避免向左轉、改向幅度足以讓對方看出)。舊的 E02 紀錄以 2026.12.37 起的核心重新評分時,`standOnAction` 的結果可能不同(例如原本等教官「口頭」或逾時的,改由 `autopilotHeading` 達成);狀態雜湊不變(評估事件不進雜湊)。
+2a. ~~核心 `ExpectSpec.SimpleNames`、Python `scenario.py` 與 `scenario.schema.json` 加入 `autopilotHeading`~~ 第三十七輪完成(另加網頁情境編輯器與時間表面板標籤,四份清單各有對契約的一致性測試);E02 `standOnAction` 已自動判定自動舵改航向,「口頭」**保留**當其他行動方式的備援(不移除)。仍待辦(另案):自動舵改航向與舵令的方向與幅度條件(例如直航船避免向左轉、改向幅度足以讓對方看出)。舊的 E02 紀錄以 2026.12.37 起的核心重播或重新評分時,用的是紀錄標頭裡當時的情境(`standOnAction` 沒有 `autopilotHeading`),所以不會因為這一項改由 `autopilotHeading` 達成;會讓舊 E02 紀錄結果不同的是同一輪的「整數度改航向四捨五入」:會遇中剛好 5° 的自動舵改航向在新版記成 `encounterFirstAction`,`giveWayEarlyAction` / `standOnAction` 的結果可能不同,事件序列不一致、狀態雜湊相同(實測與判讀見 `scenario-engine.md` 第 11 節「舊紀錄重播(第三十七輪,已知、預期)」)。
 3. 「改變幅度」「TCPA」容許帶指標(目前只在講評)。
 4. E06 加岸壁效應 `banks`(岸壁效應功能合併後);E06 夜間版(導燈實際熄滅)、E02 夜間版。
 5. 參數集假設值依公司 SMS(DWO-007 等)核定後 bump version 並重新驗證引用情境。

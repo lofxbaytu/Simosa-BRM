@@ -278,4 +278,50 @@ public class RouteTrackerTests
         Assert.Equal(-47.105757151136004, track.Waypoints.Single().XtdM, 12);
         Assert.Equal(1, events.Count(x => x.Kind == SimEventKinds.XtdExceeded));
     }
+
+    /// <summary>
+    /// 刻意的語意(第三十七輪 S4;舊紀錄重播的相容性實測後釘住):時間表的 <c>type: xtd</c> 條件讀 <see cref="RouteState.Xtd"/>,
+    /// 換航段的那一次評估(同一 tick 的 Route.Update → Timeline.Evaluate)看到的已經是新航段的偏差。
+    /// 船向北沿航段 0(x = 0)走,B 的到達半徑 400 m、航段 1 向東(右轉 90°):換段時船在 B 南方約 400 m,
+    /// 對航段 0 的 xtd ≈ 0、對航段 1 的 xtd ≈ +400(右舷)→ 條件「右舷 > 300 m」在換段那一 tick 就成立。
+    /// 修改前同一 tick 看到的是航段 0 的 ≈ 0,要到 1 s(50 tick)後才觸發 —— 觸發 tick(LastFiredTick、SatisfiedSinceTick)進狀態雜湊,
+    /// 這就是舊紀錄在這種情況下重播雜湊不一致的原因(scenario-engine.md「舊紀錄重播(第三十七輪,已知、預期)」)。
+    /// </summary>
+    [Fact]
+    public void TimelineXtdCondition_SeesNewLegOnTheLegChangeEvaluation()
+    {
+        const string extra = """
+            route:
+              xtdLimit_m: 50
+              waypoints:
+                - { name: A, x: 0, y: -1000 }
+                - { name: B, x: 0, y: 600, arrivalRadius_m: 400 }
+                - { name: C, x: 3000, y: 600 }
+            timeline:
+              - { id: starboardOff, when: { type: xtd, greaterThan: 300, side: starboard }, actions: [ { message: { to: instructor, text: off } } ] }
+            """;
+        var e = TestData.MinimalEngine(extra);
+        var events = TestData.Capture(e);
+        long? legChangeTick = null;
+        double? xtdAtChange = null;
+        while (e.Tick < 5000 && legChangeTick is null)
+        {
+            e.Step();
+            if (events.Any(x => x.Kind == SimEventKinds.RouteLegChanged))
+            {
+                legChangeTick = e.Tick;
+                xtdAtChange = e.Assessment!.Route!.State.Xtd;
+            }
+        }
+        Assert.NotNull(legChangeTick);
+        // 再走 2 s:修改前的語意會在換段後 1 s 才觸發,這樣失敗訊息看得到差 50 tick
+        while (e.Tick < legChangeTick + 100) e.Step();
+        Assert.Equal(legChangeTick, events.Single(x => x.Kind == SimEventKinds.RouteLegChanged).Tick);
+        // 換段那一 tick 的 State.Xtd 是航段 1 的值(≈ +400,不是航段 0 的 ≈ 0)
+        Assert.InRange(xtdAtChange!.Value, 380.0, 400.0);
+        // 時間表項目在同一 tick 觸發(修改前是 legChangeTick + 50)
+        var fired = Assert.Single(events, x => x.Kind == SimEventKinds.TimelineTriggered && x.ItemId == "starboardOff");
+        Assert.Equal(legChangeTick, fired.Tick);
+        Assert.True(events.IndexOf(fired) > events.FindIndex(x => x.Kind == SimEventKinds.RouteLegChanged));
+    }
 }

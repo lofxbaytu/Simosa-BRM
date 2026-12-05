@@ -241,7 +241,7 @@ assessment:
 | `thrusterOrder` | 指令 `thruster`(\|Δ\| ≥ 0.05) |
 | `steeringModeChange` | 指令 `steeringMode`(fu/nfu/autopilot/emergency 模式變更;D32)、自動舵解除(指令 `autopilot {enabled: false}` 或手動舵令),或備援的 `acknowledge {kind: steeringMode}` |
 | `autopilotOn` / `autopilotOff` | 指令 `autopilot` |
-| `autopilotHeading` *(第三十七輪)* | 指令 `autopilot {heading}` 或 `steeringMode autopilot {heading}`:指令處理後自動舵為啟用,且設定航向比指令前的設定值改變 ≥ 1°(以同一指令接上自動舵並給新航向也算;自動舵未啟用時改設定航向不算)。與 `rudderOrder` 同樣寬鬆:任何方向、任何幅度(≥ 1°)都算,方向與幅度是否恰當仍由教官判斷(幅度與方向條件另案)。時間表的 `autopilot` 動作不算(只發 `autopilotOverride`)。會遇首次行動另以 ≥ 5° 判定(第 4.4 節),與此無關。改變量以 `Units.HeadingChangeDeg`(較短方向的絕對值,四捨五入到 1e-6 度)算:設定航向以度輸入、以弧度保存,來回換算的誤差不可以讓整數度的改變判成不到(第三十七輪審查:修改前 720 組整數 ±1° 有 386 組算成 0.99999…°,例如 020→019、010→011、000→359;±5° 有 492 組 < 5,會遇首次行動也受影響) |
+| `autopilotHeading` *(第三十七輪)* | 指令 `autopilot {heading}` 或 `steeringMode autopilot {heading}`:指令處理後自動舵為啟用,且設定航向比指令前的設定值改變 ≥ 1°(以同一指令接上自動舵並給新航向也算;自動舵未啟用時改設定航向不算)。與 `rudderOrder` 同樣寬鬆:任何方向、任何幅度(≥ 1°)都算,方向與幅度是否恰當仍由教官判斷(幅度與方向條件另案)。時間表的 `autopilot` 動作不算(只發 `autopilotOverride`)。會遇首次行動另以 ≥ 5° 判定(第 4.4 節),與此無關。改變量以 `Units.HeadingChangeDeg`(較短方向的絕對值,四捨五入到 1e-6 度)算:設定航向以度輸入、以弧度保存,來回換算的誤差不可以讓整數度的改變判成不到(第三十七輪審查:修改前 720 組整數 ±1° 有 386 組算成 0.99999…°,例如 020→019、010→011、000→359;±5° 有 492 組 < 5,會遇首次行動也受影響;舊紀錄裡有「會遇中剛好 5°、當時算成不到 5°」的自動舵改航向時,用新版重播事件序列不一致(剛好 1° 的改航向一般不會),見第 11 節「舊紀錄重播(第三十七輪,已知、預期)」) |
 | `acknowledge: {kind}` | 教官/帶領者指令 `acknowledge`(第 5.2 節);`kind`: verbal \| notifyEcr \| callMaster \| report \| checklist \| steeringMode \| anchorReady \| other |
 | `event: {kind, …}` | 任一核心事件(例如 `faultCleared`、`cpaClear`) |
 
@@ -820,7 +820,7 @@ distToWp = |B − P|;brgToWp = atan2(B − P)
   換段的那一次評估,對外回報的航段欄位(`state.route` 的 `xtd_m`、`xtdLimit_m`、`distanceToWaypoint_nm`、`bearingToWaypoint_deg`、`legCourse_deg`、`speedLimit_kn`,
   NMEA 與紀錄的 state 行同源)**當場改成新航段的值**(核心 2026.12.37 起;之前要等下一次評估,換段後 1 s 內是「新航段的 legIndex 配舊航段的偏差與半寬」);
   這一筆的取樣與累計(`meanAbsXtd`、`maxXtd`、走廊外時間、`xtdExceeded` 判定、`minDistanceToCorridorEdge`、航向偏差)照舊算在舊航段,下一筆起才算新航段。
-  時間表的 `xtd` 條件讀的是對外回報的偏差,因此換段那一秒看到的也是新航段的偏差;B 若 `checkpoint` → `checkpointPassed`;`report` → `reportPointPassed`;`passedWaypoints` 記錄 `{name, tick, xtd_m, distanceToWp_m}`(第 8.3 節「通過標誌的距離」)。
+  時間表的 `xtd` 條件讀的是對外回報的偏差,因此換段那一秒看到的也是新航段的偏差(條件真假因此可能與修改前不同,觸發時刻進狀態雜湊,舊紀錄重播可能雜湊不一致;內建只有 E16 用到,實際上不會碰到,見第 11 節「舊紀錄重播(第三十七輪,已知、預期)」);B 若 `checkpoint` → `checkpointPassed`;`report` → `reportPointPassed`;`passedWaypoints` 記錄 `{name, tick, xtd_m, distanceToWp_m}`(第 8.3 節「通過標誌的距離」)。
 - 不回退;最後一段通過後 `RouteComplete = true`,XTD 停止累計(`routeCompleted` 事件)。
 - 最後一段的「通過」只用 `arrivalRadius_m`(避免 overshoot 判為完成)。
 - 邊界:`L < 1 m` 的航段在載入時為 error;自船離航線極遠(> 5 nm)時仍計算但 `summary.track.offRoute = true`。
@@ -1529,3 +1529,19 @@ assessment:
 - **車鐘段數超過 100**(ENG-C4、審查 REV-ENG-C4):`manoeuvring.telegraphOrders[]` 只列最近 100 段,另多 `telegraphOrdersTotal` 與 `telegraphTotals`(第 4.5 節)。段數 ≤ 100 的紀錄不受影響(審查以修正前後的程式跑 E01 每 10 s 車鐘:summary 只差這兩項與截斷)。
 
 其他欄位(分數、容許帶、各指標值)與紀錄相同;需要逐字相同的 summary 時以紀錄內的 summary 行為準。
+
+**舊紀錄重播(第三十七輪,已知、預期)**:2026.12.37 的兩處修改會讓**第三十七輪之前的核心錄的紀錄**在特定情況下用新版 `--replay` 不一致。紀錄檔本身不受影響(講評站 / 教官站的重播檢視讀紀錄裡的 state 行,不重新模擬),受影響的是重新模擬的比對與 `--rescore`。判定看主控台的「事件序列」「紀錄雜湊 / 重播雜湊」「評估摘要」三行與結束碼。
+- **C1:自動舵改航向幅度的四捨五入**(`Units.HeadingChangeDeg`,第 1.3 節 `autopilotHeading` 列)。修改前整數度的改變常算成差一點點不到(±5° 的 720 組中 492 組 < 5、±1° 中 386 組 < 1)。舊紀錄裡有「會遇進行中、自動舵剛好改 5° 而當時算成不到 5°」的操作時,新版多出 `encounterFirstAction`(每個尚未行動的會遇各一則)與接在它後面的 `requiredEventMet` 等評估事件 → **事件序列不一致、結束碼 1、評估摘要不一致**。評估事件不直接進雜湊(雜湊只含非評估事件數 `_seq − _assessmentSeq`),所以只要沒有時間表條件或 `after:` 接在這些評估事件後面,**狀態雜湊相同**。內建情境檢查(含 `templates/examples`):以 `encounterFirstAction` 為 expect 的只有 E02 `giveWayEarlyAction` / `standOnAction`、E03 `closeQuartersAction`、E15 `crossingDetected` / `crossingAction`,這些規則都沒有被時間表條件(`type: event` / `since:`)或其他規則的 `after:` 引用;時間表接在 `requiredEventMissed` / `requiredEventMet` 後面的(E07、E08、E09、E19、E20 兩檔、E22c)所接的規則 expect 都不含 `encounterFirstAction`。舊紀錄的情境(紀錄標頭)沒有 `autopilotHeading` 這個 expect 名稱(第三十七輪才加),重播與 `--rescore` 都用標頭情境,所以 E02 `standOnAction` 新增的 `autopilotHeading` 不會套到舊紀錄。
+  實測(修改前的主控程序錄 E02 470 s,自動舵 020 → 017(t = 30 s)→ 022(t = 60 s,修改前算成 4.999999999999997°)):修改前的版本重播一致;新版重播 `事件序列:紀錄 31 / 重播 34,不一致:事件 #20:紀錄 timelineTriggered@6050(cpaCoach) / 重播 encounterFirstAction@3005(X2)`、紀錄雜湊 = 重播雜湊、`評估摘要:與紀錄不一致`、`結果:狀態雜湊一致,但完整性或事件序列不一致`、結束碼 1;`--rescore` 分數 80 → 95(`giveWayEarlyAction` 由 missed 改為 met by `event:encounterFirstAction`)。對照:同樣操作改 017 → 027(10°)的紀錄,新版重播雜湊、事件序列、摘要都一致,結束碼 0。自編情境有時間表接在首次避讓行動後面時,狀態雜湊也不同(審查後修正實測:E02 複本的時間表加一項 `when: { type: event, kind: encounterFirstAction }`(動作只有一則訊息),修改前的主控程序錄 200 s、自動舵 020 → 018 → 013(tick 4004,修改前算成不到 5°):新版重播 `紀錄雜湊 AFB7…E5DC / 重播雜湊 2592…D2C0`、`事件序列:紀錄 22 / 重播 28,不一致:事件 #20:紀錄 timelineTriggered@6050(cpaCoach) / 重播 encounterFirstAction@4004(X2)`、`結果:狀態雜湊不一致`、結束碼 1;同樣操作的內建 E02 紀錄新版重播雜湊相同、事件序列 22 / 26 不一致、結束碼 1)。剛好 1° 的改航向:內建 E02 只把自動舵 020 → 019(tick 2003)的紀錄,兩版重播都一致(事件 22 / 22,結束碼 0);審查另以 F03 在自動舵啟用中改 140 次 52 ↔ 53(含操縱量測進行中)錄 1500 s,兩版重播也都一致。
+  同一個四捨五入也在 ≥ 1° 的判定:整數 1° 改航向在修改前可能沒有觀察、新版有一次 `autopilotHeading` 觀察。舊情境沒有這個 expect 名稱,故障應變與靠泊追蹤也不看它;唯一會因此多做事的是操縱量測(`ManoeuvreTracker.OnAction` 對任何觀察都輪詢一次指令,`ManoeuvreTracker.IsReferenced` 為真才啟用,內建情境只有 E11 與 F01–F03):量測進行中且自動舵已改變舵令 ≥ 1° 時,判定時刻可能提早到改航向的那一 tick(< 1 s),E11 / F 系列的時間表又接在 `manoeuvre*` 事件後面,理論上可能進一步改變雜湊。這一條是依程式推論,**沒有實測**。
+- **C2:換航段那一次評估的對外回報值**(第 4.2 節)。時間表的 `type: xtd` 條件讀 `RouteState.Xtd`,換段那一秒看到的改成新航段的偏差(修改前是舊航段的)。條件在這一秒的真假不同時,項目早 1 s 觸發(或該秒不觸發、晚一秒才觸發 / 不觸發),`FireCount`、`LastFiredTick`、`SatisfiedSinceTick` 都進雜湊 → **狀態雜湊與事件序列都不一致、結束碼 1**(評估摘要可能一致:時間表觸發不在摘要裡)。其他讀航線對外欄位的地方只有 `BuildState`(狀態廣播、NMEA、紀錄 state 行;不進雜湊);航段速限的評估讀 `RouteTracker.SpeedLimit(LegIndex)`,不受影響。內建情境只有 E16 的 `shoalWarning`(右舷 > `navigation.xtd.harbourApproach_m` = 500 m,動作只有給教官的訊息)用到 `xtd` 條件。E16 只有一個中間航點 K1(START → K1 航向 195.088°、K1 → PILOT 195.071°,差 0.017°;K1 未設到達半徑,FSB1 LOA 105.5 m → 預設 211 m;PILOT 是最後一點,到達即完成,不換段):
+
+  | 船在換段那一秒對舊航段的 xtd | 換段方式 | 對新航段的 xtd | 差 | 條件(右舷 > 500 m)舊 / 新 |
+  |---|---|---|---|---|
+  | 0 m(照航線) | 到達半徑(距 K1 211 m) | −0.06 m | −0.06 m | 假 / 假 |
+  | ±100 m | 到達半徑 | ±100 − 0.05 m | −0.05 m | 假 / 假 |
+  | ±300 m、±450 m、±490 m | 正橫(`s ≥ L`;偏差 211 m 以上時到不了到達半徑) | 同左(差約 0.001 m 以下:換段那一秒越過正橫最多約 4 m × sin 0.017°) | ≈ 0 | 假 / 假 |
+  | +510 m、+600 m | 正橫 | 同左 | ≈ 0 | 真 / 真 |
+
+  所以內建 E16 只有在換段那一秒的偏差離 500 m 不到約 0.06 m(到達半徑換段時 |xtd| 小於 211 m,不可能)/ 約 0.001 m(正橫換段)時真假才會不同,實際上不會發生。實測:修改前的主控程序錄一份 E16 1110 s(自動舵依 `state.route` 每 20 s 修正、每次改 < 5° 且避開整數度),tick 38550 在 K1 前約 204 m 以到達半徑換段,紀錄的 `xtd_m` 51.268 m(舊航段)、新航段重算 51.209 m;新版重播雜湊、事件序列(51 / 51)、摘要都一致。另以**實驗用的 E16 複本**(K1 加 `arrivalRadius_m: 700`、PILOT 移到使 K1 右轉 60°;不是內建情境)錄一份 770 s:tick 33200 換段時舊航段 xtd 50.837 m、新航段 628.396 m,新版重播 `紀錄雜湊 3109…8C15 / 重播雜湊 832F…A6BD`、`事件序列:紀錄 36 / 重播 36,不一致:事件 #27:紀錄 xtdExceeded@33250() / 重播 timelineTriggered@33200(shoalWarning)`、`評估摘要:與紀錄一致`、`結果:狀態雜湊不一致`、結束碼 1(修改前的版本重播一致)。
+- **既有紀錄全量重播**(`build/records` 874 份 —— E05 259、E05 編輯版 66、E07 3、E08 18、E09 90、E13 162、E14 105、E15 22、E20 高雄 126、F03 23;全部錄於 2026-12-05、基準提交 04ad405 之前,其中 531 份有學員 / 教官輸入):新版與 04ad405 各重播一次,874 份兩版的結束碼、雜湊、事件序列、摘要比對結果完全相同,而且全部一致(結束碼 0)。這批紀錄沒有 E02、E03、E16,自動舵改航向只有 4°、28° 上下幾種(沒有剛好 1° 或 5° 的),所以「0 份受影響」只代表一般練習很少碰到,不代表不會發生。
