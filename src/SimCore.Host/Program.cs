@@ -449,6 +449,9 @@ if (stopFile is not null)
     _ = stopFile.RunAsync(TimeSpan.FromSeconds(1), () => shutdown.Request("stopFile"), shutdown.Token);
 }
 shutdown.Requested += reason => Console.WriteLine($"收到停止請求({reason}),結束中…");
+// 關機診斷(2026-12-05 Windows CI 的關機時間測試失敗,根因未知):記下停止請求的時間,關機各階段耗時見下方「關機各階段耗時」
+var shutdownRequestedAt = 0L;
+shutdown.Requested += _ => Interlocked.CompareExchange(ref shutdownRequestedAt, System.Diagnostics.Stopwatch.GetTimestamp(), 0);
 
 var runner = new RealtimeRunner(engine);
 var thread = new Thread(() => runner.Run(shutdown.Token)) { Name = "SimCore", IsBackground = true };
@@ -467,15 +470,20 @@ while (!shutdown.IsRequested)
         $"t={s.T,8:F1}s  HDG {s.Heading,6:F1}  COG {s.Cog,6:F1}  SOG {s.Sog,5:F1}kn  STW {s.Stw,5:F1}  ROT {s.Rot,6:F1}  舵 {s.Rudder,5:F1}/{s.RudderOrder,5:F1}  rpm {s.Rpm,6:F1}  {s.Telegraph}  UKC {s.DepthBelowKeel,5:F1}m  ×{engine.TimeScale:F1}{(engine.Frozen ? " 凍結" : "")}  steps/s {rate}  ws {ws?.ClientCount ?? 0}{(runner.DroppedSteps > 0 ? $"  掉拍 {runner.DroppedSteps}" : "")}{(s.Targets is { Count: > 0 } tg ? $"  目標 {tg.Count}(最近 {tg.MinBy(x => x.RangeNm)!.Id} {tg.Min(x => x.RangeNm):F2} nm,CPA {tg.MinBy(x => x.CpaNm)!.CpaNm:F2} nm)" : "")}{(s.Flags?.Collision == true ? "  碰撞" : "")}{(s.Alerts is { Count: > 0 } al ? $"  警報 {al.Count}(未確認 {al.Count(a => a.State is SimosaBRM.SimCore.Alerts.AlertState.ActiveUnacknowledged or SimosaBRM.SimCore.Alerts.AlertState.ActiveSilenced or SimosaBRM.SimCore.Alerts.AlertState.RectifiedUnacknowledged)}{(al.Any(a => a.Audible) ? ",聲響" : "")})" : "")}{(s.Bnwas is { Active: true } bn ? $"  BNWAS {bn.Stage}/{bn.RemainingS:F0}s" : "")}{(s.Tugs is { Count: > 0 } tgs ? $"  拖船 {string.Join(" ", tgs.Select(t => $"{t.Id}:{t.Status}/{t.ForceT:F0}t@{t.DirectionDeg:F0}°"))}" : "")}{(s.Anchors?.Where(a => a.Status != "stowed").ToList() is { Count: > 0 } ans ? $"  錨 {string.Join(" ", ans.Select(a => $"{a.Side}:{a.Status}/{a.LengthShackles:F1}節/{a.TensionT:F1}t"))}" : "")}{(s.Berth is { } bst && (bst.Contacts.Count > 0 || bst.QuayContact) ? $"  碰墊 {bst.Contacts.Count}{(bst.QuayContact ? " 硬接觸" : "")}" : "")}{(s.Truth is { } tr && (Math.Abs(tr.HeadingErrorDeg) > 0.05 || tr.PositionErrorM > 1) ? $"  [真值 HDG {tr.Heading:F1} 誤差 {tr.HeadingErrorDeg:+0.0;-0.0}° / {tr.PositionErrorM:F0} m]" : "")}");
 }
 
+// 關機各階段的時間戳(診斷用;只讀時間,不改變任何步驟與順序)
+var phaseLoopExited = System.Diagnostics.Stopwatch.GetTimestamp();
 var joined = thread.Join(TimeSpan.FromSeconds(2));
+var phaseJoined = System.Diagnostics.Stopwatch.GetTimestamp();
 // shutdown 指令的語意:先結束練習(定稿 summary、發 exerciseEnded 並寫入紀錄)再寫 footer;引擎執行緒已停,主執行緒可安全套用
 if (joined && shutdown.EndExerciseRequested && !engine.Ended)
 {
     engine.Enqueue(SimCommand.EndExercise(shutdown.Reason ?? "shutdown"));
     engine.ProcessPendingCommands();
 }
+var phaseExerciseEnded = System.Diagnostics.Stopwatch.GetTimestamp();
 nmea?.Dispose();
 bus?.Dispose();
+var phaseUdpClosed = System.Diagnostics.Stopwatch.GetTimestamp();
 // 錄影上傳端先停:尚未 stop 的錄影在紀錄關閉前定稿(stopReason = hostShutdown),不留 .part。
 // 各網路端的關閉都有上限並記錄耗時:任何一步卡住都不可擋住下面的「寫紀錄 footer」
 //(Windows 上曾因 HttpListener.Stop() 在仍有 WebSocket 客戶端時不返回,核心被 stop-all 逾時強制結束、紀錄沒有 footer)
@@ -496,12 +504,33 @@ await Task.WhenAll(
     CloseBoundedAsync("錄影上傳端", media),
     CloseBoundedAsync("VHF 頻道", vhf),
     CloseBoundedAsync("狀態 WebSocket", ws));
+var phaseServersClosed = System.Diagnostics.Stopwatch.GetTimestamp();
 if (router.Recorder is { } recorder)
 {
     var footer = recorder.Closed ? recorder.Footer! : recorder.Close();
     Console.WriteLine($"紀錄已關閉:{recorder.Path}(tick {footer.FinalTick},狀態雜湊 {footer.StateHash[..16]}…,檔案 SHA-256 {footer.Sha256[..16]}…,summary 行 {footer.SummaryLines})");
 }
+var phaseFooterWritten = System.Diagnostics.Stopwatch.GetTimestamp();
 shutdown.MarkFinished();
+// 關機診斷(2026-12-05 Windows CI:shutdown ack → 程序結束 1624 ms,上限 1.5 s;根因未知):整個關機流程(停止請求 → footer 寫完)≥ 500 ms 時
+// 印一行各階段耗時與執行緒集區狀態,下一次 CI 的測試輸出(HostGracefulStopTests 附上 stdout 尾段)就看得到是哪一步慢;不到 500 ms 不印(平常的輸出不變)。
+// 這一行印在 shutdown.MarkFinished() 之後(審查 F3:ProcessExit 處理常式等的是 MarkFinished,診斷輸出不擋在它前面);各階段的時間戳在那之前已讀好。
+// 用字避開其他工具解析 stdout 的字樣(「不再等待」「已關閉(」「紀錄已關閉」「結束(原因」「收到停止請求」、行首 t=、steps/s、無法監聽)。
+{
+    var requestedAt = Interlocked.Read(ref shutdownRequestedAt);
+    var shutdownBegin = requestedAt != 0 && requestedAt <= phaseLoopExited ? requestedAt : phaseLoopExited;
+    static long PhaseMs(long from, long to) => (long)System.Diagnostics.Stopwatch.GetElapsedTime(from, to).TotalMilliseconds;
+    var totalMs = PhaseMs(shutdownBegin, phaseFooterWritten);
+    if (totalMs >= 500)
+    {
+        ThreadPool.GetAvailableThreads(out var availableWorkers, out var availableIo);
+        ThreadPool.GetMinThreads(out var minWorkers, out var minIo);
+        Console.WriteLine($"  關機各階段耗時(合計 {totalMs} ms):停止請求 → 主迴圈醒來 {(requestedAt != 0 ? $"{PhaseMs(shutdownBegin, phaseLoopExited)} ms" : "(未記到請求時間)")}、"
+            + $"引擎執行緒 Join {PhaseMs(phaseLoopExited, phaseJoined)} ms{(joined ? "" : "(2 s 內未結束)")}、結束練習 {PhaseMs(phaseJoined, phaseExerciseEnded)} ms、"
+            + $"NMEA/UDP {PhaseMs(phaseExerciseEnded, phaseUdpClosed)} ms、三個網路端關閉 {PhaseMs(phaseUdpClosed, phaseServersClosed)} ms、寫紀錄 footer {PhaseMs(phaseServersClosed, phaseFooterWritten)} ms;"
+            + $"執行緒集區 ThreadCount {ThreadPool.ThreadCount}、PendingWorkItemCount {ThreadPool.PendingWorkItemCount}、可用工作執行緒 {availableWorkers} / 下限 {minWorkers}(IOCP 可用 {availableIo} / 下限 {minIo})、ProcessorCount {System.Environment.ProcessorCount}");
+    }
+}
 if (engine.LatestSummary is { } finalSummary)
     Console.WriteLine($"評估摘要:分數 {finalSummary.Assessment.Score:F0}/{finalSummary.Assessment.PassMark:F0},{(finalSummary.Assessment.Passed ? "通過" : "未通過")}{(finalSummary.Assessment.HardFailed ? "(硬性失敗)" : "")};事件 {finalSummary.Events.Total}");
 Console.WriteLine($"結束(原因:{shutdown.Reason ?? "未知"})。");

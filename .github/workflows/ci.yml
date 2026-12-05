@@ -84,6 +84,24 @@ jobs:
         # --blame-hang-timeout:單一測試超過 6 分鐘沒有結束時中止該測試主機並列出當時正在執行的測試(否則只會看到整個步驟卡住;
         # run 86 的 SimCore.Tests 在 Windows 上卡住 17 分鐘、沒有任何線索)。不產生傾印檔(--blame-hang-dump-type none)
         run: dotnet test SimosaBRM.sln -c Release --no-build -m:1 --logger "trx;LogFileName=test.trx" --blame-hang-timeout 6m --blame-hang-dump-type none
+      - name: 關機時間測試的診斷(shutdown-diagnostics*.log)
+        # 2026-12-05 起(HostGracefulStopTests / ServerShutdownTests 在 Windows 上連兩次逾時,根因未知):兩個測試類別每個關機案例
+        # (不論成敗)把耗時、執行緒集區狀態、伺服端 log 與主控程序 stdout 尾段附加到 build/test-records/shutdown-diagnostics-<類別>.log;
+        # 這裡把它們印出來,通過的 run 也看得到離上限多近、慢在哪一步(怎麼讀見 tests/SimCore.Tests/ServerShutdownTests.cs 的類別註解)。
+        # 只是印出:if: always()(測試失敗也印)、continue-on-error(本步驟失敗不影響工作結果);run: 內只用 ASCII。
+        if: always()
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
+          $dir = Join-Path (Join-Path $env:GITHUB_WORKSPACE 'build') 'test-records'
+          $files = @(Get-ChildItem -LiteralPath $dir -Recurse -File -Filter 'shutdown-diagnostics*.log' -ErrorAction SilentlyContinue | Sort-Object FullName)
+          if ($files.Count -eq 0) { Write-Host "No shutdown-diagnostics*.log found under $dir"; exit 0 }
+          foreach ($f in $files) {
+            Write-Host "===== $($f.FullName) ($($f.Length) bytes) ====="
+            Get-Content -LiteralPath $f.FullName -Encoding utf8 | ForEach-Object { Write-Host $_ }
+          }
+          exit 0
       - name: PowerShell 腳本(Windows PowerShell 5.1 實跑)
         # 內建的 Windows PowerShell 5.1(安裝程式的捷徑與使用者雙擊都用它):所有 .ps1 能解析(UTF-8 BOM),
         # setup-windows.ps1 -SessionOnly、check-local-data.ps1、build-release.ps1 -WhatIf 能執行;

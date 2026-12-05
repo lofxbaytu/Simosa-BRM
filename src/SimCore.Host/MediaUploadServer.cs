@@ -747,14 +747,14 @@ public sealed class MediaUploadServer : IAsyncDisposable
         // 取消權杖與中止監聽同時在背景進行(同步段不做可能阻塞的事,見 HttpListenerStarter.StopClientsAsync;不用 Stop():
         // Windows 上仍有連線時會卡住,見 HttpListenerStarter.AbortNow);等接受迴圈有上限,之後一定執行下面的定稿(尚未 stop 的錄影在紀錄關閉前定稿)
         var wait = TimeSpan.FromSeconds(1.5);
-        var cancelling = HttpListenerStarter.StopClientsAsync(_cts, Array.Empty<System.Net.WebSockets.WebSocket>(), wait);
-        var listenerStopping = HttpListenerStarter.ShutdownAsync(listener, wait);
+        var cancelling = HttpListenerStarter.StopClientsAsync(_cts, Array.Empty<System.Net.WebSockets.WebSocket>(), wait, msg => Log?.Invoke(msg));
+        var listenerStopping = HttpListenerStarter.ShutdownAsync(listener, wait, msg => Log?.Invoke(msg));
         var cancelled = await cancelling.ConfigureAwait(false);
         if (!await listenerStopping.ConfigureAwait(false))
             Log?.Invoke("錄影上傳端的監聽未在 1.5 s 內關閉,不再等待");
-        if (!await HttpListenerStarter.WaitBoundedAsync(_acceptLoop, wait).ConfigureAwait(false))
+        if (!await HttpListenerStarter.WaitBoundedAsync(_acceptLoop, wait, "接受迴圈", msg => Log?.Invoke(msg)).ConfigureAwait(false))
             Log?.Invoke("錄影上傳端的接受迴圈未在 1.5 s 內結束,不再等待");
-        await HttpListenerStarter.WaitBoundedAsync(_idleSweep, wait).ConfigureAwait(false);
+        await HttpListenerStarter.WaitBoundedAsync(_idleSweep, wait, "閒置檢查迴圈", msg => Log?.Invoke(msg)).ConfigureAwait(false);
         foreach (var s in _active.Values.ToList())
         {
             try

@@ -528,11 +528,11 @@ public sealed class VhfRelayServer : IAsyncDisposable
         // 取消權杖、中止各站、中止監聽同時在背景進行,各有等待上限(同步段不做可能阻塞的事,見 HttpListenerStarter.StopClientsAsync;
         // 不用 Stop():Windows 上仍有連線時會卡住,見 HttpListenerStarter.AbortNow)
         var wait = TimeSpan.FromSeconds(1.5);
-        var stationsStopping = HttpListenerStarter.StopClientsAsync(_cts, _stations.Values.Select(s => s.Socket), wait);
-        var listenerStopping = HttpListenerStarter.ShutdownAsync(listener, wait);
+        var stationsStopping = HttpListenerStarter.StopClientsAsync(_cts, _stations.Values.Select(s => s.Socket), wait, msg => Log?.Invoke(msg));
+        var listenerStopping = HttpListenerStarter.ShutdownAsync(listener, wait, msg => Log?.Invoke(msg));
         var stationsStopped = await stationsStopping.ConfigureAwait(false);
         await listenerStopping.ConfigureAwait(false);
-        await Task.WhenAll(HttpListenerStarter.WaitBoundedAsync(_acceptLoop, wait), HttpListenerStarter.WaitBoundedAsync(_watchdog, wait)).ConfigureAwait(false);
+        await Task.WhenAll(HttpListenerStarter.WaitBoundedAsync(_acceptLoop, wait, "接受迴圈", msg => Log?.Invoke(msg)), HttpListenerStarter.WaitBoundedAsync(_watchdog, wait, "看門狗迴圈", msg => Log?.Invoke(msg))).ConfigureAwait(false);
         _listener = null;
         if (stationsStopped) _cts.Dispose();   // 取消仍卡在背景時不釋放
     }

@@ -285,11 +285,11 @@ public sealed class RadarWebSocketServer : IAsyncDisposable
         // 取消權杖、中止各客戶端、中止監聽同時在背景進行,各有等待上限(同步段不做可能阻塞的事,見 HttpListenerStarter.StopClientsAsync;
         // 不用 Stop():Windows 上仍有連線時會卡住,見 HttpListenerStarter.AbortNow)
         var wait = TimeSpan.FromSeconds(1.5);
-        var clientsStopping = HttpListenerStarter.StopClientsAsync(_cts, _clients.Values.Select(c => c.Socket), wait);
-        var listenerStopping = HttpListenerStarter.ShutdownAsync(listener, wait);
+        var clientsStopping = HttpListenerStarter.StopClientsAsync(_cts, _clients.Values.Select(c => c.Socket), wait, msg => Log?.Invoke(msg));
+        var listenerStopping = HttpListenerStarter.ShutdownAsync(listener, wait, msg => Log?.Invoke(msg));
         var clientsStopped = await clientsStopping.ConfigureAwait(false);
         await listenerStopping.ConfigureAwait(false);
-        await HttpListenerStarter.WaitBoundedAsync(_acceptLoop, wait).ConfigureAwait(false);
+        await HttpListenerStarter.WaitBoundedAsync(_acceptLoop, wait, "接受迴圈", msg => Log?.Invoke(msg)).ConfigureAwait(false);
         _listener = null;
         if (clientsStopped) _cts.Dispose();   // 取消仍卡在背景時不釋放
     }
