@@ -33,7 +33,18 @@ public sealed class WebSocketStateServer : IAsyncDisposable
         public long RepliesQueued;
         /// <summary>送出迴圈的等待者集合(SendLoopAsync 開始時建立;診斷用 <see cref="SendWaitsStarted"/>)</summary>
         public ChannelWaitSet<byte[]>? Waits;
+        /// <summary>收尾時送的關閉狀態(訊息超過 <see cref="MaxMessageBytes"/> 時為 MessageTooBig)</summary>
+        public WebSocketCloseStatus CloseStatus = WebSocketCloseStatus.NormalClosure;
     }
+
+    /// <summary>
+    /// 單一 WebSocket 訊息大小上限(1 MiB;與 VhfRelayServer、RadarWebSocketServer 以及 Python 參考伺服器 websockets 的預設 max_size 相同);
+    /// 超過即以 MessageTooBig(1009)關閉。指令都在 1 KB 以下,只有 loadScenario 的內嵌情境(args.scenario)較大(目前最大的情境序列化後約 53 KB);
+    /// 教官站送出前先檢查大小(instructor-app.ts),超過就不送。
+    /// </summary>
+    public const int MaxMessageBytes = 1 << 20;
+    /// <summary>因訊息超過 <see cref="MaxMessageBytes"/> 而關閉的連線數(診斷/測試用)</summary>
+    public long MessagesTooBig;
 
     /// <summary>已啟動的 listener(TryStart 成功後才有;Start 失敗的 listener 不保留,見 HttpListenerStarter)</summary>
     private HttpListener? _listener;
@@ -156,12 +167,13 @@ public sealed class WebSocketStateServer : IAsyncDisposable
         client.Replies.Writer.TryComplete();
         _clients.TryRemove(id, out _);
         // 先等傳送迴圈結束(通道已關閉,送完在途訊息即退出):Windows 原生 WebSocket 不允許 CloseAsync 與 SendAsync 並行
+        // (訊息過大也在這裡才送關閉握手,不在接收迴圈裡關:本伺服器每 40 ms 持續送狀態幀,同雷達的寫法)
         try { await sender.WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false); }
         catch (Exception) { }
         try
         {
             if (socket.State is WebSocketState.Open or WebSocketState.CloseReceived)
-                await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, "bye", CancellationToken.None).ConfigureAwait(false);
+                await socket.CloseAsync(client.CloseStatus, client.CloseStatus == WebSocketCloseStatus.MessageTooBig ? "message too big" : "bye", CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception) { /* 對方已斷線 */ }
         socket.Dispose();
@@ -211,6 +223,15 @@ public sealed class WebSocketStateServer : IAsyncDisposable
             {
                 var result = await c.Socket.ReceiveAsync(buffer, _cts.Token).ConfigureAwait(false);
                 if (result.MessageType == WebSocketMessageType.Close) break;
+                if (message.Length + result.Count > MaxMessageBytes)
+                {
+                    // 異常客戶端送不結束的分段訊息:修正前 MemoryStream 隨送入量無上限成長並保留到連線結束(第三十七輪 S1;比照雷達與 VHF)。
+                    // 超量訊息在解析前丟棄:不進引擎、不寫紀錄。關閉握手由 HandleClientAsync 在送出迴圈結束後送
+                    Interlocked.Increment(ref MessagesTooBig);
+                    Log?.Invoke($"WebSocket 客戶端 {c.Remote?.ToString() ?? ""} 訊息超過 {MaxMessageBytes} bytes,關閉連線");
+                    c.CloseStatus = WebSocketCloseStatus.MessageTooBig;
+                    break;
+                }
                 message.Write(buffer, 0, result.Count);
                 if (!result.EndOfMessage) continue;
                 var text = Encoding.UTF8.GetString(message.GetBuffer(), 0, (int)message.Length);
