@@ -13,6 +13,8 @@ namespace SimosaBRM.SimCore.Tests;
 /// (每條連線約 1.3 MB/min)。這裡不量記憶體(xunit 平行執行下不穩),改以確定性的條件驗證:通道閒置時連續多次喚醒拿到的是
 /// 同一個未完成的等待、不會被取消,建立的等待數 = 喚醒次數 + 閒置通道數;伺服器層以 SendWaitsStarted 確認送出迴圈確實這樣等。
 /// </summary>
+// 量牆上時間上限(WaitAsync / 輪詢 10 s):不與其他測試類別平行(WallClockBoundCollection;2026-12-05 Windows CI 第三步)
+[Collection(WallClockBoundCollection.Name)]
 public class ChannelWaitSetTests
 {
     private static readonly TimeSpan WaitLimit = TimeSpan.FromSeconds(10);

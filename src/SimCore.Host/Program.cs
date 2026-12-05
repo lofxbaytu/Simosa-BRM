@@ -449,7 +449,7 @@ if (stopFile is not null)
     _ = stopFile.RunAsync(TimeSpan.FromSeconds(1), () => shutdown.Request("stopFile"), shutdown.Token);
 }
 shutdown.Requested += reason => Console.WriteLine($"收到停止請求({reason}),結束中…");
-// 關機診斷(2026-12-05 Windows CI 的關機時間測試失敗,根因未知):記下停止請求的時間,關機各階段耗時見下方「關機各階段耗時」
+// 關機診斷(2026-12-05 Windows CI 的關機時間測試失敗;推定原因在測試程序(吃 CPU 的測試佔住集區與 CPU),測試端已加兩道防線 —— 集區下限與不平行的 collection,見 tests/SimCore.Tests/TestThreadPoolFloor.cs、WallClockBoundCollection.cs;不保證不再發生,診斷保留,再慢時直接看得到):記下停止請求的時間,關機各階段耗時見下方「關機各階段耗時」
 var shutdownRequestedAt = 0L;
 shutdown.Requested += _ => Interlocked.CompareExchange(ref shutdownRequestedAt, System.Diagnostics.Stopwatch.GetTimestamp(), 0);
 
@@ -512,7 +512,7 @@ if (router.Recorder is { } recorder)
 }
 var phaseFooterWritten = System.Diagnostics.Stopwatch.GetTimestamp();
 shutdown.MarkFinished();
-// 關機診斷(2026-12-05 Windows CI:shutdown ack → 程序結束 1624 ms,上限 1.5 s;根因未知):整個關機流程(停止請求 → footer 寫完)≥ 500 ms 時
+// 關機診斷(2026-12-05 Windows CI:shutdown ack → 程序結束 1624 ms,上限 1.5 s;推定為測試程序佔滿 4 個核心、主控程序分不到 CPU,Windows 上沒有直接證據 —— 同 CI 另四次取樣 ack → 結束 106–165 ms;量牆上時間的測試已改為不平行執行,這是第二道防線,不保證不再發生):整個關機流程(停止請求 → footer 寫完)≥ 500 ms 時
 // 印一行各階段耗時與執行緒集區狀態,下一次 CI 的測試輸出(HostGracefulStopTests 附上 stdout 尾段)就看得到是哪一步慢;不到 500 ms 不印(平常的輸出不變)。
 // 這一行印在 shutdown.MarkFinished() 之後(審查 F3:ProcessExit 處理常式等的是 MarkFinished,診斷輸出不擋在它前面);各階段的時間戳在那之前已讀好。
 // 用字避開其他工具解析 stdout 的字樣(「不再等待」「已關閉(」「紀錄已關閉」「結束(原因」「收到停止請求」、行首 t=、steps/s、無法監聽)。

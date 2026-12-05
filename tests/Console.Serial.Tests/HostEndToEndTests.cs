@@ -16,6 +16,8 @@ namespace SimosaBRM.ConsoleSerial.Tests;
 /// 裝置端為記憶體管線(AnonymousPipe:測試寫入裝置行、讀取主機回寫行),<see cref="ConsoleBridge"/> + 真 <see cref="CoreLink"/> 轉送到核心;
 /// 送 HELLO → 收 ACK 與 LED/DISP;送 RUD,20 與 TEL,SAH/HAH → 核心狀態幀 rudderOrder/telegraph 改變,且 DISP,TEL 回寫跟著變。
 /// </summary>
+// 量牆上時間上限(主控程序子程序、5–20 s 的等待):不與其他測試類別平行(WallClockBoundCollection;2026-12-05 Windows CI)
+[Collection(WallClockBoundCollection.Name)]
 public class HostEndToEndTests
 {
     private static readonly string Root = RepositoryPaths.FindRoot();

@@ -10,6 +10,8 @@ using Xunit;
 namespace SimosaBRM.Sensors.Radar.Tests;
 
 /// <summary>WebSocket 端對端(本機迴路):狀態訂閱 → 雷達服務 → /radar/x 影像幀 + JSON(status/tracks/ack)+ UDP NMEA。</summary>
+// 量牆上時間上限(一個案例對程序內的雷達伺服端連續收送很多幀,整段一個 60 s / 20 s 上限):不與其他測試類別平行(WallClockBoundCollection;2026-12-05 Windows CI 第三步)
+[Collection(WallClockBoundCollection.Name)]
 public class WebSocketEndToEndTests
 {
     private static int FreeTcpPort()

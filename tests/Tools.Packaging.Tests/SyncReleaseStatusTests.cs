@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.IO.Enumeration;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -41,11 +42,41 @@ public sealed class SyncReleaseStatusTests : IDisposable
         => path.StartsWith("state/", StringComparison.Ordinal) || path.StartsWith("config/trusted-keys/", StringComparison.Ordinal)
            || path.StartsWith("config/device/", StringComparison.Ordinal) || path == "config/packaging.json" || path.StartsWith("build/", StringComparison.Ordinal);
 
+    /// <summary>
+    /// 寫入發行清單(安裝程式放進去的 manifest.json)。<b>不進入</b> state/ 等安裝後才有的目錄(不列出、不開檔):先把其餘的檔案複製到暫存的發行目錄,
+    /// 對那裡呼叫 <see cref="ReleaseManifestBuilder.Build"/>(相對路徑、雜湊、大小與原本「整個安裝根目錄算完再拿掉」完全相同)。
+    /// <para>
+    /// 原本對使用中的安裝根目錄直接 Build:Scan 會開 state/ 底下的每個檔算雜湊,包括 state/audit.jsonl.lock。船端的同步服務
+    /// (SyncServer 的 bye)是先送出 bye、再寫 SyncSessionEnd 稽核(寫的時候獨占該鎖定檔);客戶端收到 bye 就返回,測試接著 <see cref="Reinstall"/> ——
+    /// 剛好撞上那一筆寫入就丟 IOException「being used by another process」(2026-12-05 整套執行偶發一次;在那一筆寫入時多持鎖 1 s 即必然重現)。
+    /// 這樣寫不必等同步服務寫完(不靠時間),也不改同步協定的順序。
+    /// </para>
+    /// </summary>
     private static void WriteManifest(InstallLayout ship, string version, DateTimeOffset builtUtc)
     {
-        var m = ReleaseManifestBuilder.Build(ship.Root, version, "0123456789abcdef", "main", "linux-x64", clock: new ManualClock(builtUtc));
-        m.Files.RemoveAll(f => CreatedAfterInstall(f.Path));
-        ReleaseManifestBuilder.Save(m, ship.Root);
+        var staging = Path.Combine(Path.GetDirectoryName(ship.Root)!, $"manifest-staging-{Guid.NewGuid():N}");
+        try
+        {
+            // 與 Directory.EnumerateFiles(…, AllDirectories) 相同的選項(含隱藏檔),但安裝後才有的目錄(state/、build/、config/trusted-keys/、config/device/)
+            // 整個不進入 —— 不列出、不開檔(與 InstalledVerifier 對執行期資料位置「不進入這些目錄」相同),同步服務正在寫的檔與鎖定檔都碰不到
+            var files = new FileSystemEnumerable<string>(ship.Root, (ref FileSystemEntry e) => e.ToFullPath(),
+                new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0, IgnoreInaccessible = false })
+            {
+                ShouldIncludePredicate = (ref FileSystemEntry e) => !e.IsDirectory,
+                ShouldRecursePredicate = (ref FileSystemEntry e) => !CreatedAfterInstall(PackagePaths.Relative(ship.Root, e.ToFullPath()) + "/"),
+            };
+            foreach (var file in files)
+            {
+                var rel = PackagePaths.Relative(ship.Root, file);
+                if (CreatedAfterInstall(rel)) continue;   // 例如 config/packaging.json(在會進入的目錄裡、但安裝後才有)
+                var target = Path.Combine(staging, rel.Replace('/', Path.DirectorySeparatorChar));
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.Copy(file, target);
+            }
+            var m = ReleaseManifestBuilder.Build(staging, version, "0123456789abcdef", "main", "linux-x64", clock: new ManualClock(builtUtc));
+            ReleaseManifestBuilder.Save(m, ship.Root);
+        }
+        finally { PackagePaths.DeleteDirectory(staging); }
     }
 
     private static void WriteProgramFiles(InstallLayout ship, string version)

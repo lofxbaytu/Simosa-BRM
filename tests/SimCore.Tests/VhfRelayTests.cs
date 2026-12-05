@@ -15,6 +15,8 @@ namespace SimosaBRM.SimCore.Tests;
 /// 以程序內的 VhfRelayServer + 多個 ClientWebSocket(loopback)驗證同頻道轉送(文字框與二進位音訊框)、不同頻道不轉送、
 /// 雙守聽、PTT 佔用(後發者收到 busy)、DSC 全站廣播、斷線自動結束通話、紀錄 vhf 行(帶外:重播雜湊與事件序列不受影響)。
 /// </summary>
+// 量牆上時間上限(輪詢等待 2–3 s(StationCount、通話紀錄)):不與其他測試類別平行(WallClockBoundCollection;2026-12-05 Windows CI)
+[Collection(WallClockBoundCollection.Name)]
 public class VhfRelayTests
 {
     private static int FreePort()

@@ -12,6 +12,8 @@ namespace SimosaBRM.Sensors.Radar.Tests;
 /// <c>WebSocket.Dispose()</c> 不會關閉底層 socket,每條關閉的連線留下 1 個檔案描述元。確定性的外部行為:關閉握手後伺服端必須關閉 TCP(客戶端讀到 EOF)。
 /// Windows(http.sys)行為未驗證,只在非 Windows 執行。
 /// </summary>
+// 量牆上時間上限(關閉握手後 5 s 的輪詢等待):不與其他測試類別平行(WallClockBoundCollection;2026-12-05 Windows CI)
+[Collection(WallClockBoundCollection.Name)]
 public class WebSocketConnectionReleaseTests
 {
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(10);

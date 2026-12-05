@@ -15,6 +15,8 @@ namespace SimosaBRM.Sensors.Radar.Tests;
 /// 幀依客戶端量程分送、status.range_nm 為各自量程、離線清理、情境切換沿用、效能(3 個量程 &lt; 1 核心)、
 /// 學員控制指令轉送核心(radarControl)。
 /// </summary>
+// 量牆上時間上限(每圈處理的牆上時間 < 掃描週期、SpinUntil 5 s):不與其他測試類別平行(WallClockBoundCollection;2026-12-05 Windows CI)
+[Collection(WallClockBoundCollection.Name)]
 public class MultiClientRangeTests
 {
     private readonly ITestOutputHelper _out;

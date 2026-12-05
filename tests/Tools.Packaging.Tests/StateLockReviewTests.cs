@@ -14,6 +14,8 @@ namespace SimosaBRM.Packaging.Tests;
 /// 已在紀錄庫的紀錄包不取鎖、鎖定檔建立不了時報真正的原因、同步服務把等鎖的那一句寫進自己的紀錄。
 /// 「另一個行程佔著鎖」同樣以測試自己獨占開啟鎖定檔代表。
 /// </summary>
+// 量牆上時間上限(耗時上限 3 s):不與其他測試類別平行(WallClockBoundCollection;2026-12-05 Windows CI)
+[Collection(WallClockBoundCollection.Name)]
 public sealed class StateLockReviewTests : IDisposable
 {
     private readonly TestEnv _env = new();
@@ -37,6 +39,16 @@ public sealed class StateLockReviewTests : IDisposable
 
     private static List<string?> AuditEventsIn(string auditPath)
         => File.ReadAllLines(auditPath).Where(l => l.Length > 0).Select(l => (string?)System.Text.Json.Nodes.JsonNode.Parse(l)!["event"]).ToList();
+
+    /// <summary>
+    /// 同步之後讀船上稽核紀錄的事件名稱:以 <see cref="AuditLog.ReadAll"/> 讀(與寫入同一把行程內的鎖、FileShare.ReadWrite | Delete 開檔),不用 File.ReadAllLines。
+    /// 船端的同步服務在送出 bye 之後才寫 SyncSessionEnd(SyncServer),客戶端此時已經返回 —— 測試緊接著讀,Windows 上 File.ReadAllLines(只允許共用 Read)
+    /// 遇到仍開著寫入的檔會丟 IOException(與 SyncReleaseStatusTests.WriteManifest 同一個競爭;2026-12-05 第三步清查)。
+    /// Linux 不模擬這種共用模式,失敗本身重現不了;只以暫時的延遲注入確認過:原本的讀取確實落在寫入端還開著檔的時間窗內,
+    /// 而 ReadAll 與寫入端同一個行程(同步服務在測試程序裡)、同一把鎖,會等寫入端關檔才讀(注入 1 s 時等了 1001 ms)。Windows 上沒有驗證。
+    /// </summary>
+    private static List<string?> AuditEventsAfterSync(string auditPath)
+        => new AuditLog(auditPath).ReadAll().Select(o => (string?)o["event"]).ToList();
 
     // ── R1:直連同步的已備份回報 ──────────────────────────
 
@@ -83,7 +95,7 @@ public sealed class StateLockReviewTests : IDisposable
         Assert.Equal(packageId, Assert.Single(new ShipRecordManager(ship).Outstanding()).PackageId);   // 船上沒有刪
         Assert.Null(store.LoadLedger().Packages.Single().ShipDeletedUtc);
         Assert.DoesNotContain(AuditEvents.StoreReportIssued, AuditEventsIn(store.Audit.Path));  // 沒有產生回報
-        Assert.DoesNotContain(AuditEvents.BackupReportAccepted, AuditEventsIn(ship.AuditPath));
+        Assert.DoesNotContain(AuditEvents.BackupReportAccepted, AuditEventsAfterSync(ship.AuditPath));
 
         // 另一個行程結束之後再同步一次:回報送出、船上刪除、教官端記到「船上已刪除」
         store.LedgerLockTimeout = TimeSpan.FromSeconds(30);

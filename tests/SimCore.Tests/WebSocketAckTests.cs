@@ -16,6 +16,8 @@ namespace SimosaBRM.SimCore.Tests;
 /// shutdown 的後續動作在 ack 真的送出後才執行,ack 送不出去(送出迴圈被塞住、客戶端離線)時記 log 並仍執行。
 /// 以程序內的 WebSocketStateServer + ClientWebSocket(loopback)驗證。
 /// </summary>
+// 量牆上時間上限(輪詢等待 2 s / 5 s(連線數、停止請求)):不與其他測試類別平行(WallClockBoundCollection;2026-12-05 Windows CI)
+[Collection(WallClockBoundCollection.Name)]
 public class WebSocketAckTests
 {
     private static readonly byte[] FloodFrame = ContractJson.SerializeToUtf8Bytes(new { type = "event", @event = new { kind = "flood", seq = -1 } });

@@ -82,7 +82,7 @@ dotnet run --project src/SimCore.Host -- [選項]
   --nmea-multicast 239.192.0.1:60001     NMEA 多播(IEC 61162-450 預設群組;目前無 TAG block)
 ```
 
-主控台每秒印一行狀態(航向、COG/SOG、ROT、舵、rpm、車鐘、UKC、倍率、每秒步數、WebSocket 連線數)。優雅停止(`ShutdownCoordinator`):Ctrl+C、SIGINT/SIGTERM/SIGQUIT/SIGHUP(`PosixSignalRegistration`,Windows 不支援者略過)、`AppDomain.ProcessExit`、停止檔(`--stop-file`,`StopFileWatcher`;`tools/launch/stop-all.*` 先寫此檔)與 WebSocket `shutdown` 指令(`HostCommandRouter`;僅本機/直連私有網段的客戶端,語意:結束練習 → 寫 footer → 程序結束,回 ack 後 ≤ 1 s)都走同一個取消權杖,主迴圈結束後關閉紀錄(寫入 footer、`closedUtc`)再結束。`sessionInfo` 指令(參與者與休息時間確認)同樣由主控程序處理:紀錄已開啟時追加 `session` 行,未開啟或情境切換另開新檔時寫進 header,回 ack。
+主控台每秒印一行狀態(航向、COG/SOG、ROT、舵、rpm、車鐘、UKC、倍率、每秒步數、WebSocket 連線數)。優雅停止(`ShutdownCoordinator`):Ctrl+C、SIGINT/SIGTERM/SIGQUIT/SIGHUP(`PosixSignalRegistration`,Windows 不支援者略過)、`AppDomain.ProcessExit`、停止檔(`--stop-file`,`StopFileWatcher`;`tools/launch/stop-all.*` 先寫此檔)與 WebSocket `shutdown` 指令(`HostCommandRouter`;僅本機/直連私有網段的客戶端,語意:結束練習 → 寫 footer → 程序結束,回 ack 後通常 1 s 內結束;有上限的等待是引擎停止最多 2 s、三個網路端同時關閉最多 4 s,最慢約 6 s 仍寫完 footer)都走同一個取消權杖,主迴圈結束後關閉紀錄(寫入 footer、`closedUtc`)再結束。`sessionInfo` 指令(參與者與休息時間確認)同樣由主控程序處理:紀錄已開啟時追加 `session` 行,未開啟或情境切換另開新檔時寫進 header,回 ack。
 
 ## 3. 與網頁儀器(src/Instruments.Web)連線
 

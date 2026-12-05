@@ -15,7 +15,9 @@ namespace SimosaBRM.SimCore.Tests;
 /// 練習錄影上傳端(MediaUploadServer;docs/design/screen-recording.md):HttpClient 依序上傳三片段 → .webm 內容為片段串接、旁檔
 /// (起訖、長度、大小、SHA-256、對應紀錄檔名與 header.createdUtc)正確;重送/跳號的序號語意;超過 --media-max-mb 回 413 並標 truncated;
 /// 拒絕外部來源(403);CORS preflight;主控程序結束時進行中的錄影定稿。暫存目錄在專案內 build/test-tmp/media/(CLAUDE.md)。
+/// <para>放在不平行的 <see cref="WallClockBoundCollection"/>:有兩個案例把 BodyIdleTimeout / SessionIdleTimeout 設成 300 / 200 ms,卻期待之後的正常片段不被逾時打斷(2026-12-05 清查)。</para>
 /// </summary>
+[Collection(WallClockBoundCollection.Name)]
 public sealed class MediaUploadTests : IDisposable
 {
     private readonly string _dir;

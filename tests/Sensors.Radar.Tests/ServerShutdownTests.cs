@@ -11,6 +11,8 @@ namespace SimosaBRM.Sensors.Radar.Tests;
 /// 關機時仍有顯示端連著:RadarWebSocketServer.DisposeAsync 必須在短時間內返回
 /// (Windows 的 HttpListener.Stop() 在仍有連線時不返回;同 tests/SimCore.Tests/ServerShutdownTests.cs,2026-11-22 Windows CI 實測)。
 /// </summary>
+// 量牆上時間上限(DisposeAsync < 5 s):不與其他測試類別平行(WallClockBoundCollection;2026-12-05 Windows CI)
+[Collection(WallClockBoundCollection.Name)]
 public class ServerShutdownTests
 {
     private static int FreeTcpPort()

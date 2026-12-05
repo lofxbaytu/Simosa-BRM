@@ -181,6 +181,8 @@ public class SmokeReportTests
     }
 }
 
+// 量牆上時間上限(重連後 5 s 內收齊幀):不與其他測試類別平行(WallClockBoundCollection;2026-12-05 Windows CI)
+[Collection(WallClockBoundCollection.Name)]
 public class StateClientTests
 {
     [Fact]

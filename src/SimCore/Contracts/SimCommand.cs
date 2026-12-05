@@ -60,7 +60,7 @@ public enum SimCommandType
     /// </summary>
     SessionInfo,
     /// <summary>
-    /// 優雅停止(主控程序層指令;僅接受本機/直連私有網段的客戶端,例如教官站):結束練習 → 寫紀錄 footer → 程序結束,回 ack 後 ≤ 1 s 內結束;args:reason?
+    /// 優雅停止(主控程序層指令;僅接受本機/直連私有網段的客戶端,例如教官站):結束練習 → 寫紀錄 footer → 程序結束,回 ack 後通常 1 s 內結束(有上限的等待:引擎停止最多 2 s、三個網路端同時關閉最多 4 s;最慢約 6 s 仍寫完 footer);args:reason?
     /// </summary>
     Shutdown,
 }

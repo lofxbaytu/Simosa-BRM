@@ -4,7 +4,7 @@ using System.Text;
 namespace SimosaBRM.SimCore.Tests;
 
 /// <summary>
-/// 關機時間測試的診斷紀錄(2026-12-05 Windows CI:<see cref="HostGracefulStopTests"/> 與 <see cref="ServerShutdownTests"/> 連兩次失敗,根因未知)。
+/// 關機時間測試的診斷紀錄(2026-12-05 Windows CI:<see cref="HostGracefulStopTests"/> 與 <see cref="ServerShutdownTests"/> 連兩次失敗;之後 d713dbe 的 <see cref="AcceptLoopResilienceTests"/> 也逾時。推定原因在測試程序:吃 CPU 的同步測試佔住執行緒集區與 CPU。兩道防線 —— 集區下限 <see cref="TestThreadPoolFloor"/> 與不平行的 <see cref="WallClockBoundCollection"/>;都不保證不再發生,所以診斷保留)。
 /// 每個關機案例結束時(不論成敗)附加一段到 <c>build/test-records/shutdown-diagnostics-&lt;測試類別&gt;.log</c>,
 /// CI 的「.NET 核心(Windows)」工作在 dotnet test 之後把這些檔印出來 —— 通過的案例也留下數字,才看得出離上限多近、慢在哪一步。
 /// <para>
@@ -12,7 +12,8 @@ namespace SimosaBRM.SimCore.Tests;
 /// run-&lt;pid&gt; 目錄在測試程序結束時就被刪除(除非 SIMOSA_KEEP_TEST_RECORDS=1),CI 之後的步驟讀不到;
 /// 上一層的散檔只在下一次 SimCore 測試程序初始化 TestRecordsDirectory 時清除(寫檔前一定已初始化,所以同一次執行寫的不會被清掉)。
 /// </para>
-/// 測試類別會平行執行:各類別寫各自的檔,寫檔再加一把鎖;寫檔失敗不讓測試失敗。
+/// 兩個關機類別都在不平行的 <see cref="WallClockBoundCollection"/>(彼此依序執行,也不和其他類別同時跑);仍各寫各的檔、寫檔再加一把鎖,
+/// 以免日後有平行執行的類別也寫診斷;寫檔失敗不讓測試失敗。
 /// </summary>
 internal static class ShutdownDiagnosticsLog
 {

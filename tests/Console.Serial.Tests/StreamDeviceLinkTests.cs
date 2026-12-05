@@ -6,6 +6,8 @@ using Xunit;
 namespace SimosaBRM.ConsoleSerial.Tests;
 
 /// <summary>串流連結:CR LF 容忍、串流尾端結束/輪詢、寫出以 \n 結尾;命令列參數解析。</summary>
+// 量牆上時間上限(取消權杖 5 s):不與其他測試類別平行(WallClockBoundCollection;2026-12-05 Windows CI)
+[Collection(WallClockBoundCollection.Name)]
 public class StreamDeviceLinkTests
 {
     [Fact]

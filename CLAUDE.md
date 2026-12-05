@@ -8,7 +8,7 @@
 - 船舶資料:`data/ships/FSB1|FSB2/particulars.json`(交船文件)、`trial_targets.json`(試俥/海報目標值;No.1 為實測,No.2 為海報讀值)。係數檔 `coefficients.*.json` 由 `src/Tools.Calibration` 產生,C# 與 Python 讀同一份。
 - 視景以內顯文書筆電為效能基準(低/中/高品質分級,規劃書第 7.3 節)。
 - 船上部署:船上筆電完全離線;教官筆電以網路線直連;更新包與紀錄包必須簽章(規劃書第 5.5 節)。
-- 測試:`pytest`(Python)、`dotnet test`(C#)、`pnpm test`(Web);黃金測試以 `data/ships/*/trial_targets.json` 的公差為準。
+- 測試:`pytest`(Python)、`dotnet test`(C#)、`pnpm test`(Web);黃金測試以 `data/ships/*/trial_targets.json` 的公差為準。新增以牆上時間上限當判定的 C# 測試類別(上限 ≤ 10 s、或不到平常耗時的 20 倍等)時,加上 `[Collection(WallClockBoundCollection.Name)]` 並手動加進該專案 `WallClockBoundCollection.cs` 的 `Members` 清單(規則與原因見 `docs/design/testing.md` 3.1;不放寬上限、不跳過測試)。
 - 語言與文件:程式註解與使用者文件用繁體中文(專有名詞保留英文),識別字用英文。
 - 不做:不連網際網路取資料、不把本機資料寫入 `C:\`(未經使用者同意)、不把機密係數放到公開儲存庫以外的地方。
 - PowerShell 腳本(`*.ps1`)一律存成 **UTF-8 with BOM**、行尾 CRLF(Windows PowerShell 5.1 對無 BOM 檔案以 Big5 讀取;BOM 由 `tools/pscheck.py` 檢查,CRLF 由 `.gitattributes` 保證;雙引號字串內變數後面緊接中文或半形冒號時寫 `${變數}`)。

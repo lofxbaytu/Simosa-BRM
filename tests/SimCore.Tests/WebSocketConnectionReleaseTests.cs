@@ -14,6 +14,8 @@ namespace SimosaBRM.SimCore.Tests;
 /// 這裡不量 fd 或記憶體(xunit 平行執行下不穩),改以確定性的外部行為驗證:完成關閉握手後,伺服端必須關閉 TCP(客戶端讀到 EOF)。
 /// 修正前伺服端永遠不關 → 讀取逾時、測試失敗。Windows(http.sys)是另一套實作,行為未驗證,這裡只在非 Windows 執行。
 /// </summary>
+// 量牆上時間上限(關閉握手後 5 s 的輪詢等待):不與其他測試類別平行(WallClockBoundCollection;2026-12-05 Windows CI)
+[Collection(WallClockBoundCollection.Name)]
 public class WebSocketConnectionReleaseTests
 {
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(10);

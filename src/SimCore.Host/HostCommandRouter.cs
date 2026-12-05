@@ -13,7 +13,7 @@ public sealed record HostCommandResult(object Reply, Action? AfterReply = null);
 /// <list type="bullet">
 /// <item><c>sessionInfo</c>:參與者與休息時間確認(RecordSessionInfo.TryParse 驗證)。寫進目前紀錄 — 紀錄已開啟時追加 session 行;
 /// 未開啟(或已關閉等待情境切換另開新檔)時保留,由 <see cref="SwapRecorder"/> 在開新紀錄時寫進 header。回 ack {ok, detail, tick}。</item>
-/// <item><c>shutdown</c>:僅接受本機或直連私有網段(教官筆電)的客戶端;語意 = 結束練習 → 寫 footer → 程序結束,回覆後 ≤ 1 s 內結束。</item>
+/// <item><c>shutdown</c>:僅接受本機或直連私有網段(教官筆電)的客戶端;語意 = 結束練習 → 寫 footer → 程序結束。回覆後通常遠低於 1 s 就結束(Windows CI 實測約 0.1 s)。關機流程裡有上限的等待只有兩段:引擎執行緒停止最多等 2 s(2 s 內沒停時不結束練習,但照樣寫 footer)、三個網路端同時關閉最多等 4 s;所以最慢約 6 s(另加 NMEA/UDP 關閉與寫 footer 本身的時間,兩者沒有上限、平常是毫秒級)仍會寫完紀錄 footer 再結束(Program.cs 的關機流程;stop-all 的等待上限 10 s)。</item>
 /// </list>
 /// 其他指令回傳 null(交給引擎)。
 /// <para>
@@ -90,7 +90,7 @@ public sealed class HostCommandRouter
                 var reason = cmd.ArgAsString("reason");
                 Log?.Invoke($"收到 shutdown 指令(來源 {remote?.ToString() ?? "本機"}{(reason is null ? "" : $",原因 {reason}")}):結束練習並寫入紀錄 footer 後結束");
                 return new HostCommandResult(
-                    Ack(cmd, true, $"{(_engine.Ended ? "" : "結束練習、")}寫入紀錄 footer 後結束(≤ 1 s)").Reply,
+                    Ack(cmd, true, $"{(_engine.Ended ? "" : "結束練習、")}寫入紀錄 footer 後結束(通常 1 秒內;最慢約 6 秒)").Reply,
                     AfterReply: () => _shutdown.Request("shutdown", endExercise: true));
             }
             default:

@@ -17,8 +17,12 @@ namespace SimosaBRM.SimCore.Tests;
 /// 紀錄沒有 footer。Linux 的受控實作沒有這個行為,所以這些測試要在 Windows CI 的 dotnet test 才有鑑別力。
 /// <para>
 /// <b>診斷(2026-12-05 加入)</b>:該日 Windows CI 的 <see cref="VhfServerDisposesPromptlyWithConnectedIdleClients"/> 失敗(5 s 內未返回),
-/// 但 VhfRelayServer.DisposeAsync 的每個等待都有 1.5 s 上限、照設計最壞約 3 s;根因未知(候選:http.sys 上 Abort()/Cancel() 卡住造成執行緒集區飢餓,
-/// 或單純 CPU 競爭)。判定(5 s)不變,只在訊息與紀錄裡多帶數字,怎麼讀:
+/// 但 VhfRelayServer.DisposeAsync 的每個等待都有 1.5 s 上限、照設計最壞約 3 s。之後的 Windows 取樣:Abort()/Cancel() 本身 0–1 ms(http.sys 沒有卡住),
+/// 慢的是工作「排進集區到開始執行」(735 ms)與計時器回呼(晚 2252 ms)—— 伺服端就在測試程序裡,同時在跑的其他測試類別(吃滿 CPU 的同步測試各佔一條
+/// 集區執行緒;集區預設下限 = 核心數,用完之後約每 0.5 s 才多一條 —— 程序剛啟動時最嚴重,但不限於剛啟動)把集區佔住;
+/// Linux 重現最壞排程時 VHF 的 DisposeAsync 由平常 1–2 ms 變成 0.6–1.1 s。推定的根因在測試程序,不是產品(Windows 上沒有重現到失敗)。
+/// 之後 d713dbe 又有第三個測試逾時(<see cref="AcceptLoopResilienceTests"/>)。兩道防線(都不保證不再發生):測試組件提高集區下限(<see cref="TestThreadPoolFloor"/>;
+/// Linux 最壞排程下 VHF DisposeAsync 最長 18 ms —— 下限 16 時測得;現在的下限是 32)與本類別所在的不平行 <see cref="WallClockBoundCollection"/>。判定(5 s)不變,診斷保留,怎麼讀:
 /// (1)「Task.Run 排入 → 開始」很久 = 集區已飢餓(這個 Task.Run 從測試的集區執行緒丟出,多半進該執行緒的區域佇列,所以數字小**不能**排除飢餓);
 /// (2) 伺服端 Log 的「關機診斷(…)」行(HttpListenerStarter)指出哪個背景工作(取消權杖、某個客戶端的 Abort()、監聽的 Abort()/Close())慢或沒返回、
 /// 哪個等待(接受迴圈 / 看門狗 / 閒置檢查)等了多久,以及逾時的計時器回呼「比上限晚 N ms」(幾百 ms 以上 = 計時器回呼在集區排隊,即「有上限的等待等得比上限久」);
@@ -31,6 +35,8 @@ namespace SimosaBRM.SimCore.Tests;
 /// CI 在 dotnet test 之後印出這個檔,通過的案例也看得到離上限多近。
 /// </para>
 /// </summary>
+// 量牆上時間上限(DisposeAsync < 5 s):不與其他測試類別平行(WallClockBoundCollection;2026-12-05 Windows CI)
+[Collection(WallClockBoundCollection.Name)]
 public class ServerShutdownTests
 {
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(5);

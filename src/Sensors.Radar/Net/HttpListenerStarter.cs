@@ -256,9 +256,13 @@ internal static class HttpListenerStarter
         return wait;
     }
 
-    // ---- 關機診斷(2026-12-05 Windows CI 的關機時間測試連兩次失敗;根因未知,先讓下一次 CI 印出是哪一步慢)----
-    // 候選根因:(a) Windows(http.sys)上 Abort()/Cancel() 卡住、各佔一條集區執行緒,累積後集區飢餓,連計時器與 WaitAsync 的逾時都被延後,
-    // 「有上限的等待」實際等得比上限久;(b) 單純 CPU 競爭。怎麼讀:
+    // ---- 關機診斷(2026-12-05 Windows CI 的關機時間測試連兩次失敗;診斷保留:平常安靜,再慢時直接印出是哪一步慢)----
+    // 現況(2026-12-05 第二、三步):Windows CI 取樣顯示 Abort()/Cancel() 本身 0–1 ms(http.sys 沒有卡住),慢的是「排進集區到開始執行」(735 ms)
+    // 與計時器回呼(晚 2252 ms)—— 推定是測試程序的執行緒集區被同程序裡吃 CPU 的同步測試本體佔住(不只程序剛啟動;Windows 上沒有重現),不是產品。
+    // 之後 d713dbe 又有第三個測試逾時(AcceptLoopResilienceTests 的健康檢查 GET 超過 10 s)。測試端兩道防線(都不保證不再發生):測試組件提高集區下限
+    // (tests/*/TestThreadPoolFloor.cs)、量牆上時間的測試類別不平行執行(tests/*/WallClockBoundCollection.cs)。原本的候選根因與讀法:
+    // (a) Windows(http.sys)上 Abort()/Cancel() 卡住、各佔一條集區執行緒,累積後集區飢餓,連計時器與 WaitAsync 的逾時都被延後,
+    // 「有上限的等待」實際等得比上限久;(b) 單純 CPU 競爭(含同程序其他工作佔住集區)。怎麼讀:
     // - 某一步本身「耗時 N ms」或「已執行 N ms 仍未返回」很久 → (a) 的前半(那個呼叫卡住)。
     // - 「逾時(比上限晚 N ms)」= 逾時的計時器回呼晚了多久才執行:幾百 ms 以上 = 計時器回呼在集區排隊(集區飢餓)或 CPU 不夠;
     //   這是 (a) 後半「有上限的等待等得比上限久」的直接量測(Windows 計時器解析度約 15.6 ms,幾十 ms 以內是雜訊)。

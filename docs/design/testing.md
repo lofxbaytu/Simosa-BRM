@@ -32,6 +32,78 @@ bash tools/launch/tests/launch-tests.sh && bash tools/run-ps-tests.sh
 
 Windows 以 `tools/setup-windows.ps1` 準備(NuGet/pnpm/uv/Playwright 快取都在 `.cache\`),指令相同。
 
+### 3.1 C# 測試的牆上時間上限與執行緒集區(2026-12-05)
+
+**發生了什麼**:2026-12-05 Windows CI(GitHub 的 4 核心 runner)的「.NET 核心(Windows)」工作偶發失敗三次,每次是不同的測試,都在 `tests/SimCore.Tests`:
+
+| 提交 | 測試 | 失敗內容 |
+|---|---|---|
+| 46da87a 第一次 | `HostGracefulStopTests` | shutdown ack → 主控程序結束 1624 ms,上限 1.5 s |
+| 46da87a 重跑 | `ServerShutdownTests` | VHF 的 `DisposeAsync` 5 s 內沒有返回 |
+| d713dbe 第一次 | `AcceptLoopResilienceTests`(錄影上傳端) | 健康檢查 `GET` 等滿 `HttpClient.Timeout` 10 s;測試程序啟動後約 2.85 s 開始 |
+
+同一份程式重跑都通過;同一天其餘五次 Windows 執行(126f55c、三次手動取樣、d713dbe 重跑)與之前幾十次 CI 也都通過。46da87a 沒有改關機相關的程式,d713dbe 沒有改任何 C#。
+
+**推定的原因(Windows 上沒有重現到失敗)**:
+- xUnit 2.9.2 把同步的測試本體跑在執行緒集區上,同時最多 4 個 collection(預設每個測試類別自成一個)。`ScenarioLibrary*` 等吃滿 CPU 的同步測試各佔住一條集區執行緒。
+- 集區預設下限 = 核心數(4),用完之後約每 0.5 s 才多開一條。同一個測試程序裡的伺服端接續、計時器回呼、`HttpClient` 建立連線因此排不到執行緒;測試啟動的子程序(主控程序)則分不到 CPU。量到的是鄰居的負載,不是產品。
+- Windows 取樣的根據:排進集區到開始執行等了 735 ms(在 +105 s、ThreadCount 8 的時候,所以不只發生在程序剛啟動);計時器回呼晚了 2252 ms;`Abort()` / `Cancel()` 本身只花 0–1 ms;
+  測試開始後 +1 s 時 ThreadCount 4、PendingWorkItemCount 91(約等於當時的 95 個測試類別減去同時在跑的 4 個 —— 推論,只有一個取樣點)。
+- `AcceptLoopResilienceTests` 失敗時,堆疊停在 `HttpConnectionPool` 等新的連線建立,不是等伺服端回應。
+- Linux(4 核心)只重現到「變慢」,沒有重現到失敗(3 個吃 CPU 的案例與受測類別全程同時跑):VHF `DisposeAsync` 由平常的 1–2 ms 變成中位數 724 ms、最大 1139 ms;錄影上傳端案例最大 1492 ms。
+  `HostGracefulStopTests` 那一半(主控程序是另一個程序)在 Linux 沒有重現,最壞排程最大 401 ms(上限 1500 ms)。
+
+**兩道防線**:都只改「測試在什麼條件下跑」,不放寬任何上限、不改測試條件、不改產品行為。兩道都**不保證不再發生**(runner 本身慢、或其他程序搶 CPU 時仍可能超過)。
+
+1. **測試程序的集區下限**:六個 C# 測試專案(SimCore、Sensors.Radar、Console.Serial、Tools.Packaging、Visual.Shared、Shell.Core)各有一份 `TestThreadPoolFloor.cs`,
+   用 `[ModuleInitializer]` 呼叫 `ThreadPool.SetMinThreads`,把工作執行緒與 I/O 完成執行緒的下限調到 32(只往上調)。
+   - 執行環境保證模組初始化在本組件任何程式碼之前執行(Linux 實測比第一個測試早 0.17–0.7 s)。各專案的守門測試 `TestThreadPoolFloorTests` 確認下限 ≥ 32;拿掉初始化程式會失敗。
+   - **只影響測試程序**:這是 API 呼叫,不是環境變數;測試啟動的子程序(主控程序、雷達服務、封裝工具)不繼承。
+   - 效果(Linux):下限不會讓一開始排入的工作變少(整套 SimCore 每 2 ms 取樣,PendingWorkItemCount 峰值有下限 79、預設 85),但排隊很快被消化(Pending ≥ 10 的時間:有下限不到 10 ms,預設約 0.9 s)。
+     最壞排程下 VHF `DisposeAsync` 最大 18 ms(下限 16 時測得);錄影上傳端案例由中位數 810 / 最大 1492 ms 降到 284 / 347 ms(下限 32,各 10 次)。
+     另一組獨立量測在相同重疊下最大值 1252 → 236 ms,中位數沒有一致的改善 —— 兩組一致改善的是尾端延遲。
+   - 為什麼是 32:16、32、64 在 Linux 上分不出差別;32 是為 Windows 多留的餘裕,不是量出來的最佳值。整套 SimCore 的時間沒有變慢。
+   - 產品(船上主控程序)不設下限:引擎跑在專用的 "SimCore" 執行緒;三個網路端在集區上沒有同步吃 CPU 的工作(只有錄影上傳端寫片段與定稿時短暫的同步檔案 I/O);主控程序沒有同程序的吃 CPU 鄰居。
+2. **不平行的 collection `WallClockBound`**:每個有這類測試的專案各有一份 `tests/<專案>/WallClockBoundCollection.cs`(`[CollectionDefinition("WallClockBound", DisableParallelization = true)]`;xUnit 只在同一個組件裡找 collection 的定義)。
+   xUnit 先跑完所有可平行的 collection,再依序跑這個 collection 的類別,所以這些類別彼此不重疊、也不和其他類別重疊;這也處理「子程序要的是 CPU」那一半。
+   - **放進來的規則(新增 C# 測試時照這個判斷;符合任一項就放)**:
+     - (a) 以牆上時間當失敗判定,而上限 ≤ 10 s(對耗時斷言上限、子程序限時、`Task.Delay` / `WaitAsync` / `Join` / 輪詢迴圈 / `HttpClient.Timeout` / 取消權杖逾時)。
+     - (b) 上限不到平常耗時的 20 倍。
+     - (c) 一個案例裡對程序內的伺服端或佇列連續做很多次往返,而整段只有一個上限(預防性的)。
+     - 把受測程式的逾時設得很短(≤ 1 s),卻期待正常路徑不被它打斷。
+     - 有 CI 失敗證據的類別一律放。
+     - 純 CPU、沒有牆上時間上限的類別**不要**放(會把整套測試拖慢)。
+   - **成員(23 個類別)**:
+
+     | 專案 | 類別 |
+     |---|---|
+     | SimCore.Tests(10) | `HostGracefulStopTests`、`ServerShutdownTests`、`VhfRelayTests`、`WebSocketAckTests`、`SessionInfoRecordTests`、`WebSocketConnectionReleaseTests`、`MediaUploadTests`、`AcceptLoopResilienceTests`、`ChannelWaitSetTests`、`HostRecorderSwapTests` |
+     | Sensors.Radar.Tests(6) | `ServerShutdownTests`、`MultiClientRangeTests`、`WebSocketConnectionReleaseTests`、`RadarServerBoundsTests`、`WebSocketEndToEndTests`、`AisOnlyAndReplayTests` |
+     | Console.Serial.Tests(3) | `HostEndToEndTests`、`StreamDeviceLinkTests`、`DeviceLineQueueTests` |
+     | Tools.Packaging.Tests(3) | `StateLockTests`、`StateLockReviewTests`、`ShipReleaseReportTests` |
+     | Visual.Shared.Tests(1) | `StateClientTests` |
+
+   - 刻意維持平行:上限很寬的(SimCore `PortInUseTests` 90 s、`HostStartUtcTests` 120 s;只在 Windows 跑的 `HostRecordPathTests`、`ConsoleOptionsPathTests` 60 s)、Packaging 的三個同步類別(閒置上限 20 s)、純計算的類別。
+   - **守門的範圍**:每個專案的 `WallClockBoundCollectionTests` 擋得住「清單上的類別被拿掉 `[Collection]`」「名稱打錯(xUnit 不報錯,只會默默建一個可平行的同名 collection)」「`DisableParallelization` 被改掉」。
+     **擋不住新的量牆上時間類別沒有加進清單** —— 這要靠撰寫與審查時照上面的規則,加上 `[Collection(WallClockBoundCollection.Name)]` 並手動加進該專案的 `Members` 清單。
+   - 代價(Linux、4 核心):不平行那一段 SimCore 約 12–13.5 s、Tools.Packaging 約 26 s、Sensors.Radar 約 3 s、Console.Serial 約 2.2 s、Visual.Shared 約 1.2 s。
+
+**逾時時的診斷(只加訊息,判定不變)**:
+- 關機診斷:每個關機案例(不論成敗)附加一段到 `build/test-records/shutdown-diagnostics-<類別>.log`,CI 在 `dotnet test` 之後把它印出來;主控程序的關機流程 ≥ 500 ms 時印一行「關機各階段耗時」;伺服端的關機診斷行在全部 < 200 ms 時不輸出。
+- `AcceptLoopResilienceTests` 與 Radar 的 `RadarServerBoundsTests` 逾時時,訊息多帶:已等多久與比上限多出多少、開始時與失敗當下的集區狀態(ThreadCount、PendingWorkItemCount、下限)、集區探針(只限 AcceptLoop)、伺服端進度、原本的例外(內層堆疊看得出卡在連線建立還是等回應)。
+- 怎麼讀:
+  - 任一份快照的 PendingWorkItemCount 有幾十以上、計時器晚幾百 ms、探針「5 s 內未執行」,都表示集區飢餓。
+  - 「已等」比上限多出很多(例如 1 s 以上),表示逾時回呼本身排不到執行緒,也是飢餓 —— 這時失敗當下的快照可能已經恢復正常(Linux 人為製造飢餓實測:上限 2 s、已等 17.3–17.9 s,失敗當下 PendingWorkItemCount 只有 2)。
+  - 「已等」約等於上限、兩份快照與探針都正常時,光看這則訊息無法判定(CI 上 AcceptLoop 那一次屬於這種);看伺服端 Log 有沒有「接受連線失敗」「處理請求失敗」,以及同一時間的其他測試。
+
+**封裝測試的另一個偶發失敗(同一天發現,與上面無關)**:`SyncReleaseStatusTests` 的一個案例在一次整套執行中失敗(`IOException: … state/audit.jsonl.lock … being used by another process`)。
+船端的同步服務先送出 bye、再寫 `SyncSessionEnd` 稽核(寫的時候獨占 `audit.jsonl.lock`);客戶端收到 bye 就返回,測試緊接著重新安裝並對整個安裝根目錄算清單的雜湊,連 `state/` 底下的檔一起算。
+在那一筆寫入時多持鎖 1 s 就必然重現。修法只在測試端:測試的 `WriteManifest` 不進入 `state/`、`build/`、`config/trusted-keys/`、`config/device/`,把其餘的檔複製到旁邊的暫存目錄、在那裡產生清單(與原本的作法逐位元組相同);
+`StateLockReviewTests` 在同步之後讀船上稽核紀錄改用 `AuditLog.ReadAll`(原本的 `File.ReadAllLines` 在 Windows 上遇到仍開著寫入的檔會失敗;這一處只有推理,Linux 重現不了)。同步協定的順序(先 bye、後稽核)沒有改。
+
+**沒有在 Windows 驗證的部分**:以上修正與量測全部在 Linux 容器(4 核心)上做。Windows 上的集區注入節奏、`[ModuleInitializer]` 在 Windows 的 testhost 是否同樣先執行(依執行環境的規則應該相同)、
+http.sys 的行為、`FileShare` 的共用模式、三種失敗是否不再出現,都要看之後的 Windows CI(結果記在交接紀錄)。
+
 ## 4. 端對端(Playwright)
 
 ### 4.1 架構

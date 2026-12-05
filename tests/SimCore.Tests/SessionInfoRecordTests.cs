@@ -13,6 +13,8 @@ namespace SimosaBRM.SimCore.Tests;
 /// 紀錄已開啟時追加 session 行、未開啟時寫進下一份紀錄的 header;不進引擎、狀態雜湊與重播不受影響;格式不符整筆拒絕。
 /// 另含 shutdown 指令的來源政策與觸發、停止檔輪詢(StopFileWatcher)與 ShutdownCoordinator 的基本行為。
 /// </summary>
+// 量牆上時間上限(停止檔監看的 WaitAsync 5 s):不與其他測試類別平行(WallClockBoundCollection;2026-12-05 Windows CI)
+[Collection(WallClockBoundCollection.Name)]
 public class SessionInfoRecordTests
 {
     private static object ValidArgs(string firstName = "王大副") => new

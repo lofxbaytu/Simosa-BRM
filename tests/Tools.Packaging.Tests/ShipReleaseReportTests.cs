@@ -13,6 +13,8 @@ namespace SimosaBRM.Packaging.Tests;
 /// 回報 / 沒有回報 / 沒有發行清單的分辨、版本欄位的白名單、降版資訊的檢查與說明的重新產生(與船上的 <see cref="ReleaseDowngrade.Describe"/> 同一個出處)、
 /// 寫進與讀回 fleet-versions.json 的項目、顯示用的文字。
 /// </summary>
+// 量牆上時間上限(等另一個持有者放開兩船版次清單的鎖:WaitAsync 10 s):不與其他測試類別平行(WallClockBoundCollection;2026-12-05 Windows CI 第三步)
+[Collection(WallClockBoundCollection.Name)]
 public sealed class ShipReleaseReportTests
 {
     private static ShipReleaseReport Read(string json) => ShipReleaseReport.Read(JsonNode.Parse(json)!.AsObject());

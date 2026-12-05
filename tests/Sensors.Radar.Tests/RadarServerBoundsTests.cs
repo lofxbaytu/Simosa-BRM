@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Net.WebSockets;
@@ -19,6 +20,8 @@ namespace SimosaBRM.Sensors.Radar.Tests;
 /// <item>host-accept-loop-death(同一寫法):GET 後 RST 不得讓接受迴圈結束。</item>
 /// </list>
 /// </summary>
+// 量牆上時間上限(WaitAsync / 輪詢 / HttpClient 10 s):不與其他測試類別平行(WallClockBoundCollection;2026-12-05 Windows CI 第三步)
+[Collection(WallClockBoundCollection.Name)]
 public class RadarServerBoundsTests
 {
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(10);
@@ -37,8 +40,35 @@ public class RadarServerBoundsTests
         var deadline = DateTime.UtcNow + Limit;
         while (!condition())
         {
-            if (DateTime.UtcNow > deadline) throw new Xunit.Sdk.XunitException($"逾時:{what}");
+            if (DateTime.UtcNow > deadline) throw new Xunit.Sdk.XunitException($"逾時:{what}(上限 {Limit.TotalSeconds:0} s;{PoolState()})");
             await Task.Delay(2);
+        }
+    }
+
+    /// <summary>
+    /// 逾時訊息附上的執行緒集區狀態(2026-12-05 第三步,只加診斷):SimCore.Tests 的 AcceptLoopResilienceTests 在 Windows CI 等滿 10 s 失敗、只看到 TaskCanceledException;
+    /// 這裡同樣的案例逾時時多帶這些數字。怎麼讀:任一份快照的 PendingWorkItemCount 偏高(幾十以上)= 集區飢餓;「已等」比上限多出很多(例如 1 s 以上)
+    /// = 逾時的回呼或之後的接續本身排不到執行緒,也是飢餓 —— 即使失敗當下的快照看來正常(集區在等待期間會慢慢補執行緒);
+    /// 「已等」約等於上限而兩份快照都正常時,光看這則訊息無法判定(「可用」是上限減去忙碌數,集區飢餓時也不會接近 0,不能拿來判斷)。不拋例外。
+    /// </summary>
+    private static string PoolState()
+    {
+        ThreadPool.GetAvailableThreads(out var availableWorkers, out var availableIo);
+        ThreadPool.GetMinThreads(out var minWorkers, out var minIo);
+        return $"執行緒集區 ThreadCount {ThreadPool.ThreadCount}、PendingWorkItemCount {ThreadPool.PendingWorkItemCount}、"
+            + $"工作執行緒 可用 {availableWorkers} / 下限 {minWorkers}、IOCP 可用 {availableIo} / 下限 {minIo}、ProcessorCount {System.Environment.ProcessorCount}";
+    }
+
+    /// <summary>執行 <paramref name="step"/>;逾時(TaskCanceledException / OperationCanceledException,或內層是它的 WebSocketException)時改丟帶已等時間與集區狀態的訊息,不改判定。</summary>
+    private static async Task<T> WithTimeoutDetailAsync<T>(string what, Func<Task<T>> step)
+    {
+        var before = PoolState();
+        var started = Stopwatch.GetTimestamp();
+        try { return await step(); }
+        catch (Exception ex) when (ex is OperationCanceledException || ex.InnerException is OperationCanceledException)
+        {
+            throw new Xunit.Sdk.XunitException($"{what} 在 {Limit.TotalSeconds:0} s 上限內沒有完成({ex.GetType().Name}:{ex.Message});已等 {Stopwatch.GetElapsedTime(started).TotalMilliseconds:F0} ms"
+                + $"\n開始時:{before}\n失敗當下:{PoolState()}", ex);
         }
     }
 
@@ -147,10 +177,10 @@ public class RadarServerBoundsTests
         using var cts = new CancellationTokenSource(Limit);
         using var ws = new ClientWebSocket();
         ws.Options.Proxy = null;
-        await ws.ConnectAsync(new Uri($"ws://127.0.0.1:{server.Port}/radar/x"), cts.Token);
+        await WithTimeoutDetailAsync("GET + RST 之後 WebSocket 連線", async () => { await ws.ConnectAsync(new Uri($"ws://127.0.0.1:{server.Port}/radar/x"), cts.Token); return true; });
         Assert.Equal(WebSocketState.Open, ws.State);
         using var http = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = Limit };
-        Assert.Contains("radar endpoint", await http.GetStringAsync($"http://127.0.0.1:{server.Port}/radar/x"));
+        Assert.Contains("radar endpoint", await WithTimeoutDetailAsync("GET + RST 之後的健康檢查 GET", () => http.GetStringAsync($"http://127.0.0.1:{server.Port}/radar/x")));
         await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "bye", cts.Token);
     }
 

@@ -16,6 +16,8 @@ namespace SimosaBRM.Packaging.Tests;
 /// 「另一個行程佔著鎖」以測試自己獨占開啟鎖定檔代表(獨占開啟在同一個行程內也互斥 — Windows 是共用違規、Linux 是 flock;
 /// 真實的兩個行程見 tools/launch/tests/launch-tests.sh 的 test_state_locks)。
 /// </summary>
+// 量牆上時間上限(耗時上限 2–5 s):不與其他測試類別平行(WallClockBoundCollection;2026-12-05 Windows CI)
+[Collection(WallClockBoundCollection.Name)]
 public sealed class StateLockTests : IDisposable
 {
     private readonly TestEnv _env = new();

@@ -14,6 +14,8 @@ namespace SimosaBRM.SimCore.Tests;
 /// 新檔尚未開)或切換後,資訊都恰好進入新檔一次(header 或 session 行;切換前到達者另在舊檔留一行 session),不會兩份紀錄都沒有。
 /// 決定性三案例 + 多執行緒交錯壓力(WebSocket 執行緒在切換窗口附近以不同延遲送 sessionInfo)。
 /// </summary>
+// 量牆上時間上限(送 sessionInfo 的執行緒 Join 10 s):不與其他測試類別平行(WallClockBoundCollection;2026-12-05 Windows CI 第三步)
+[Collection(WallClockBoundCollection.Name)]
 public class HostRecorderSwapTests
 {
     private static readonly IPEndPoint Loopback = new(IPAddress.Loopback, 50000);

@@ -22,7 +22,10 @@ namespace SimosaBRM.SimCore.Tests;
 /// (1) 寫停止檔 → 核心自行結束並寫完紀錄 footer(雜湊鏈完整、可重播);(2) WebSocket 送 sessionInfo 與 shutdown → 收到 ack 後 ≤ 1.5 s 內程序結束,
 /// 紀錄含 session 行、exerciseEnded 事件、定稿 summary 與 footer。
 /// <para>
-/// <b>診斷(2026-12-05 加入)</b>:該日 Windows CI 的 (2) 失敗(ack → 程序結束 1624 ms,上限 1.5 s),根因未知。上限與條件不變(客戶端收到 ack 後不再讀取),
+/// <b>診斷(2026-12-05 加入)</b>:該日 Windows CI 的 (2) 失敗(ack → 程序結束 1624 ms,上限 1.5 s)。推定原因:本類別與吃滿 CPU 的同步測試類別平行執行,
+/// 4 核心被測試程序佔滿、主控程序(另一個程序)分不到 CPU(Windows 上沒有直接證據:同 CI 另四次取樣 ack → 結束 106–165 ms;Linux 在別的負載 load 5.5 時重現過 1802 ms);
+/// 所以本類別放進不平行的 <see cref="WallClockBoundCollection"/>(所有可平行的類別跑完後才依序執行;這是第二道防線,第一道是測試組件提高集區下限 <see cref="TestThreadPoolFloor"/>,
+/// 兩道都不保證不再發生 —— runner 本身慢或其他程序搶 CPU 時仍可能超過)。上限與條件不變(客戶端收到 ack 後不再讀取),
 /// 只讓失敗訊息帶出主控程序的輸出:時間斷言、WaitForExit 與其他斷言失敗時附上 stdout 最後 40 行與 stderr(子程序還在跑時先強制結束再讀,不會卡住)。怎麼讀:
 /// 主控程序整個關機流程 ≥ 500 ms 時印「關機各階段耗時(合計 N ms):停止請求 → 主迴圈醒來、引擎執行緒 Join、結束練習、NMEA/UDP、三個網路端關閉、寫紀錄 footer;
 /// 執行緒集區 …」一行(src/SimCore.Host/Program.cs);網路端關閉 ≥ 500 ms 時另有「狀態 WebSocket 已關閉(N ms)」等行;
@@ -35,6 +38,8 @@ namespace SimosaBRM.SimCore.Tests;
 /// (<see cref="ShutdownDiagnosticsLog"/>),CI 在 dotnet test 之後印出,通過的案例也看得到數字。
 /// </para>
 /// </summary>
+// 量牆上時間上限(shutdown ack → 程序結束 ≤ 1.5 s):不與其他測試類別平行(WallClockBoundCollection;2026-12-05 Windows CI)
+[Collection(WallClockBoundCollection.Name)]
 public class HostGracefulStopTests
 {
     private static string? HostDll()

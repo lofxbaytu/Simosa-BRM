@@ -12,6 +12,8 @@ namespace SimosaBRM.ConsoleSerial.Tests;
 /// 這裡以確定性的條件驗證:同類行只留最新一行、位置不變;不合併的行超過上限丟最舊;橋接在裝置卡住時佇列不隨狀態幀數成長,
 /// 裝置恢復後收到的是各欄最新值。
 /// </summary>
+// 量牆上時間上限(WaitAsync / 輪詢 10 s):不與其他測試類別平行(WallClockBoundCollection;2026-12-05 Windows CI 第三步)
+[Collection(WallClockBoundCollection.Name)]
 public class DeviceLineQueueTests
 {
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(10);

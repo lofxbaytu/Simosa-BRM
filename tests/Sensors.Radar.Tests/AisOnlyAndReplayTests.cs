@@ -15,6 +15,8 @@ namespace SimosaBRM.Sensors.Radar.Tests;
 /// 純 AIS 目標(tracks.aisTargets[]:有 AIS 報告、未被追蹤中的 ARPA 目標關聯者;radar-arpa.md 第 3.2 節)與
 /// 重播接收端(/radar/replay:主控程序 --replay 把紀錄的 radarControl 行重放到雷達,不轉送核心;第 5.2 節)。
 /// </summary>
+// 量牆上時間上限(一個案例對程序內的雷達伺服端連續往返,整段一個 60 s 上限):不與其他測試類別平行(WallClockBoundCollection;2026-12-05 Windows CI 第三步)
+[Collection(WallClockBoundCollection.Name)]
 public class AisOnlyAndReplayTests
 {
     private static int FreeTcpPort()
