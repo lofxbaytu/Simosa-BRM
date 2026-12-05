@@ -410,8 +410,6 @@ export class BrmApp extends LitElement {
   /** 內建 VHF 角色扮演頻道的轉送網址(?vhf=ws://…:8767/;未給時同核心主機埠 8767;?vhf=0 不顯示面板;示範模式無核心也不顯示) */
   @state() private vhfUrl: string | null = null;
   private readonly sounder = new AlertSounder();
-  /** 上一筆核心狀態的 autopilot.enabled(偵測核心脫開自動舵:true → false) */
-  private coreAutopilotEnabled: boolean | undefined;
   private bannerTimer: ReturnType<typeof setTimeout> | null = null;
 
   @query('brm-autopilot') private autopilotPanel?: AutopilotPanel;
@@ -538,10 +536,8 @@ export class BrmApp extends LitElement {
         this.issues = issues;
         this.history.push(state.pos.x, state.pos.y, state.t);
         this.sounder.update(state.alerts);
-        // 核心脫開自動舵(autopilotTripped:電羅經/自動舵失效)時同步本頁自動舵面板
-        const coreAp = state.autopilot?.enabled;
-        if (this.coreAutopilotEnabled === true && coreAp === false && this.autopilot.enabled) this.autopilotPanel?.disable();
-        this.coreAutopilotEnabled = coreAp;
+        // 自動舵面板跟著核心回報的 state.autopilot(接上、脫開、設定航向;render 傳給 <brm-autopilot> 的 core,第三十二輪)。
+        // 原本只在核心脫開(true → false)時呼叫 disable(),時間表或教官站接上的自動舵面板看不到
       }),
       source.onStatus((status, detail) => {
         this.status = status;
@@ -571,7 +567,6 @@ export class BrmApp extends LitElement {
 
   private stopSource(): void {
     this.sounder.update(undefined);
-    this.coreAutopilotEnabled = undefined;
     for (const u of this.unsubscribe) u();
     this.unsubscribe = [];
     this.source?.stop();
@@ -681,7 +676,7 @@ export class BrmApp extends LitElement {
         .config=${cfg}
         .issues=${this.issues}
         .noData=${!this.hasReceived}
-        .setHeading=${this.autopilot.enabled ? this.autopilot.heading : undefined}
+        .setHeading=${this.autopilot.enabled ? this.autopilot.heading : null}
       ></brm-conning-bar>
 
       <div class="middle">
@@ -707,7 +702,7 @@ export class BrmApp extends LitElement {
         ></brm-helm>
         <brm-telegraph .steps=${cfg.telegraph} .position=${s.telegraph}></brm-telegraph>
         <brm-thruster-lever .order=${s.thruster?.order ?? 0} .actual=${s.thruster?.actual ?? 0}></brm-thruster-lever>
-        <brm-autopilot .heading=${s.heading} .available=${s.autopilot?.available ?? true}></brm-autopilot>
+        <brm-autopilot .heading=${s.heading} .available=${s.autopilot?.available ?? true} .core=${s.autopilot}></brm-autopilot>
         <brm-instructor .frozen=${flags.frozen ?? false}></brm-instructor>
       </div>
     `;
