@@ -103,8 +103,9 @@
 | 014 | bnwas | caution → alarm | B | bnwas | BNWAS 階段 ≥ 1(第 1 階段 caution,第 2 階段起 alarm) |
 | 015 | fireAlarmEngineRoom | alarm | B | fire | 故障(只記錄的故障;第三十三輪) |
 | 016 | cargoHeatingFailure | warning | B | cargo | 故障(只記錄的故障;第三十三輪) |
+| 017 | startAirLow | warning | B | engine | 主機剩餘起動次數 `engine.startsRemaining` ≤ ceil(上限 / 3)(FSB1、FSB2 都是 ≤ 7;高於門檻解除;第三十八輪) |
 
-門檻類(011–013)未在情境設定即關閉;故障類一律啟用。
+門檻類(011–013)未在情境設定即關閉;故障類與 017 一律啟用。
 
 **只記錄、但有警報的故障(第三十三輪)**:機艙火警(`fireAlarmEngineRoom`,E19)與貨物加熱系統故障(`cargoHeatingFailure`,E21)在
 `fault-catalogue.json` 仍是 `modelled: false`(核心不改變任何物理或感測器行為,情境照舊以 `recordOnly: true` 注入),但目錄有 `alert` 欄位:
@@ -122,6 +123,8 @@
   多了這兩個故障的警報確認時間;`summary.alerts` 的成立 / 確認 / 升級次數也把它們算進去。情境的時間表、必要事件與扣分不變。
 - **確定性**:狀態雜湊從注入那一刻(下一步,+1 tick)起與第三十二輪以前不同 —— 只影響有注入它們的練習(E19 480 s 起、E21 120 s 起,以及教官手動注入);
   舊版錄的、含這兩種故障的完整紀錄,用新版 `--replay` 會在注入的下一步雜湊不符(CHANGELOG 2026.12.33)。
+
+**起動空氣低壓(`startAirLow`,第三十八輪)**:主機起動空氣(`src/SimCore/Physics/StartingAir.cs`;`src/SimCore/README.md` 第 9 節)剩餘次數 ≤ `StartingAir.LowThreshold(上限)` = ceil(上限 / 3) 時成立,補氣到高於門檻時解除(`AlertInputs.StartAirLow`)。上限 = particulars `engine.maxConsecutiveStarts`(No.1 交船文件 19;No.2 缺值用 19)。warning、Category B、來源 `engine`(與 `mainEngine` 相同,可轉給機控室 ecr);標題「起動空氣低壓」,NMEA `START AIR PRESSURE LOW`(本版以次數代替空氣瓶壓力,沒有 bar)。未確認 `alerts.escalate_s` 後照既有規則升級成 alarm。在目錄尾端追加,001–016 的順序與編號不動;沒有把空氣用到 ≤ 7 次的練習不會成立(內建情境只跑時間表時最少剩 18 次(F01–F03),第三十八輪實測),事件序列與狀態雜湊不變。**門檻 1/3、No.2 上限 19、補滿 3600 s 都是假設值,未經船上確認。**上限 1 時門檻 1,滿的時候也成立(沒有這樣的船舶資料)。
 
 ### 3.2 狀態機
 
@@ -207,7 +210,7 @@
   **責任轉移** `transferredTo`(null = 未轉移);`state.alerts[]` 輸出 `station`、`transferredTo`(未轉移省略)。
 - 確認規則(`AlertRecord.CanAcknowledgeAt`):已轉移者只能在接收站確認;Category A(需在相關工作站以圖形資訊判斷:淺水、偏航、航向監視)只能在負責站確認;
   Category B 未轉移時任一站(中央警報面板)皆可。未帶 `station` 的 `alertAcknowledge` = bridge → 既有情境/測試行為不變。
-- 轉移規則(`AlertCatalogue.TransferTargets`):BNWAS 不可轉移(MSC.128 要求在駕駛台);機艙類來源(engine/thruster/steering)可轉到任一站含 ecr;
+- 轉移規則(`AlertCatalogue.TransferTargets`):BNWAS 不可轉移(MSC.128 要求在駕駛台);機艙類來源(engine/thruster/steering;engine 含第三十八輪的 `startAirLow`)可轉到任一站含 ecr;
   其他(導航感測器、門檻類 Category A、第三十三輪的火警 fire 與貨物 cargo)只在駕駛台三站之間。轉回原負責站即解除轉移。靜音不受站別限制。
 - 快照:`AlertRecord` 的兩個欄位隨 `AlertManagerState` 序列化(舊快照無欄位 → bridge/未轉移)。雜湊:只在任一警報站別非 bridge 或已轉移時,
   在警報區塊後追加標記 `ALRTSTNS` + 每筆(站索引、轉移站索引);未使用站別的情境雜湊不變,轉回後區塊消失(`AlertStationTests.HashOnlyChangesWhileStationsAreInUse`)。
@@ -307,8 +310,8 @@ $HETHS,274.1,A*hh        $HETHS,,V*hh(電羅經失效)
 ALR/ALF 文字取警報目錄的 ASCII `NmeaText`(中文不進 NMEA)。ALF 的狀態字元:V 成立未確認、S 已靜音、A 已確認、O 責任已轉移(`transferredTo`)、
 U 已解除未確認、N 正常;「最近一次狀態改變時刻」首次出現用 `raisedAt_s`、確認用 `acknowledgedAt_s`(核心精確值),靜音/解除用閘道偵測到的整秒;
 修訂計數每次狀態改變 +1(99 後回 1);升級計數 = `escalated`;製造商代碼 SIM(非 IEC 62923-2 標準識別碼);`loadScenario` 後警報追蹤與序號重設。
-ALC 只列現行(非 normal)的警報,每句最多 4 項:目錄 16 個警報(第三十三輪起;原本 14 個)全部同時成立時仍是 4 句、每句 4 項,
-最後一句 `$IIALC,04,04,..,4,SIM,013,…,SIM,016,…*hh` ≤ 82 字(`NmeaTests`)。實測(E05 注入兩個新故障,`--nmea-file`):
+ALC 只列現行(非 normal)的警報,每句最多 4 項:目錄 17 個警報(第三十八輪起;第三十三輪 16 個、原本 14 個)全部同時成立時是 5 句(前 4 句各 4 項、
+最後一句 `$IIALC,05,05,..,1,SIM,017,…*hh` 1 項),每句 ≤ 82 字(`NmeaTests`)。實測(E05 注入兩個新故障,`--nmea-file`):
 `$IIALR,…,015,A,V,ENGINE ROOM FIRE ALARM`、`$IIALF,1,1,0,…,B,A,V,SIM,015,1,1,0,ENGINE ROOM FIRE ALARM`、`$IIALF,…,B,W,V,SIM,016,…,CARGO HEATING FAILURE`、
 `$IIALC,01,01,01,2,SIM,015,1,1,SIM,016,1,1`;確認火警後 ALF 狀態 A、修訂 2,清除後 015 不再送出、ALC 只剩 016。
 序號 00–99 每次清單 +1。THS 的 E/M/S 模式本版不用(模擬器對外扮演真實電羅經)。
@@ -383,3 +386,4 @@ bnwas:
 9. (已處理;第三十二輪更正這一條的舊說法)E08 必要事件 `alarmAck` 的 `expect` 已是 `{ event: { kind: alertAcknowledged, itemId: gyroFailure } }`
    (第七輪起;結構檢查對警報事件的 itemId 視為警報 id,第 3.4 節):變化題(`alerts.headingMonitor_deg: 5`)下只確認 headingMonitor 不會判 met。
    這裡原本寫「未限定 itemId、待該檔更新」,是情境檔改了之後沒有跟著更新的說法。
+10. 起動空氣低壓(`startAirLow`,第三十八輪)以剩餘次數判定,沒有空氣瓶壓力(bar)模型;門檻 ceil(上限 / 3)、No.2 上限 19、補滿 3600 s 都是假設值;全船失電時空壓機照樣補氣;學員駕駛台沒有剩餘次數的數值(只有這個警報與主機方塊的「故障」),教官站在感測器真值面板與簡化模式頂列顯示「起動空氣:剩 N / 上限 次」。Python 參考實作不輸出警報,也不模擬消耗(第 7 項)。

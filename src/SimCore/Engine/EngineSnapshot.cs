@@ -31,6 +31,12 @@ public sealed record EngineSnapshot
     public required IReadOnlyList<string> Faults { get; init; }
     public required bool Aground { get; init; }
     public int? StartsRemaining { get; init; }
+    /// <summary>
+    /// 起動空氣補氣的整數累加器(第三十八輪;選填:Version 不變(仍為 3),0 時不寫出,既有快照位元不變;舊快照沒有 = 0)。
+    /// 剩餘次數為 null 的舊快照(上限缺值的船)還原為上限。
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public long StartAirAccumulator { get; init; }
     /// <summary>目標船與碰撞旗標(交通模組;舊快照無此欄位時沿用引擎目前的目標船)</summary>
     public Traffic.TrafficSnapshot? Traffic { get; init; }
     /// <summary>時間表執行狀態(情境引擎;舊快照無此欄位)</summary>
@@ -87,7 +93,10 @@ public sealed record ActuatorSnapshot(
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] int StartFailedAttempts = 0,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] int StartConsecutiveFailures = 0,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool StartBlocked = false,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] double StartAttemptTimerSec = 0.0);
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] double StartAttemptTimerSec = 0.0,
+    // 起動空氣用完(第三十八輪;預設值不寫出,既有快照位元不變)
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool StartAirUnpaid = false,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool StartAirBlocked = false);
 
 public sealed record EnvironmentSnapshot(
     double WindTrueSpeedMps, double WindTrueDirFromRad, double Gustiness, double GustFactor,

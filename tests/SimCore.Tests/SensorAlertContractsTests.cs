@@ -146,13 +146,18 @@ public class SensorAlertContractsTests
     [Fact]
     public void AlertCatalogueOrderIsStableAndNewEntriesAreAppended()
     {
-        // 目錄順序 = 評估順序與 NMEA 編號:既有 14 筆不動,第三十三輪的兩筆在尾端(15、16)
+        // 目錄順序 = 評估順序與 NMEA 編號:既有 14 筆不動,第三十三輪的兩筆在尾端(15、16),第三十八輪的起動空氣低壓接在後面(17)
         Assert.Equal(new[]
         {
             ("gyroFailure", 1), ("gpsFailure", 2), ("echoSounderFailure", 3), ("logFailure", 4), ("autopilotFailure", 5), ("steeringGear", 6),
             ("steeringFuOnly", 7), ("steeringPumpFailure", 8), ("mainEngine", 9), ("bowThruster", 10), ("shallowWater", 11), ("offHeading", 12),
-            ("headingMonitor", 13), ("bnwas", 14), ("fireAlarmEngineRoom", 15), ("cargoHeatingFailure", 16),
+            ("headingMonitor", 13), ("bnwas", 14), ("fireAlarmEngineRoom", 15), ("cargoHeatingFailure", 16), ("startAirLow", 17),
         }, AlertCatalogue.All.Select(d => (d.Id, d.Number)));
+        // 第三十八輪:起動空氣低壓(門檻類,不是故障;來源 engine,可轉給機控室)
+        var air = AlertCatalogue.Find(AlertIds.StartAirLow)!;
+        Assert.Equal((AlertPriority.Warning, AlertCategory.B, "engine", "起動空氣低壓", "START AIR PRESSURE LOW"), (air.Priority, air.Category, air.Source, air.Text, air.NmeaText));
+        Assert.Equal(AlertStations.All, AlertCatalogue.TransferTargets(air));
+        Assert.True(AlertCatalogue.CanTransfer(air, AlertStations.Ecr));
         var fire = AlertCatalogue.Find(RecordOnlyFaultNames.FireAlarmEngineRoom)!;
         Assert.Equal((AlertPriority.Alarm, AlertCategory.B, "fire", "機艙火警", "ENGINE ROOM FIRE ALARM"), (fire.Priority, fire.Category, fire.Source, fire.Text, fire.NmeaText));
         var cargo = AlertCatalogue.Find(RecordOnlyFaultNames.CargoHeatingFailure)!;

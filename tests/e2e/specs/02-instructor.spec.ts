@@ -2738,3 +2738,62 @@ test('E02 直航船行動:教官站載入 E02、開頭先為 X2 改向一次,跑
   expect(await again, 'X1 的首次行動已在開頭記過,這次改向不再發 encounterFirstAction').toBe(false);
   errors.expectNone();
 });
+
+test('簡化教官模式執行中的頂列顯示主機起動空氣「起動空氣 N/19 次」(第三十八輪;1280×720 與 1366×768):不被切、低於門檻(≤ 7)標紅,版面判定照舊通過', async ({ page, env, core }) => {
+  // 第三十八輪:剩餘起動次數只給教官看(學員駕駛台只有「起動空氣低壓」警報)。頂列是 flex-wrap 的一列讀數,多一項後量行數(註記),
+  // 關鍵控制(凍結 / 結束、BRM 標記鈕、VHF PTT)不必捲動就點得到的判定一項都不放寬。
+  const errors = new PageErrors(page);
+  const id = 'E05_pilot_traffic';
+  const before = (await core.nextState()).scenario?.id;
+  try {
+    for (const vp of [
+      { width: 1280, height: 720 },
+      { width: 1366, height: 768 },
+    ]) {
+      await test.step(`${vp.width}×${vp.height}`, async () => {
+        await page.setViewportSize(vp);
+        await page.goto(instructorUrl(env, { mode: 'simple' }));
+        await waitConnected(page);
+        const item = page.locator('brm-scenario-panel .list .item').filter({ hasText: id });
+        await item.scrollIntoViewIfNeeded();
+        await item.click();
+        const loaded = core.waitState((s) => s.scenario?.id === id && s.t < 5, 30_000, `${id} 的狀態幀`);
+        await scenarioLoadButton(page).click();
+        await loaded;
+        await page.locator('.stage.briefing .actions button.start').click({ timeout: 15_000 });
+        await expect(page.locator('.stage.running')).toBeVisible();
+        const cell = page.locator('.stage.running .strip [data-start-air]');
+        await expect(cell).toHaveText(/起動空氣\s*19\/19\s*次/);
+        await expect(cell.locator('.v.alarm')).toHaveCount(0);
+        // 停俥再進車 12 次 → 剩 7(≤ 門檻 7):數字標紅
+        for (let i = 0; i < 12; i++) {
+          core.send({ type: 'telegraph', value: 'STOP' });
+          core.send({ type: 'telegraph', value: 'DSAH' });
+        }
+        await core.waitState((s) => (s['engine'] as { startsRemaining?: number } | undefined)?.startsRemaining === 7, 15_000, '剩 7 次');
+        await expect(cell).toHaveText(/起動空氣\s*7\/19\s*次/);
+        await expect(cell.locator('.v.alarm')).toHaveCount(1);
+        const geo = await page.locator('.stage.running .strip').evaluate((strip) => {
+          const items = [...strip.children].map((c) => c.getBoundingClientRect()).filter((b) => b.width > 0);
+          const tops = [...new Set(items.map((b) => Math.round(b.top)))];
+          const air = strip.querySelector('[data-start-air]') as HTMLElement;
+          const sr = strip.getBoundingClientRect();
+          const ar = air.getBoundingClientRect();
+          return { rows: tops.length, airInside: ar.left >= sr.left - 1 && ar.right <= sr.right + 1, overflowX: strip.scrollWidth - strip.clientWidth };
+        });
+        test.info().annotations.push({ type: '簡化模式頂列行數', description: `${vp.width}×${vp.height}:${geo.rows} 行` });
+        expect(geo.airInside, '起動空氣讀數在頂列內').toBe(true);
+        expect(geo.overflowX, '頂列水平溢出(px)').toBeLessThanOrEqual(1);
+        const report = await page.evaluate(probeLayout, SIMPLE_RUN_LAYOUT);
+        expect(layoutFailures(report), `簡化模式執行階段 ${vp.width}×${vp.height}(含起動空氣)的版面問題`).toEqual([]);
+      });
+    }
+    errors.expectNone();
+  } finally {
+    // 重新載入:起動空氣回滿、低壓警報解除
+    const back = before ?? id;
+    core.send({ type: 'loadScenario', value: scenarioPath(back), args: { id: back, path: scenarioPath(back) } });
+    await core.waitState((s) => s.scenario?.id === back && s.t < 5, 30_000, `重新載入 ${back}`);
+    await ensureRunning(core);
+  }
+});

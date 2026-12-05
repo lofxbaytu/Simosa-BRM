@@ -91,6 +91,7 @@ describe('機艙火警與貨物加熱系統故障進中央警報面板(第三十
     const ids: Record<string, string> = {
       'AlertIds.ShallowWater': 'shallowWater', 'AlertIds.OffHeading': 'offHeading', 'AlertIds.HeadingMonitor': 'headingMonitor', 'AlertIds.Bnwas': 'bnwas',
       'RecordOnlyFaultNames.FireAlarmEngineRoom': 'fireAlarmEngineRoom', 'RecordOnlyFaultNames.CargoHeatingFailure': 'cargoHeatingFailure',
+      'AlertIds.StartAirLow': 'startAirLow',
     };
     const re = /new\(([\w.]+), (\d+), AlertPriority\.(\w+), AlertCategory\.(\w), "(\w+)"/g;
     const fromCs = [...cs.matchAll(re)].map((m) => {
@@ -99,9 +100,10 @@ describe('機艙火警與貨物加熱系統故障進中央警報面板(第三十
       return { id, number: Number(m[2]), priority: m[3]!.replace(/^./, (c) => c.toLowerCase()), category: m[4], source: m[5] };
     });
     // FaultNames 的常數名稱與值:SteeringGear → steeringGear 等(EchoSounderFailure → echoSounderFailure);GpsFailure 的值是 gpsFailure
-    expect(fromCs).toHaveLength(16);
+    // 第三十八輪在尾端再追加 017 起動空氣低壓(starting-air.test.ts)
+    expect(fromCs).toHaveLength(17);
     expect(ALERT_CATALOGUE.map(({ id, number, priority, category, source }) => ({ id, number, priority, category, source }))).toEqual(fromCs);
-    expect(ALERT_CATALOGUE.slice(14).map((a) => [a.id, a.number, a.text])).toEqual([
+    expect(ALERT_CATALOGUE.slice(14, 16).map((a) => [a.id, a.number, a.text])).toEqual([
       ['fireAlarmEngineRoom', 15, '機艙火警'],
       ['cargoHeatingFailure', 16, '貨物加熱系統故障'],
     ]);

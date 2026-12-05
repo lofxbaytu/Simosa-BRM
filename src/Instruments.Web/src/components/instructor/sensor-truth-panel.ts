@@ -1,6 +1,7 @@
 // <brm-sensor-truth>:教官站「真值 vs 指示值」比較(docs/design/sensors-alerts.md 第 2 節):
 // 航向(電羅經)、磁羅經、位置(GNSS)、COG/SOG、STW(計程儀)、龍骨下水深(測深儀)的指示值、真值(state.truth)與差距;
-// 該感測器有相關故障、旗標無效或差距明顯時整列標紅(學員端儀器不顯示真值)。另列核心自動舵狀態(state.autopilot)。
+// 該感測器有相關故障、旗標無效或差距明顯時整列標紅(學員端儀器不顯示真值)。另列核心自動舵狀態(state.autopilot)
+// 與主機起動空氣「起動空氣:剩 N / 上限 次」(state.engine.startsRemaining;第三十八輪,lib/starting-air.ts;剩 ≤ 門檻時標紅;沒有這個欄位的舊紀錄不顯示)。
 
 import { LitElement, html, css, nothing } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
@@ -9,6 +10,7 @@ import { instructorStyles } from './instructor-shared.js';
 import type { OwnShipState } from '../../types/state.js';
 import { sensorComparison } from '../../lib/alerts.js';
 import { formatHeading } from '../../lib/format.js';
+import { startAirReadout } from '../../lib/starting-air.js';
 
 @customElement('brm-sensor-truth')
 export class SensorTruthPanel extends LitElement {
@@ -71,6 +73,8 @@ export class SensorTruthPanel extends LitElement {
     const rows = s ? sensorComparison(s) : [];
     const ap = s?.autopilot;
     const faulty = rows.filter((r) => r.faulty).length;
+    // Python 參考伺服器沒有 state.truth,也不模擬起動空氣的消耗
+    const air = startAirReadout(s, { reference: !!s && !s.truth });
     return html`
       <div class="panel">
         <div class="panel-title"><span>真值 vs 指示值 SENSORS</span><span class="zh">${rows.length === 0 ? '' : faulty > 0 ? html`<span class="alarm">異常 ${faulty}</span>` : '一致'}</span></div>
@@ -93,6 +97,9 @@ export class SensorTruthPanel extends LitElement {
           ? html`<div class="hint" data-autopilot>
               自動舵 ${ap.enabled ? `啟用 設定 ${formatHeading(ap.setHeading)}° · ROT ${Math.round(ap.rotLimit_degPerMin)}°/min` : '未啟用'}${ap.available ? '' : html` · <span class="alarm">不可用</span>`}
             </div>`
+          : nothing}
+        ${air
+          ? html`<div class="hint" data-start-air title=${air.title}><span class=${air.low ? 'alarm' : ''}>${air.text}</span></div>`
           : nothing}
         ${(s?.faults ?? []).length > 0 ? html`<div class="hint">現行故障:${(s?.faults ?? []).join('、')}</div>` : nothing}
       </div>

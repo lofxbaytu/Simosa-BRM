@@ -1146,3 +1146,108 @@ function holdWorstHeader(nAlerts: number): Promise<number> {
       ),
   );
 }
+
+test('主機起動空氣(第三十八輪,E05 FSB1,1280×720):連續停俥再進車用到剩 7 次時駕駛台出現「起動空氣低壓」(warning、主機、017、可轉給機控室);用完後停俥、等軸停住再下 DSAH:車令照收、主機不點火(主機方塊「故障」、事件 engineStartNoAir),教官站顯示「起動空氣:剩 0 / 19 次」;補回 1 次後不會自己點火,回 STOP 再下令才起動', async ({ page, env, core, browser }) => {
+  // 使用者 2026-12-05 決定「擋下 + 自動補氣 + 警報」:上限 19(FSB1 交船文件);消耗依下令(由停俥起動或換向);剩 ≤ ceil(19 / 3) = 7 次低壓警報;
+  // 空壓機 3600 s 由 0 補滿(每 189.5 s 補 1 次,假設值)。學員駕駛台沒有剩餘次數的數值,只有警報與主機方塊的「故障」。
+  test.setTimeout(150_000);
+  const errors = new PageErrors(page);
+  const before = (await core.nextState()).scenario?.id;
+  await ensureScenario(core, 'E05_pilot_traffic');
+  // 前面的案例可能已用過空氣:重新載入回滿(載入 / 重設時起動空氣回到上限)
+  core.send({ type: 'loadScenario', value: scenarioPath('E05_pilot_traffic'), args: { id: 'E05_pilot_traffic', path: scenarioPath('E05_pilot_traffic') } });
+  await core.waitState((s) => s.scenario?.id === 'E05_pilot_traffic' && s.t < 5 && starts(s) === 19, 30_000, 'E05 重新載入、起動空氣 19 次');
+  const noAir = core.collectEvents('engineStartNoAir');
+  let instructor: Page | null = null;
+  try {
+    await clearAllFaults(core);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto(bridgeUrl(env));
+    await waitConnected(page);
+    // 停俥再進車 12 次(每次 1 次起動空氣)→ 剩 7:低壓警報成立
+    for (let i = 0; i < 12; i++) {
+      core.send({ type: 'telegraph', value: 'STOP' });
+      core.send({ type: 'telegraph', value: 'DSAH' });
+    }
+    const low = await core.waitState((s) => starts(s) === 7 && coreAlert(s, 'startAirLow') !== undefined, 15_000, '剩 7 次、startAirLow 成立');
+    expect(coreAlert(low, 'startAirLow')).toMatchObject({ priority: 'warning', state: 'activeUnacknowledged', audible: true, number: 17, source: 'engine' });
+    const row = page.locator('brm-alert-panel .alert[data-alert="startAirLow"]');
+    await expect(row).toBeVisible();
+    await expect(row.locator('.text')).toHaveText('起動空氣低壓');
+    const segs = row.locator('.meta .seg');
+    await expect(segs.nth(2)).toHaveText('主機');
+    await expect(segs.nth(3)).toHaveText('017');
+    const geo = await row.evaluate((r) => {
+      const text = r.querySelector('.text') as HTMLElement;
+      const lh = parseFloat(getComputedStyle(text).lineHeight) || parseFloat(getComputedStyle(text).fontSize) * 1.3;
+      return {
+        textCut: text.scrollWidth > text.clientWidth + 1,
+        textLines: text.getBoundingClientRect().height / lh,
+        metaCut: [...r.querySelectorAll('.meta')].some((m) => (m as HTMLElement).scrollWidth > (m as HTMLElement).clientWidth + 1),
+        options: [...r.querySelectorAll('select.transfer option')].map((o) => o.textContent ?? ''),
+      };
+    });
+    expect(geo.textCut, '警報標題被切').toBe(false);
+    expect(geo.textLines, '警報標題的行數').toBeLessThan(1.5);
+    expect(geo.metaCut, '警報 meta 被切').toBe(false);
+    expect(geo.options.some((o) => o.includes('機控室')), '轉移選單有機控室(來源 engine)').toBe(true);
+    // 學員駕駛台不顯示剩餘次數(已知限制;規劃時決定)
+    await expect(page.locator('brm-app')).not.toContainText('起動空氣:剩');
+    expect(layoutFailures(await page.evaluate(probeLayout, BRIDGE_LAYOUT)), '操船台 1280×720 起動空氣低壓的版面問題').toEqual([]);
+
+    // 再 7 次 → 剩 0;停俥、等軸停住(倍率 10;MMG 軸還在同向轉時再進車不需起動,空氣用完也一樣,是既有規則)
+    for (let i = 0; i < 7; i++) {
+      core.send({ type: 'telegraph', value: 'STOP' });
+      core.send({ type: 'telegraph', value: 'DSAH' });
+    }
+    core.send({ type: 'telegraph', value: 'STOP' });
+    await core.waitState((s) => starts(s) === 0, 10_000, '剩 0 次');
+    core.send({ type: 'timeScale', value: 10 });
+    await core.waitState((s) => engine(s)?.state === 'stopped', 60_000, '停俥、軸停住(轉速低於軸靜止門檻)');
+    // 用完時下 DSAH:車令照收(車鐘 DSAH),起動時間後主機不點火 → failed、engineStartNoAir
+    core.send({ type: 'timeScale', value: 1 });
+    core.send({ type: 'telegraph', value: 'DSAH' });
+    const blocked = await core.waitState((s) => s['telegraph'] === 'DSAH' && engine(s)?.state === 'failed', 20_000, '沒有空氣:主機 failed、車鐘 DSAH');
+    expect(starts(blocked)).toBe(0);
+    await expect.poll(() => noAir.events.length, { message: 'engineStartNoAir 事件數' }).toBe(1);
+    expect(noAir.events[0]!['data']).toMatchObject({ startsRemaining: 0, capacity: 19, telegraph: 'DSAH' });
+    const tile = page.locator('brm-engine .bottom .alarm');
+    await expect(tile).toContainText('故障');
+    await expect(page.locator('brm-engine .teleg')).toContainText('DSAH');
+    expect(layoutFailures(await page.evaluate(probeLayout, BRIDGE_LAYOUT)), '操船台 1280×720 主機無法起動時的版面問題').toEqual([]);
+
+    // 教官站(完整模式)的感測器真值面板:「起動空氣:剩 0 / 19 次」(標紅)
+    instructor = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+    const instructorErrors = new PageErrors(instructor);
+    await instructor.goto(instructorUrl(env));
+    await waitConnected(instructor);
+    const airRow = instructor.locator('brm-sensor-truth [data-start-air]');
+    await expect(airRow).toHaveText('起動空氣:剩 0 / 19 次');
+    await expect(airRow.locator('.alarm')).toHaveCount(1);
+
+    // 空壓機補回 1 次(倍率 20,約 190 s 模擬時間):主機不自己點火、仍 failed;教官站剩 1
+    core.send({ type: 'timeScale', value: 20 });
+    const refilled = await core.waitState((s) => starts(s) === 1, 30_000, '補回 1 次');
+    core.send({ type: 'timeScale', value: 1 });
+    expect(engine(refilled)?.state).toBe('failed');
+    await expect(airRow).toHaveText('起動空氣:剩 1 / 19 次');
+    expect(noAir.events.length, '補回時不會再發 engineStartNoAir').toBe(1);
+    // 回 STOP 再下令 → 起動(扣 1 → 0)、不再 failed
+    core.send({ type: 'telegraph', value: 'STOP' });
+    core.send({ type: 'telegraph', value: 'DSAH' });
+    await core.waitState((s) => engine(s)?.state === 'running' && starts(s) === 0, 20_000, '補回後再下令:主機運轉、剩 0');
+    await expect(tile).toHaveCount(0);
+    expect(noAir.events.length).toBe(1);
+    instructorErrors.expectNone();
+    errors.expectNone();
+  } finally {
+    noAir.stop();
+    core.send({ type: 'timeScale', value: 1 });
+    await instructor?.close().catch(() => undefined);
+    // 重新載入:起動空氣回滿、低壓警報解除(clearAllFaults 會等不到「沒有警報」)
+    await restoreScenario(core, before, 'E05_pilot_traffic');
+  }
+});
+
+const engine = (s: Record<string, unknown>): { state?: string; startsRemaining?: number } | undefined => s['engine'] as { state?: string; startsRemaining?: number } | undefined;
+const starts = (s: Record<string, unknown>): number | undefined => engine(s)?.startsRemaining;

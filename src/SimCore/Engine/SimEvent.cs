@@ -194,6 +194,12 @@ public static class SimEventKinds
     public const string EngineStartBlocked = "engineStartBlocked";
     /// <summary>故障成立中點火成功(延遲或先前失敗後;data {after_s 自下令起算, failedAttempts, rpmOrder, telegraph})</summary>
     public const string EngineStarted = "engineStarted";
+    /// <summary>
+    /// 起動空氣用完:需要起動的車令下達時剩餘次數為 0(或 engineStartFailure 的自動再試沒有空氣),點火閘不點火並封鎖,
+    /// 須車令回 STOP、待空壓機補回後再下令(第三十八輪;data {startsRemaining: 0, capacity, rpmOrder, telegraph};itemId 無;
+    /// 不沿用 engineStartBlocked,以免觸發 E14 以該事件播的語音與故障應變的統計)
+    /// </summary>
+    public const string EngineStartNoAir = "engineStartNoAir";
 }
 
 /// <summary><see cref="SimEventKinds.CommandRejected"/> 的 data.reason 值。</summary>

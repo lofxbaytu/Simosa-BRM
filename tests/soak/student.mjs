@@ -29,7 +29,10 @@ const startMs = nowMs();
 const endMs = startMs + opt.minutes * 60_000;
 // 舵令(度;右正左負)與車鐘(TelegraphOrder 代號)循環;故障取不影響操縱的感測器/儀器故障(src/Contracts/fault-catalogue.json)
 const RUDDER_CYCLE = [10, 0, -10, 0, 5, 0, -5, 0];
-const TELEGRAPH_CYCLE = ['SAH', 'DSAH', 'STOP', 'DSAH'];
+// 車令每 2 × --order-interval(預設 20 s)一則。第三十八輪起主機起動空氣會用完(由 STOP 再進車每次 1 次;FSB1 上限 19、約 189.5 s 補 1 次):
+// 原本 4 則一輪(每 80 s 一次 STOP → DSAH)約 44 分鐘用完,之後車令照收但主機不點火、出現「起動空氣低壓」警報,穩定段的事件與狀態不再是同一種負載。
+// 改成 12 則一輪(每 240 s 一次起動,慢於補氣),依核心的補氣規則推算 2 小時內剩餘維持 18–19 次;仍涵蓋停俥與再起動。
+const TELEGRAPH_CYCLE = ['SAH', 'DSAH', 'STOP', 'DSAH', 'SAH', 'DSAH', 'SAH', 'DSAH', 'SAH', 'DSAH', 'SAH', 'DSAH'];
 const FAULT_CYCLE = ['gyroDrift', 'radarDegraded', 'gpsOffset', 'echoSounderFailure', 'logFailure', 'aisFailure'];
 
 let ws = null;

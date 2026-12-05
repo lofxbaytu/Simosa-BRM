@@ -49,7 +49,20 @@ export interface ShipDisplayConfig {
   gm_m?: Readonly<Partial<Record<LoadingCondition, number>>>;
   /** 錨具(particulars anchors;錨鏈孔位置顯示錨鏈、示範模式的錨;無資料時省略) */
   anchors?: ShipAnchorConfig;
+  /**
+   * 主機起動空氣上限(次;第三十八輪):particulars engine.maxConsecutiveStarts(No.1 交船文件 19),缺值時 ASSUMED_MAX_CONSECUTIVE_STARTS。
+   * 與核心 StartingAir.Capacity 相同(核心狀態只送剩餘次數 state.engine.startsRemaining,不送上限)。
+   */
+  maxConsecutiveStarts: number;
+  /** 起動空氣上限是否為假設值(particulars 缺值,No.2) */
+  maxConsecutiveStartsAssumed: boolean;
 }
+
+/**
+ * particulars 沒有 engine.maxConsecutiveStarts 時的起動空氣上限(ASSUMED:No.2 交船文件與海報沒有,沿用 No.1 的 19 次;未經船上確認)。
+ * 與核心 src/SimCore/Physics/StartingAir.cs AssumedMaxConsecutiveStarts、Python mmg.ASSUMED_MAX_CONSECUTIVE_STARTS 相同(pytest test_starting_air 以字面值核對)。
+ */
+export const ASSUMED_MAX_CONSECUTIVE_STARTS = 19;
 
 /** 錨具顯示/示範所需欄位(particulars anchors;估計值依 particulars 的 source 註記)。 */
 export interface ShipAnchorConfig {
@@ -195,6 +208,14 @@ function gmFrom(p: Particulars): Partial<Record<LoadingCondition, number>> | und
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
+/** 起動空氣上限(核心 StartingAir.Capacity:> 0 的 particulars 值,否則 ASSUMED)。 */
+function startCapacityFrom(p: Particulars): Pick<ShipDisplayConfig, 'maxConsecutiveStarts' | 'maxConsecutiveStartsAssumed'> {
+  const v = (p.engine as { maxConsecutiveStarts?: number | null }).maxConsecutiveStarts;
+  return typeof v === 'number' && Number.isFinite(v) && v > 0
+    ? { maxConsecutiveStarts: Math.trunc(v), maxConsecutiveStartsAssumed: false }
+    : { maxConsecutiveStarts: ASSUMED_MAX_CONSECUTIVE_STARTS, maxConsecutiveStartsAssumed: true };
+}
+
 function fromParticulars(p: Particulars): ShipDisplayConfig {
   const rudderMax = p.rudder.maxAngle_deg;
   const normalMax = (p.rudder as { normalMaxAngle_deg?: number }).normalMaxAngle_deg ?? rudderMax;
@@ -216,6 +237,7 @@ function fromParticulars(p: Particulars): ShipDisplayConfig {
     draftLoaded_m: p.loadingConditions.full.draftMean_m,
     draftBallast_m: p.loadingConditions.ballast.draftMean_m,
     draftMax_m: maxDraftsFrom(p),
+    ...startCapacityFrom(p),
   };
   const anchors = anchorsFrom(p);
   if (anchors) cfg.anchors = anchors;
