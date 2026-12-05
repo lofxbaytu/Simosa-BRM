@@ -67,9 +67,18 @@ function worseDsc(a: VhfUnreadDsc | null, b: VhfUnreadDsc | null): VhfUnreadDsc 
   return a === 'distress' || b === 'distress' ? 'distress' : (a ?? b);
 }
 
-/** 「N 則新訊息」提示的文字(不含箭頭):未讀裡有 DSC DISTRESS / URGENCY 時寫明最嚴重的一種 */
+/** 未讀提示的完整句子(按鈕的 aria-label 與含 DSC 時的 title):未讀裡有 DSC DISTRESS / URGENCY 時寫明最嚴重的一種 */
 export function vhfUnreadText(count: number, dsc: VhfUnreadDsc | null): string {
   return `${count} 則新訊息${dsc ? `,含 DSC ${UNREAD_DSC_LABEL[dsc]}` : ''}`;
+}
+
+/**
+ * 「N 則新訊息」提示上看得到的字(不含箭頭)。一般的寫「N 則新訊息」;含 DSC 時寫短的「N 則 · DSC DISTRESS」——
+ * 壓縮時紀錄列只有兩則高,完整的句子(約 181–195 px)會把下面那一則的訊息內容整段蓋住(審查 R31H-REV-6);
+ * 完整的句子在按鈕的 aria-label 與 title
+ */
+export function vhfUnreadLabel(count: number, dsc: VhfUnreadDsc | null): string {
+  return dsc ? `${count} 則 · DSC ${UNREAD_DSC_LABEL[dsc]}` : `${count} 則新訊息`;
 }
 
 /** 捲動區是否捲在底部(貼底判定;第二十九輪 L4) */
@@ -687,6 +696,18 @@ export class VhfPanel extends LitElement {
     if (this.jumpDrag?.id === ev.pointerId) this.jumpDrag = null;
   }
 
+  /**
+   * 提示上的 touchmove 一律取消預設行為(非被動的監聽)。平常有 touch-action: none,這一步沒有作用;要它是為了「拖到底、提示在拖曳途中消失」:
+   * 按鈕被移出畫面之後,同一指剩下的移動仍送到這個(已經不在頁面上的)按鈕,不取消的話 Chromium 把它當成一次捲動手勢,
+   * 接著約半秒內的第一次輕點被吞掉(沒有 click;真實 Chromium 以 CDP 觸控事件實測,docs/design/web-layout.md 第 2.1 節)
+   */
+  private readonly jumpTouchMove = {
+    handleEvent: (ev: TouchEvent): void => {
+      if (ev.cancelable) ev.preventDefault();
+    },
+    passive: false,
+  };
+
   /** 滑鼠在提示上滾動:提示蓋住紀錄列的右下角,滾輪照樣捲紀錄列(不讓它變成捲外層的面板) */
   private onJumpWheel(ev: WheelEvent): void {
     const log = this.logElement;
@@ -872,7 +893,7 @@ export class VhfPanel extends LitElement {
             )}
           </div>
           ${unread > 0
-            ? html`<button class="log-jump ${unreadDsc ? `dsc-${unreadDsc}` : ''}" title="捲到最新一則" aria-label=${`${unreadText};捲到最新一則`} @click=${this.onJumpClick} @mousedown=${this.onJumpMouseDown} @wheel=${this.onJumpWheel} @pointerdown=${this.onJumpPointerDown} @pointermove=${this.onJumpPointerMove} @pointerup=${this.onJumpPointerEnd} @pointercancel=${this.onJumpPointerEnd}>${unreadText} <span aria-hidden="true">↓</span></button>`
+            ? html`<button class="log-jump ${unreadDsc ? `dsc-${unreadDsc}` : ''}" title=${unreadDsc ? `${unreadText};捲到最新一則` : '捲到最新一則'} aria-label=${`${unreadText};捲到最新一則`} @click=${this.onJumpClick} @mousedown=${this.onJumpMouseDown} @wheel=${this.onJumpWheel} @pointerdown=${this.onJumpPointerDown} @pointermove=${this.onJumpPointerMove} @pointerup=${this.onJumpPointerEnd} @pointercancel=${this.onJumpPointerEnd} @touchmove=${this.jumpTouchMove}>${vhfUnreadLabel(unread, unreadDsc)} <span aria-hidden="true">↓</span></button>`
             : nothing}
           <span class="sr-only" role="status">${unread > 0 ? (unreadDsc ? `VHF 未讀的新訊息裡有 DSC ${DSC_CATEGORY_LABEL[unreadDsc]}` : 'VHF 有未讀的新訊息') : ''}</span>
         </div>

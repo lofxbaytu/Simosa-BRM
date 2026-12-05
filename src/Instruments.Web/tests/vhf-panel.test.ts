@@ -11,7 +11,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { CSSResult, CSSResultGroup } from 'lit';
 import { VhfClient, type PlayerLike, type RecorderLike } from '../src/lib/vhf-client.js';
 import type { VhfPanel } from '../src/components/vhf-panel.js';
-import { PTT_NO_MIC_LABEL, PTT_NO_MIC_NO_AUDIO_LABEL, VHF_LOG_KEEP, countsAsUnread, isScrolledToBottom, vhfUnreadText } from '../src/components/vhf-panel.js';
+import { PTT_NO_MIC_LABEL, PTT_NO_MIC_NO_AUDIO_LABEL, VHF_LOG_KEEP, countsAsUnread, isScrolledToBottom, vhfUnreadLabel, vhfUnreadText } from '../src/components/vhf-panel.js';
 import type { VhfLogItem } from '../src/lib/vhf.js';
 
 type Updatable = HTMLElement & { updateComplete: Promise<unknown> };
@@ -638,6 +638,11 @@ describe('<brm-vhf> 往上捲著時的新訊息提示', () => {
     expect(vhfUnreadText(70, null)).toBe('70 則新訊息');
     expect(vhfUnreadText(3, 'urgency')).toBe('3 則新訊息,含 DSC URGENCY');
     expect(vhfUnreadText(3, 'distress')).toBe('3 則新訊息,含 DSC DISTRESS');
+    // 按鈕上看得到的字:一般的寫「N 則新訊息」;含 DSC 時寫短的「N 則 · DSC …」(審查 R31H-REV-6:壓縮時完整的句子把下面那一則的訊息整段蓋住)
+    expect(vhfUnreadLabel(1, null)).toBe('1 則新訊息');
+    expect(vhfUnreadLabel(70, null)).toBe('70 則新訊息');
+    expect(vhfUnreadLabel(3, 'urgency')).toBe('3 則 · DSC URGENCY');
+    expect(vhfUnreadLabel(136, 'distress')).toBe('136 則 · DSC DISTRESS');
   });
 
   it('未讀裡有 DSC:提示寫明並換成警告 / 警報的樣式,標題列出現徽章(副標的位置);DISTRESS 蓋過 URGENCY', async () => {
@@ -645,14 +650,16 @@ describe('<brm-vhf> 往上捲著時的新訊息提示', () => {
     scrollUp(log);
     await rxDsc(el, ws, 'urgency', 'PAN PAN');
     let jump = jumpOf(el)!;
-    expect(label(jump)).toBe('1 則新訊息,含 DSC URGENCY ↓');
+    expect(label(jump)).toBe('1 則 · DSC URGENCY ↓');
     expect(jump.classList.contains('dsc-urgency')).toBe(true);
     expect(jump.classList.contains('dsc-distress')).toBe(false);
     // 提示與徽章不帶 DSC 鈕的類別名稱:button.urgency / button.distress 仍然只找得到 DSC 鈕(版面判定與端對端測試用這兩個選擇器)
     expect(el.shadowRoot!.querySelectorAll('button.urgency').length).toBe(1);
     expect(el.shadowRoot!.querySelectorAll('button.distress').length).toBe(1);
     expect(el.shadowRoot!.querySelectorAll('.urgency, .distress').length).toBe(2);
+    // 看得到的字是短的;報讀器與滑鼠停在上面(title)是完整的句子
     expect(jump.getAttribute('aria-label')).toBe('1 則新訊息,含 DSC URGENCY;捲到最新一則');
+    expect(jump.title).toBe('1 則新訊息,含 DSC URGENCY;捲到最新一則');
     let badge = badgeOf(el)!;
     expect(badge.textContent).toBe('DSC 緊急');
     expect(badge.classList.contains('dsc-urgency')).toBe(true);
@@ -668,11 +675,13 @@ describe('<brm-vhf> 往上捲著時的新訊息提示', () => {
     expect(srStatus(el)).toBe('VHF 未讀的新訊息裡有 DSC URGENCY 緊急');
     // 一般訊息:則數加一,仍是 URGENCY
     await rxText(el, ws, 'Bridge, VTS, do you read');
-    expect(label(jumpOf(el))).toBe('2 則新訊息,含 DSC URGENCY ↓');
+    expect(label(jumpOf(el))).toBe('2 則 · DSC URGENCY ↓');
     // DISTRESS 蓋過 URGENCY
     await rxDsc(el, ws, 'distress', 'MAYDAY');
     jump = jumpOf(el)!;
-    expect(label(jump)).toBe('3 則新訊息,含 DSC DISTRESS ↓');
+    expect(label(jump)).toBe('3 則 · DSC DISTRESS ↓');
+    expect(jump.getAttribute('aria-label')).toBe('3 則新訊息,含 DSC DISTRESS;捲到最新一則');
+    expect(jump.title).toBe('3 則新訊息,含 DSC DISTRESS;捲到最新一則');
     expect(jump.classList.contains('dsc-distress')).toBe(true);
     expect(jump.classList.contains('dsc-urgency')).toBe(false);
     expect(el.shadowRoot!.querySelectorAll('.urgency, .distress').length).toBe(2);
@@ -682,7 +691,7 @@ describe('<brm-vhf> 往上捲著時的新訊息提示', () => {
     expect(srStatus(el)).toBe('VHF 未讀的新訊息裡有 DSC DISTRESS 遇險');
     // 之後再來 URGENCY:仍是 DISTRESS
     await rxDsc(el, ws, 'urgency');
-    expect(label(jumpOf(el))).toBe('4 則新訊息,含 DSC DISTRESS ↓');
+    expect(label(jumpOf(el))).toBe('4 則 · DSC DISTRESS ↓');
     expect(badgeOf(el)!.textContent).toBe('DSC 遇險');
     expect(log.scrollTop).toBe(0);
     el.remove();
@@ -693,7 +702,7 @@ describe('<brm-vhf> 往上捲著時的新訊息提示', () => {
     scrollUp(log);
     await rxText(el, ws, 'Bridge, VTS, do you read');
     await rxDsc(el, ws, 'distress', 'MAYDAY');
-    expect(label(jumpOf(el))).toBe('2 則新訊息,含 DSC DISTRESS ↓');
+    expect(label(jumpOf(el))).toBe('2 則 · DSC DISTRESS ↓');
     expect(badgeOf(el)).not.toBeNull();
     jumpOf(el)!.click();
     await settle(el);
@@ -768,12 +777,12 @@ describe('<brm-vhf> 往上捲著時的新訊息提示', () => {
     scrollUp(log);
     await rxDsc(el, ws, 'urgency');
     await rxText(el, ws, 'Bridge, VTS, do you read');
-    expect(label(jumpOf(el))).toBe('2 則新訊息,含 DSC URGENCY ↓');
+    expect(label(jumpOf(el))).toBe('2 則 · DSC URGENCY ↓');
     // 往下捲但還沒到底:提示還在
     log.scrollTop = m.bottom() - m.visible - 20;
     log.dispatchEvent(new Event('scroll'));
     await settle(el);
-    expect(label(jumpOf(el))).toBe('2 則新訊息,含 DSC URGENCY ↓');
+    expect(label(jumpOf(el))).toBe('2 則 · DSC URGENCY ↓');
     expect(badgeOf(el)).not.toBeNull();
     // 捲到底
     log.scrollTop = m.bottom() - m.visible - 3;
@@ -803,7 +812,7 @@ describe('<brm-vhf> 往上捲著時的新訊息提示', () => {
     scrollUp(log);
     await rxText(el, ws, 'Bridge, VTS, do you read');
     await rxDsc(el, ws, 'urgency');
-    expect(label(jumpOf(el))).toBe('2 則新訊息,含 DSC URGENCY ↓');
+    expect(label(jumpOf(el))).toBe('2 則 · DSC URGENCY ↓');
     await rxText(el, ws, 'VTS, bridge, loud and clear', 's1', 'bridge');
     expect(q(el, '.log .item:last-child').classList.contains('tx')).toBe(true);
     expect(log.scrollTop).toBe(m.bottom());
@@ -868,7 +877,7 @@ describe('<brm-vhf> 往上捲著時的新訊息提示', () => {
     await rxDsc(el, ws, 'distress', 'MAYDAY position 22-33N');
     send(71, 135, 'K');
     await settle(el);
-    expect(label(jumpOf(el))).toBe('136 則新訊息,含 DSC DISTRESS ↓');
+    expect(label(jumpOf(el))).toBe('136 則 · DSC DISTRESS ↓');
     expect(badgeOf(el)!.textContent).toBe('DSC 遇險');
     const dsc = log.querySelector('.item[data-kind="dsc"]');
     expect(dsc).not.toBeNull();
@@ -908,7 +917,7 @@ describe('<brm-vhf> 往上捲著時的新訊息提示', () => {
     await settle(el);
     // 連線訊息 + 5 + DSC + 150 = 157 則,全部在畫面上
     expect(log.querySelectorAll('.item').length).toBe(157);
-    expect(label(jumpOf(el))).toBe('151 則新訊息,含 DSC URGENCY ↓');
+    expect(label(jumpOf(el))).toBe('151 則 · DSC URGENCY ↓');
     const nodeOf = (t: string): Element => [...log.querySelectorAll('.item')].find((it) => it.querySelector('.text')?.textContent === `VTS:${t}`)!;
     const k100 = nodeOf('K100');
     const first = log.querySelector('.item')!;
@@ -916,7 +925,7 @@ describe('<brm-vhf> 往上捲著時的新訊息提示', () => {
     for (let i = 151; i <= 250; i++) ws.json({ type: 'vhf', kind: 'text', id: 's2', station: 'VTS', channel: '16', text: `K${i}` });
     await settle(el);
     expect(log.querySelectorAll('.item').length).toBe(200);
-    expect(label(jumpOf(el))).toBe('251 則新訊息,含 DSC URGENCY ↓');
+    expect(label(jumpOf(el))).toBe('251 則 · DSC URGENCY ↓');
     expect(log.querySelector('.item .text')?.textContent).toBe('VTS:K51');
     expect(first.isConnected).toBe(false);
     expect(k100.isConnected).toBe(true);
@@ -936,7 +945,7 @@ describe('<brm-vhf> 往上捲著時的新訊息提示', () => {
     scrollUp(log);
     await rxText(el, ws1, 'Bridge, VTS, do you read');
     await rxDsc(el, ws1, 'distress', 'MAYDAY');
-    expect(label(jumpOf(el))).toBe('2 則新訊息,含 DSC DISTRESS ↓');
+    expect(label(jumpOf(el))).toBe('2 則 · DSC DISTRESS ↓');
     expect(badgeOf(el)).not.toBeNull();
     const first = el.client;
     el.remove();
@@ -960,7 +969,7 @@ describe('<brm-vhf> 往上捲著時的新訊息提示', () => {
     const { el, ws, log } = await mountWithLog();
     scrollUp(log);
     await rxDsc(el, ws, 'urgency');
-    expect(label(jumpOf(el))).toBe('1 則新訊息,含 DSC URGENCY ↓');
+    expect(label(jumpOf(el))).toBe('1 則 · DSC URGENCY ↓');
     el.client = makeClient().client;
     await settle(el);
     expect(jumpOf(el)).toBeNull();
@@ -991,12 +1000,12 @@ describe('<brm-vhf> 往上捲著時的新訊息提示', () => {
       // 往上捲著、有未讀;紀錄列變矮:不拉回、未讀還在
       scrollUp(log);
       await rxDsc(el, ws, 'distress');
-      expect(label(jumpOf(el))).toBe('1 則新訊息,含 DSC DISTRESS ↓');
+      expect(label(jumpOf(el))).toBe('1 則 · DSC DISTRESS ↓');
       m.visible = 20;
       fire!();
       await settle(el);
       expect(log.scrollTop).toBe(0);
-      expect(label(jumpOf(el))).toBe('1 則新訊息,含 DSC DISTRESS ↓');
+      expect(label(jumpOf(el))).toBe('1 則 · DSC DISTRESS ↓');
       // 紀錄列變高到整段都看得到(沒有捲動事件):算看到了
       m.visible = 400;
       fire!();
@@ -1026,22 +1035,22 @@ describe('<brm-vhf> 往上捲著時的新訊息提示', () => {
       const { el, ws, log, m } = await mountWithLog();
       scrollUp(log);
       await rxDsc(el, ws, 'distress');
-      expect(label(jumpOf(el))).toBe('1 則新訊息,含 DSC DISTRESS ↓');
+      expect(label(jumpOf(el))).toBe('1 則 · DSC DISTRESS ↓');
       // 藏起來
       m.visible = 0;
       fire!();
       log.dispatchEvent(new Event('scroll'));
       await settle(el);
-      expect(label(jumpOf(el))).toBe('1 則新訊息,含 DSC DISTRESS ↓');
+      expect(label(jumpOf(el))).toBe('1 則 · DSC DISTRESS ↓');
       expect(badgeOf(el)).not.toBeNull();
       // 藏著時又來一則:繼續記未讀(不當成「在底部」)
       await rxText(el, ws, 'Bridge, VTS, do you read');
-      expect(label(jumpOf(el))).toBe('2 則新訊息,含 DSC DISTRESS ↓');
+      expect(label(jumpOf(el))).toBe('2 則 · DSC DISTRESS ↓');
       // 重新顯示:未讀還在
       m.visible = 35;
       fire!();
       await settle(el);
-      expect(label(jumpOf(el))).toBe('2 則新訊息,含 DSC DISTRESS ↓');
+      expect(label(jumpOf(el))).toBe('2 則 · DSC DISTRESS ↓');
       expect(log.scrollTop).toBe(0);
       // 回到底部(貼底)之後再藏起來、來一則、重新顯示:沒有提示,重新顯示後捲到最新一則
       jumpOf(el)!.click();
@@ -1114,7 +1123,7 @@ describe('<brm-vhf> 往上捲著時的新訊息提示', () => {
       m.visible = 0;
       fire!();
       await rxText(el, ws, 'Bridge, VTS, do you read');
-      expect(label(jumpOf(el))).toBe('2 則新訊息,含 DSC DISTRESS ↓');
+      expect(label(jumpOf(el))).toBe('2 則 · DSC DISTRESS ↓');
       expect(sb()).toBe('15px');
       // 重新顯示:沒有元件更新,由 ResizeObserver 重量(這裡捲軸換成 17 px,確認真的重量了)
       m.visible = 35;

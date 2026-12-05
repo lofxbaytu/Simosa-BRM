@@ -8,10 +8,23 @@ import { vhfWsUrl, type E2eEnv } from './env.ts';
 
 /** 測試端的 VHF 站(加入 CH16;不經瀏覽器) */
 export class VhfPeer {
+  /** 這一站收到的 VHF 訊息(kind、發話 / 送出的站名、文字;依到達順序),例如確認另一站「沒有」發話時看有沒有 pttStart */
+  readonly heard: Array<{ kind: string; station: string | undefined; text: string | undefined }> = [];
+
   private constructor(
     private readonly ws: WebSocket,
     readonly station: string,
-  ) {}
+  ) {
+    ws.addEventListener('message', (ev) => {
+      if (typeof ev.data !== 'string') return;
+      try {
+        const m = JSON.parse(ev.data) as { kind?: string; station?: string; text?: string };
+        if (m.kind) this.heard.push({ kind: m.kind, station: m.station, text: m.text });
+      } catch {
+        /* 不是 JSON:略過 */
+      }
+    });
+  }
 
   static join(env: E2eEnv, station: string, channel = '16', timeoutMs = 10_000): Promise<VhfPeer> {
     return new Promise((resolve, reject) => {

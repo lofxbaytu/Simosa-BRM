@@ -25,7 +25,7 @@
 // 審查後補:方塊寬度剛好在排法門檻上緣的兩種視窗(1550×872 的 13 格:風方塊;1813×1020 的 10 格:艏側推)、UKC 兩欄時數值緊接在自己的標籤後面。
 // VHF 往上捲看舊訊息時的新訊息提示(第三十一輪;完整教官站 1366×768):操船台(另一個頁面)傳來文字、DSC URGENCY 與通話時,紀錄列出現
 // 「N 則新訊息 ↓」、標題列出現 DSC 徽章(對方發話中、標題列最擠時也不折行),面板各部分的外框不變、版面判定通過;
-// 在提示上按空白鍵是捲到最新一則、不是發話,提示消失後空白鍵照常是 PTT。
+// 在提示上按空白鍵是捲到最新一則、不是發話,提示消失後空白鍵照常是 PTT;打字到一半用滑鼠點提示,焦點留在文字欄、接著打的字不會變成發話(審查後補)。
 import fs from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -299,7 +299,7 @@ test('完整教官站 1366×768:往上捲看舊訊息時操船台傳來文字、
     // 操船台送 DSC URGENCY(二次確認)
     await vhfB.locator('button.urgency').click();
     await vhfB.locator('button.urgency').click();
-    await expect(jump).toHaveText('2 則新訊息,含 DSC URGENCY ↓', { timeout: 5000 });
+    await expect(jump).toHaveText('2 則 · DSC URGENCY ↓', { timeout: 5000 });
     await expect(jump).toHaveClass(/dsc-urgency/);
     await expect(badge).toHaveText('DSC 緊急');
     // 操船台按住 PTT:教官站的狀態燈寫「RX bridge CH16」(標題列最擠的時候)—— 標題列沒有變高或折行,徽章沒有碰到連線藥丸
@@ -310,7 +310,7 @@ test('完整教官站 1366×768:往上捲看舊訊息時操船台傳來文字、
     expectBadgeInTitle(await vhfGeometry(vhf), base, `${label}(對方發話中)`);
     await bridge.mouse.up();
     // 對方的通話紀錄也算一則
-    await expect(jump).toHaveText('3 則新訊息,含 DSC URGENCY ↓', { timeout: 10_000 });
+    await expect(jump).toHaveText('3 則 · DSC URGENCY ↓', { timeout: 10_000 });
     await expect(vhf.locator('.lamp')).toHaveText('守聽');
 
     // 版面:沒有被拉回;面板各部分的外框與沒有提示時相同;提示在紀錄列內;完整教官站的版面判定通過
@@ -322,7 +322,7 @@ test('完整教官站 1366×768:往上捲看舊訊息時操船台傳來文字、
     await page.locator('.col.right').evaluate((el) => (el.scrollTop = 0));
     await waitFrames(page);
     expect(layoutFailures(await page.evaluate(probeLayout, INSTRUCTOR_LAYOUT)), `${label}(有提示與徽章)的版面問題`).toEqual([]);
-    await expect(jump, '右欄捲回最上面不影響提示').toHaveText('3 則新訊息,含 DSC URGENCY ↓');
+    await expect(jump, '右欄捲回最上面不影響提示').toHaveText('3 則 · DSC URGENCY ↓');
     // 真實點擊(被提示攔截時 Playwright 會失敗):文字欄、送出、DSC、守聽選單(點擊前檢查)
     const text = vhf.locator('.text-row input');
     await text.click();
@@ -353,6 +353,29 @@ test('完整教官站 1366×768:往上捲看舊訊息時操船台傳來文字、
     await expect(ptt).toHaveClass(/transmitting/, { timeout: 10_000 });
     await page.keyboard.up('Space');
     await expect(ownCalls).toHaveCount(2, { timeout: 5000 });
+
+    // 打字到一半時對方來訊息,用滑鼠點提示看最新一則(審查 R31H-REV-1):滑鼠點提示不搬動焦點 —— 焦點留在文字欄,接著打的字(含空白)
+    // 都進草稿、不發話。原本焦點被交給紀錄列:後面的字全部不見,每個空白都按一次 PTT(面板在輸入框以外把空白鍵當 PTT)
+    await log.evaluate((el) => (el.scrollTop = 0));
+    await waitFrames(page);
+    await text.click();
+    await page.keyboard.type('Roger VTS,');
+    peer.text('Instructor, VTS, say again your ETA');
+    await expect(jump).toHaveText('1 則新訊息 ↓', { timeout: 5000 });
+    await expect(text, '對方來訊息時焦點仍在文字欄').toBeFocused();
+    const heardFrom = peer.heard.length;
+    await jump.click();
+    await expect(jump).toHaveCount(0);
+    await expect.poll(lastVisible, { message: '滑鼠點提示之後看得到最新一則' }).toContain('say again your ETA');
+    await expect(text, '滑鼠點提示之後焦點仍在文字欄').toBeFocused();
+    await page.keyboard.type(' ETA one five zero zero');
+    await expect(text, '點提示之後接著打的字都進了草稿').toHaveValue('Roger VTS, ETA one five zero zero');
+    await expect(ptt).toHaveText('PTT CH16');
+    // 送出草稿:另一站收到這則文字時,教官站在它之前送出的訊息(若有發話,pttStart 會先送)都已經到了
+    await page.keyboard.press('Enter');
+    await expect.poll(() => peer.heard.slice(heardFrom).some((h) => h.kind === 'text' && h.text === 'Roger VTS, ETA one five zero zero'), { message: '另一站收到完整的草稿' }).toBe(true);
+    expect(peer.heard.slice(heardFrom).filter((h) => h.kind === 'pttStart').map((h) => h.station), '另一站沒有收到教官站的發話').toEqual([]);
+    await expect(ownCalls, '沒有多出本站的通話紀錄').toHaveCount(2);
     errors.expectNone();
   } finally {
     peer.close();

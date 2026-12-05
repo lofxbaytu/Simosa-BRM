@@ -8,8 +8,9 @@
 // 1366×768、1536×864 與 1093×614(conning 條兩列;船上文書筆電與教官筆電實際看到的排法):平常會出現的數值與狀態下
 // 讀數列各方塊不被方塊邊界水平或垂直裁切(第三十一輪)。審查後補:航線方塊速限的數值緊接在自己的標籤後面、擱淺時 UKC 的大字在紅底裡上下置中。
 // VHF 往上捲看舊訊息時的新訊息提示(第三十一輪;1280×720、1366×768 失電後,紀錄列壓縮成約兩則高):他站傳來文字與 DSC 時紀錄列出現
-// 「N 則新訊息 ↓」、標題列出現 DSC 徽章,面板各部分的外框不變、版面判定照舊通過、控制項點得到;超過畫面保留的 60 則時則數照樣對、
-// 使用者在看的那幾則留在原位;點提示(或按 Enter)看到最新一則、提示消失。
+// 「N 則新訊息 ↓」(含 DSC 時「N 則 · DSC DISTRESS ↓」)、標題列出現 DSC 徽章,面板各部分的外框不變、版面判定照舊通過、控制項點得到;
+// 超過在底部時畫面保留的 60 則時則數照樣對、舊的不移除(未讀的 DSC 讀得到)、使用者在看的那幾則留在原位;點提示(或按 Enter)看到最新一則、
+// 提示消失,回到底部後畫面回到 60 則。
 import type { Locator, Page } from '@playwright/test';
 import { bridgeUrl, instructorUrl } from '../support/env.ts';
 import { ensureRunning, ensureScenario, expect, scenarioPath, test } from '../support/fixtures.ts';
@@ -241,11 +242,11 @@ test('操船台 1280×720 與 1366×768(失電後):往上捲看舊訊息時他�
         expectJumpInsideLog(plain, `${label}(2 則新訊息)`);
         // DSC URGENCY → DISTRESS:提示寫明並換色,標題列出現徽章
         peer.dsc('urgency', 'PAN PAN');
-        await expect(jump).toHaveText('3 則新訊息,含 DSC URGENCY ↓');
+        await expect(jump).toHaveText('3 則 · DSC URGENCY ↓');
         await expect(jump).toHaveClass(/dsc-urgency/);
         await expect(badge).toHaveText('DSC 緊急');
         peer.dsc('distress', 'MAYDAY');
-        await expect(jump).toHaveText('4 則新訊息,含 DSC DISTRESS ↓');
+        await expect(jump).toHaveText('4 則 · DSC DISTRESS ↓');
         await expect(jump).toHaveClass(/dsc-distress/);
         await expect(badge).toHaveText('DSC 遇險');
         await expect(badge).toHaveClass(/dsc-distress/);
@@ -287,17 +288,19 @@ test('操船台 1280×720 與 1366×768(失電後):往上捲看舊訊息時他�
         await expect(distress).toContainText('再按一次送出 DISTRESS');
         await vhf.locator('.dsc button.cancel').click();
         await vhf.locator('button.urgency').click({ trial: true });
-        await expect(jump, '操作其他控制項不影響提示').toHaveText('4 則新訊息,含 DSC DISTRESS ↓');
+        await expect(jump, '操作其他控制項不影響提示').toHaveText('4 則 · DSC DISTRESS ↓');
 
-        // 再來 48 則:紀錄共 65 則(連線訊息 + 12 + 2 + 2 + 48),畫面只留最近 60 則,最舊的 5 則(連線訊息與「先前 1–4」)被移除 ——
-        // 則數照樣對(52),使用者在看的「先前 8」「先前 9」仍在原位(節點跟著訊息走,瀏覽器把捲動位置往上調整被移除的高度)
+        // 再來 48 則:紀錄共 65 則(連線訊息 + 12 + 2 + 2 + 48),超過在底部時畫面保留的 60 則。往上捲著的期間不從畫面移除舊的紀錄
+        // (審查 R31H-REV-3:原本最舊的被移除,提示寫「DSC DISTRESS」的那一則可能已經不在面板裡)——65 則都在、兩則 DSC 都讀得到,
+        // 則數照樣對(52),使用者在看的「先前 8」「先前 9」仍在原位
         for (let i = 1; i <= 48; i++) peer.text(`${tag} 連續 ${i}`);
-        await expect(jump).toHaveText('52 則新訊息,含 DSC DISTRESS ↓', { timeout: 10_000 });
-        await expect(log.locator('.item')).toHaveCount(60);
-        await expect(log.locator('.item .text').first(), '最舊的 5 則被移出畫面').toContainText('先前 5');
+        await expect(jump).toHaveText('52 則 · DSC DISTRESS ↓', { timeout: 10_000 });
+        await expect(log.locator('.item')).toHaveCount(65);
+        await expect(log.locator('.item .text').first(), '往上捲著時最舊的一則(連線訊息)仍在畫面上').toContainText('VHF 已連線');
+        await expect(log.locator('.item[data-kind="dsc"]'), '未讀的兩則 DSC 都還在面板裡').toHaveCount(2);
         await waitFrames(page);
         const many = await vhfGeometry(vhf);
-        expect(many.visible, '舊訊息被移出畫面之後,使用者在看的那幾則仍在原位').toEqual(reading);
+        expect(many.visible, '來了超過 60 則之後,使用者在看的那幾則仍在原位').toEqual(reading);
         expectSameBoxes(many, base, `${label}(52 則新訊息)`);
         expectJumpInsideLog(many, `${label}(52 則新訊息)`);
 
@@ -313,10 +316,13 @@ test('操船台 1280×720 與 1366×768(失電後):往上捲看舊訊息時他�
         const after = await vhfGeometry(vhf);
         expectSameBoxes(after, base, `${label}(點提示之後)`);
         expect(layoutFailures(await page.evaluate(probeLayout, BRIDGE_LAYOUT)), `${label}(點提示之後)的版面問題`).toEqual([]);
-        // 回到貼底:再來一則直接看得到,不出現提示
+        // 點提示時畫面還不移除舊的(捲動位置不跳);回到貼底後再來一則:直接看得到、不出現提示,畫面回到最近 60 則
+        await expect(log.locator('.item')).toHaveCount(65);
         peer.text(`${tag} 之後`);
         await expect.poll(lastVisible, { message: '回到貼底後新訊息直接看得到' }).toContain('之後');
         await expect(jump).toHaveCount(0);
+        await expect(log.locator('.item'), '回到底部後畫面回到最近 60 則').toHaveCount(60);
+        await expect.poll(async () => { const l = (await vhfGeometry(vhf)).log; return l.scrollHeight - l.clientHeight - l.scrollTop; }, { message: '移除舊的之後仍在底部(px)' }).toBeLessThanOrEqual(1);
         // 再往上捲、對方再送一則:則數從 1 算起。滑鼠停在提示上滾動(提示蓋住的那一角)捲的是紀錄列;自己捲回底部,提示就消失
         await log.evaluate((el) => (el.scrollTop = 0));
         await waitFrames(page);
