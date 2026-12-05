@@ -1,6 +1,8 @@
 // 情境載入被核心拒絕(交接紀錄待辦第 1 項):C# 核心對驗證錯誤的情境(檔案或 args.scenario 內嵌)發 scenarioLoadRejected
 // 帶外事件、狀態不變;Python 參考伺服器以 ack ok=false 回報。教官站要顯示可讀的拒絕原因(含問題清單)、還原載入前的情境與
 // 簡化模式階段、載入鈕回復,不得顯示為「已載入」。以假 WebSocket 餵事件框 / ack 框 / 狀態幀。
+// 第三十六輪 R1-3:重載同一個情境 id、核心換好之前的原練習狀態(同 id)先於拒絕事件到達 —— 不得因帶到同 id 就判定成功、清掉原練習的資料;
+// 送出時 tick 很小、已以第一筆同 id 狀態判定成功之後才收到拒絕,情境與簡化模式階段照樣還原(與拒絕先到時結果相同)。
 // @vitest-environment happy-dom
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { defaultState } from '../src/lib/state-parser.js';
@@ -283,5 +285,94 @@ describe('教官站(簡化模式、live 來源)收到核心拒絕', () => {
     expect(app.loadPending).toBe(false);
     expect(app.simplePhase).toBe('briefing');
     expect(app.scenarioRejection).toBeNull();
+  });
+});
+
+describe('重載同一個情境 id 被核心拒絕(第三十六輪 R1-3)', () => {
+  const DT = 0.02;
+  const frame = (t: number, id: string) => ({ ...defaultState('FSB1'), t, tick: Math.round(t / DT), pos: { lat: 0, lon: 0, x: t * 3, y: t }, scenario: { id, phase: 'normal' } });
+  type Live = AppInner & { scenarios: ScenarioSummary[]; sessionRecord(): { states: unknown[]; rewinds: unknown[]; operations: Array<{ kind: string }> } };
+  const reject = (id: string) => ({ ...REJECT_FRAME, event: { ...REJECT_FRAME.event, itemId: id, data: { ...REJECT_FRAME.event.data, scenarioId: id, origin: 'inline' } } });
+
+  beforeAll(async () => {
+    await import('../src/instructor-app.js');
+  });
+  afterEach(() => {
+    document.body.innerHTML = '';
+    FakeWebSocket.instances = [];
+    vi.unstubAllGlobals();
+  });
+
+  async function mountLive(query: string): Promise<{ app: Live; ws: FakeWebSocket; sc: ScenarioSummary }> {
+    vi.stubGlobal('WebSocket', FakeWebSocket);
+    FakeWebSocket.instances = [];
+    (window as unknown as { happyDOM: { setURL(url: string): void } }).happyDOM.setURL(`http://localhost:3000/${query}`);
+    const app = document.createElement('brm-instructor-app') as unknown as Live;
+    document.body.appendChild(app);
+    await app.updateComplete;
+    const ws = FakeWebSocket.instances.find((w) => w.url === 'ws://test:1/')!;
+    ws.open();
+    return { app, ws, sc: app.scenarios[0]! };
+  }
+  const load = (app: Live, sc: ScenarioSummary) => app.dispatchEvent(new CustomEvent('scenario-load', { detail: sc }));
+
+  it('完整模式:原練習的狀態(同 id、tick 比送出時大)先到、再來拒絕 → 原練習的航跡、事件、抽樣、操作與開始時刻都保留,情境仍是原情境', async () => {
+    const { app, ws, sc } = await mountLive('?ws=ws://test:1/&vhf=0');
+    load(app, sc);
+    ws.push(frame(0.04, sc.id));
+    for (let t = 0.5; t <= 10; t += 0.5) ws.push({ ...frame(t, sc.id), rudderOrder: t > 5 ? 10 : 0, rudder: t > 5 ? 10 : 0 });
+    ws.push({ type: 'event', event: { kind: 'frozen', tick: 500, t: 10, source: 'instructor', seq: 1 } });
+    await app.updateComplete;
+    const before = { history: app.history.length, events: app.events.length, states: app.sessionRecord().states.length, ops: app.sessionRecord().operations.map((o) => o.kind), started: app.exerciseStartedUtc };
+    expect(before.events).toBeGreaterThan(0);
+    expect(before.ops.length).toBeGreaterThan(0);
+
+    load(app, sc); // 情境編輯器 / 情境面板以同 id 再載入
+    ws.push(frame(10.04, sc.id)); // 核心處理載入之前的原練習狀態
+    ws.push(frame(10.08, sc.id));
+    expect(app.loadPending).toBe(true); // 修改前:帶到同 id 就判定成功、清掉原練習的資料
+    ws.push(reject(sc.id));
+    await app.updateComplete;
+    expect(app.loadPending).toBe(false);
+    expect(app.scenarioRejection?.scenarioId).toBe(sc.id);
+    expect(app.activeScenario?.id).toBe(sc.id);
+    expect(app.history.length).toBeGreaterThanOrEqual(before.history);
+    expect(app.events.length).toBe(before.events);
+    const r = app.sessionRecord();
+    expect(r.states.length).toBeGreaterThanOrEqual(before.states);
+    expect(r.operations.slice(0, before.ops.length).map((o) => o.kind)).toEqual(before.ops); // 原練習的操作還在(之後原練習的狀態可能再推導出新操作)
+    expect(app.exerciseStartedUtc).toBe(before.started);
+    // 核心照舊跑原練習:之後的狀態接著記,沒有倒帶
+    for (let t = 10.5; t <= 12; t += 0.5) ws.push(frame(t, sc.id));
+    expect(app.sessionRecord().rewinds).toEqual([]);
+    expect(app.sessionRecord().operations.filter((o) => o.kind === 'timeReset')).toEqual([]);
+  });
+
+  it('簡化模式簡報階段剛載入就重載(送出時 tick 很小、第一筆同 id 狀態已判定成功)之後才被拒:情境與階段的還原與拒絕先到時相同', async () => {
+    const outcome = async (rejectFirst: boolean) => {
+      const { app, ws, sc } = await mountLive('?mode=simple&ws=ws://test:1/&vhf=0');
+      load(app, sc);
+      ws.push(frame(0.04, sc.id));
+      for (const t of [0.08, 0.12, 0.16]) ws.push(frame(t, sc.id));
+      expect(app.simplePhase).toBe('briefing');
+      load(app, sc); // tick 8 時重載
+      if (rejectFirst) {
+        ws.push(reject(sc.id));
+        ws.push(frame(0.2, sc.id));
+      } else {
+        ws.push(frame(0.2, sc.id)); // 原練習 tick 10:以小 tick 判定成功
+        expect(app.loadPending).toBe(false);
+        ws.push(reject(sc.id));
+      }
+      for (const t of [0.24, 0.28]) ws.push(frame(t, sc.id));
+      ws.push(frame(0.04, sc.id)); // 之後別的站按重設:照一般的重設處理(不再當成這次載入)
+      await app.updateComplete;
+      const res = { phase: app.simplePhase, active: app.activeScenario?.id ?? null, rejected: app.scenarioRejection?.scenarioId ?? null, pending: app.loadPending };
+      document.body.innerHTML = '';
+      return res;
+    };
+    const first = await outcome(true);
+    expect(first).toMatchObject({ phase: 'select', rejected: expect.any(String) as unknown as string, pending: false });
+    expect(await outcome(false)).toEqual(first); // 修改前:先判定成功、拒絕時已沒有可還原的,停在簡報
   });
 });

@@ -5,12 +5,15 @@
 //  - 重播檢視:核心 JSON Lines(逐筆)讀入後是同樣的列,時間軸上合併列畫成橫條;
 //  - 講評報告頁:開啟核心紀錄時時間軸同樣合併;
 //  - 載入情境(真實核心的框順序):新情境第一個廣播 tick 的事件比第一筆狀態幀早到,載入成功清空事件流後仍在(E14 開始即繫妥的第一次接觸)。
+//  - 別的站按重設(第三十六輪 R2;真實核心的框順序):舊分支的事件全部清掉、新分支在第一筆狀態之前送到的事件放回,結果與核心紀錄的重播
+//    (record-replay.ts 的 parseJsonLines)相同;tick 超過門檻的倒退(一般倒帶)照舊截到倒帶點;核心 summary 清掉;
+//    簡化模式「結束練習」之後事件流凍結(結束頁、匯出紀錄、講評報告交接都是結束當下的),開始下一場才恢復。
 // @vitest-environment happy-dom
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { EventStream } from '../src/components/instructor/event-stream.js';
 import { displayRows, rowTime } from '../src/components/instructor/event-stream.js';
 import type { ReplayView } from '../src/components/instructor/replay-view.js';
-import { parseReplay } from '../src/lib/record-replay.js';
+import { parseJsonLines, parseReplay } from '../src/lib/record-replay.js';
 import type { SessionRecord } from '../src/lib/session-record.js';
 import { EventStore } from '../src/lib/sim-event.js';
 import { defaultState } from '../src/lib/state-parser.js';
@@ -490,5 +493,176 @@ describe('教官站(live 來源)載入情境:新情境在第一筆狀態幀之�
     await app.updateComplete;
     expect(app.loadPending).toBe(false);
     expect(app.events).toHaveLength(0);
+  });
+});
+
+describe('別的站按重設(第三十六輪 R2;live 來源)', () => {
+  type Live = App & {
+    events: readonly SimEvent[];
+    coreSummary: unknown;
+    simplePhase: 'select' | 'briefing' | 'running' | 'ended';
+    scenarios: Array<{ id: string }>;
+    sessionRecord(): SessionRecord;
+    openReport(): Promise<void>;
+    simpleStart(): void;
+    simpleEnd(): void;
+    simpleNew(): void;
+  };
+  const frame = (e: SimEvent) => ({ type: 'event', event: e });
+  const stateFrame = (t: number, id?: string) => ({ ...defaultState('FSB1'), t, tick: Math.round(t / DT), pos: { lat: 0, lon: 0, x: t, y: 0 }, ...(id ? { scenario: { id, phase: 'normal' } } : {}) });
+  const assessmentFrame = (final: boolean) => ({ type: 'assessment', final, summary: { general: { duration_s: 4 } } });
+  const brief = (e: SimEvent) => `${e.kind}:${e.itemId ?? ''}@${e.t}${e.merged ? `×${e.merged.count}` : ''}`;
+
+  beforeAll(async () => {
+    await import('../src/instructor-app.js');
+    await import('../src/report/report-app.js');
+  });
+  afterEach(() => {
+    document.body.innerHTML = '';
+    FakeWebSocket.instances = [];
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    resetReportStoreForTest();
+  });
+
+  async function mountLive2(query = ''): Promise<{ app: Live; ws: FakeWebSocket }> {
+    vi.stubGlobal('WebSocket', FakeWebSocket);
+    FakeWebSocket.instances = [];
+    (window as unknown as { happyDOM: { setURL(url: string): void } }).happyDOM.setURL(`http://localhost:3000/?ws=ws://test:1/&vhf=0${query}`);
+    const app = document.createElement('brm-instructor-app') as unknown as Live;
+    document.body.appendChild(app);
+    await app.updateComplete;
+    const ws = FakeWebSocket.instances.find((w) => w.url === 'ws://test:1/')!;
+    ws.open();
+    return { app, ws };
+  }
+
+  it('到達順序「舊分支有很早的事件 → 新分支 tick 2 的事件先到 → 新分支第一筆狀態」:舊的不留、新的不重複;與核心紀錄重播 record-replay 的對應案例結果相同', async () => {
+    const { app, ws } = await mountLive2();
+    // 與 record-replay.test.ts「reset:舊分支全部作廢」同一串框(核心紀錄有 reset 的 input 行;教官站看不到別的站送的指令)
+    const c = (t: number, s: number): SimEvent => ({ ...contact(t, 'S03', { v: 0.01, energy: 1 }), seq: s });
+    const seqOf: Array<['e', SimEvent] | ['s', number]> = [['e', c(0.04, 0)], ['s', 0.04], ['e', c(3, 1)], ['s', 4], ['e', c(0.04, 0)], ['s', 0.04], ['e', c(30, 1)], ['e', c(40, 2)], ['s', 50]];
+    for (const [k, v] of seqOf) ws.push(k === 'e' ? frame(v) : stateFrame(v));
+    await app.updateComplete;
+
+    const lines = [JSON.stringify({ kind: 'header', version: 1, createdUtc: '2026-10-08T12:07:39Z', shipId: 'FSB1', dt: DT, scenario: { id: 'E14_unberthing_no_tug' } })];
+    for (const [k, v] of seqOf) {
+      if (k === 'e') lines.push(JSON.stringify({ kind: 'event', tick: v.tick, event: v }));
+      else lines.push(JSON.stringify({ kind: 'state', state: stateFrame(v) }));
+      if (k === 's' && v === 4) lines.push('{"kind":"input","tick":200,"command":{"type":"reset"}}');
+    }
+    const replay = parseJsonLines(lines.join('\n'));
+    expect(replay.errors).toEqual([]);
+    // 修改前:舊分支 tick 2 的第一次接觸留著,新分支的第一次接觸被併成 ×2(事件串流同一個碰墊兩份)
+    expect(app.events.map(brief)).toEqual(replay.events.map(brief));
+    expect(app.events.map((e) => [e.t, e.merged?.count ?? 1])).toEqual([
+      [0.04, 1],
+      [40, 2],
+    ]);
+    const rw = app.sessionRecord().rewinds ?? [];
+    expect(rw).toHaveLength(1);
+    expect(rw[0]).toMatchObject({ t: replay.rewinds[0]!.t, tick: replay.rewinds[0]!.tick, droppedEvents: replay.rewinds[0]!.droppedEvents });
+    // 畫面上的事件串流同樣只有兩列
+    const stream = app.shadowRoot!.querySelector('brm-event-stream') as EventStream & Updatable;
+    await stream.updateComplete;
+    expect(rowsOf(stream.shadowRoot!).map((r) => `${r.fender}×${r.count ?? 1}`)).toEqual(['S03×2', 'S03×1']);
+  });
+
+  it('門檻兩側與一般倒帶:倒退到 tick 50 以內照重設處理(事件全清、核心 summary 清掉);tick 52 以上照舊只截掉倒帶點之後的事件、summary 不動', async () => {
+    for (const [backTick, resetLike] of [[50, true], [52, false]] as const) {
+      const { app, ws } = await mountLive2();
+      ws.push(stateFrame(0.04));
+      ws.push(frame(alert(0.5)));
+      ws.push(frame(contact(0.8, 'S04')));
+      ws.push(frame(alert(5)));
+      ws.push(stateFrame(10));
+      ws.push(assessmentFrame(false));
+      expect(app.coreSummary).not.toBeNull();
+      ws.push(stateFrame(backTick * DT));
+      await app.updateComplete;
+      if (resetLike) {
+        expect(app.events).toEqual([]); // t ≤ 1 的舊分支事件也清掉(重設後是新的練習)
+        expect(app.coreSummary).toBeNull();
+      } else {
+        expect(app.events.map((e) => e.t)).toEqual([0.5, 0.8]); // 倒帶點(t = 1.04)之前的保留
+        expect(app.coreSummary).not.toBeNull();
+      }
+      expect(app.sessionRecord().rewinds ?? []).toHaveLength(1);
+      document.body.innerHTML = '';
+    }
+  });
+
+  it('本站還原快照(restore)到很早的 tick:照舊截到倒帶點,不當成重設', async () => {
+    const { app, ws } = await mountLive2();
+    ws.push(stateFrame(0.04));
+    ws.push(frame(alert(0.3)));
+    ws.push(frame(alert(5)));
+    ws.push(stateFrame(10));
+    app.dispatchEvent(new CustomEvent('sim-command', { detail: { type: 'restore', args: { tick: 20 } }, bubbles: true, composed: true }));
+    ws.push(stateFrame(0.44));
+    expect(app.events.map((e) => e.t)).toEqual([0.3]);
+    expect(app.sessionRecord().rewinds?.[0]).toMatchObject({ t: 0.4, tick: 20, droppedEvents: 1 });
+  });
+
+  it('簡化模式「結束練習」之後別的站重設:事件流、匯出紀錄、結束頁與講評報告交接都維持結束當下;開始下一場才恢復', async () => {
+    const { app, ws } = await mountLive2('&mode=simple');
+    // E07:結束頁列出必要事件(操舵故障後的第一個應變)的倒數,剩餘秒數依結束當下的模擬時間
+    const sc = app.scenarios.find((s) => s.id === 'E07_steering_failure')!;
+    const id = sc.id;
+    app.dispatchEvent(new CustomEvent('scenario-load', { detail: sc }));
+    ws.push(stateFrame(0.04, id));
+    app.simpleStart();
+    for (let t = 0.5; t <= 20; t += 0.5) ws.push(stateFrame(t, id));
+    ws.push(frame({ ...alert(10), itemId: 'steeringFail', data: { fault: 'steeringFailure' } }));
+    ws.push(frame({ kind: 'reportPointPassed', tick: 550, t: 11, source: 'engine', itemId: 'WP3', visible: true, seq: 40, data: { waypoint: 'WP3' } } as SimEvent)); // vtsReport:120 s 內回報
+    for (const e of swings('S03', 12, 3, 2)) ws.push(frame(e));
+    ws.push(stateFrame(20.5, id));
+    app.simpleEnd();
+    app.simpleEnd(); // 第二下確認
+    expect(app.simplePhase).toBe('ended');
+    ws.push(frame({ kind: 'exerciseEnded', tick: 1026, t: 20.52, source: 'instructor', seq: 50 } as SimEvent)); // 同一場還在送的事件照收
+    ws.push(stateFrame(20.52, id));
+    ws.push(assessmentFrame(true));
+    await app.updateComplete;
+    const endEvents = app.events.map(brief);
+    expect(endEvents).toContain('exerciseEnded:@20.52');
+    const endRecord = app.sessionRecord();
+    const endSummary = app.coreSummary;
+    expect(endSummary).not.toBeNull();
+    const endText = app.shadowRoot!.querySelector('.stage.ended')!.textContent;
+    const countdown = app.shadowRoot!.querySelector('.stage.ended brm-debrief-summary') as HTMLElement & { countdowns: Array<{ state: string; remaining_s: number | null }> };
+    const endCountdowns = JSON.stringify(countdown.countdowns);
+    expect(countdown.countdowns.find((c) => c.remaining_s !== null)?.remaining_s).toBeCloseTo(131 - 20.52, 6);
+
+    // 駕駛台按重設:新分支 tick 2 的事件 → 狀態 → 之後的事件與評估
+    ws.push(frame(contact(0.04, 'S03')));
+    ws.push(stateFrame(0.04, id));
+    for (let t = 0.5; t <= 3; t += 0.5) ws.push(stateFrame(t, id));
+    ws.push(frame(alert(2)));
+    ws.push(assessmentFrame(false));
+    await app.updateComplete;
+    expect(app.events.map(brief)).toEqual(endEvents); // 修改前:舊的被截、新分支的事件混進已結束的那一場
+    const rec = app.sessionRecord();
+    expect(rec.events).toEqual(endRecord.events);
+    expect(rec.states).toEqual(endRecord.states);
+    expect(rec.rewinds).toEqual([]);
+    expect(app.coreSummary).toBe(endSummary);
+    expect(app.shadowRoot!.querySelector('.stage.ended')!.textContent).toBe(endText);
+    expect(JSON.stringify(countdown.countdowns)).toBe(endCountdowns); // 必要事件的倒數停在結束當下(不跟著新練習的模擬時間)
+
+    // 講評報告交接的事件是結束當下的
+    vi.spyOn(window, 'open').mockImplementation(() => null);
+    await app.openReport();
+    const { openReportStore, HANDOFF_KEY } = await import('../src/report/report-store.js');
+    const raw = await (await openReportStore()).get<{ blob?: Blob }>(HANDOFF_KEY);
+    const handed = JSON.parse(await raw!.blob!.text()) as SessionRecord;
+    expect(handed.events).toEqual(endRecord.events);
+
+    // 開始下一場:事件流恢復
+    app.simpleNew();
+    app.dispatchEvent(new CustomEvent('scenario-load', { detail: sc }));
+    ws.push(stateFrame(4, id));
+    ws.push(frame(contact(4.5, 'S05')));
+    expect(app.events.map((e) => e.itemId)).toContain('S05');
   });
 });

@@ -245,6 +245,11 @@ export class ReplayView extends LitElement {
       details.guide > .guide-body {
         padding: 2px 0 4px;
       }
+      /* 收合時內容明確不排版:新版 Chromium 的 <details> 收合內容以 content-visibility: hidden 隱藏,元素仍有外框
+         (量測時與講評摘要「重疊」338×14 px),display: none 讓收合時的版面與沒有這段時一樣只多標題一行 */
+      details.guide:not([open]) > .guide-body {
+        display: none;
+      }
       .item.current {
         background: var(--ob-accent-soft);
       }

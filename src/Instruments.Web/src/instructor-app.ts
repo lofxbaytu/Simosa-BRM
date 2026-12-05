@@ -54,7 +54,7 @@ import { saveHandoff } from './report/report-store.js';
 import { downloadBlob, downloadText, fileStamp } from './lib/download.js';
 import { formatHeading, formatKnots, formatMeters, formatRot, formatRudder, formatSimTime } from './lib/format.js';
 import type { SimEvent } from './types/event.js';
-import { EventStore, eventFromFrame, eventLabel, scenarioLoadRejection, voiceScriptData, type ScenarioLoadRejection } from './lib/sim-event.js';
+import { EventStore, eventFromFrame, eventLabel, restartBranchEvents, scenarioLoadRejection, voiceScriptData, type ScenarioLoadRejection } from './lib/sim-event.js';
 import { assessmentFromFrame, type AssessmentSummary } from './lib/assessment.js';
 import { VoiceScriptPlayer, voiceLine, voiceRecordLabel } from './lib/voice-script.js';
 import { eventMarks, overlayFromScenario, overlayHasContent, type PlotOverlay } from './lib/plot-overlay.js';
@@ -104,6 +104,19 @@ export type SourceMode = 'live' | 'demo';
 type SimplePhase = 'select' | 'briefing' | 'running' | 'ended';
 /** loadScenario 送出後等待核心結果的上限(ms);逾時只解除載入鈕的停用,不改變情境顯示 */
 const LOAD_PENDING_TIMEOUT_MS = 8000;
+/**
+ * 「練習從頭開始」的 tick 門檻(第三十六輪;50 Hz 時 1 s)。核心的狀態沒有練習序號,教官站只看得到 tick 倒退,以倒退後第一筆狀態的 tick 分辨:
+ *  - 不是本站還原快照造成、而且 tick 不超過門檻的倒退視為重設型(別的站按重設、核心重啟、別的站載入情境):事件流比照核心紀錄的重播
+ *    清掉舊分支的全部事件(rewindEvents);別的站還原到很靠近 0 的快照也會被當成重設型(效果相同)。
+ *  - 同一個情境 id 重載時,送出時的 tick 不超過門檻(剛載入就重載,新練習的 tick 不會比它小)就以第一筆同 id 的狀態判定成功,
+ *    之後真正換好時的那一次倒退併入這次載入(loadAbsorb),不記成倒帶。
+ * 門檻取 1 s:重設 / 載入後客戶端收到的第一筆狀態,1 倍速是 tick 2、4 倍速常是 tick 4(核心一個週期推進數步、每個客戶端的狀態通道只留最新一筆),
+ * 最高 10 倍速約 tick 10,機器滿載時再晚幾筆;要明顯大於這些數字(否則送出時的 tick 落在兩者之間時永遠等不到倒退、要等 8 秒逾時),
+ * 又要遠小於一般的練習長度(還原到 1 s 以內的快照在實務上很少,而且效果與重設相同)。
+ */
+const RESET_TICK_MAX = 50;
+/** 等待下一筆狀態期間記下的事件上限(重設型倒退時放回其中屬於新分支者) */
+const EVENTS_SINCE_STATE_MAX = 500;
 
 const STALE_MS = 2000;
 const STATUS_LABEL: Record<ConnectionStatus, string> = {
@@ -618,7 +631,22 @@ export class InstructorApp extends LitElement {
    * tickAtSend / early:送出載入指令時的核心 tick,以及等待期間收到的事件 — 核心同一個 tick 的事件框先於狀態幀送出,新情境第一個廣播 tick
    * 的事件(例:開始即繫妥的 E14,四個碰墊在 tick 2 的第一次接觸)會比「帶新情境 id 的第一筆狀態幀」早到;載入成功清空事件流後要放回去(finishLoad)。
    */
-  private pendingLoad: { targetId: string; previous: ScenarioSummary | null; previousRehearsal: BerthingRehearsalResult | null; previousPhase: SimplePhase; tickAtSend: number; early: SimEvent[] } | null = null;
+  private pendingLoad: { targetId: string; previous: ScenarioSummary | null; previousRehearsal: BerthingRehearsalResult | null; previousPhase: SimplePhase; tickAtSend: number; sameId: boolean; early: SimEvent[] } | null = null;
+  /**
+   * 同一個情境 id 重載、送出時的 tick 不超過 RESET_TICK_MAX 而以第一筆同 id 的狀態判定成功之後(那一筆可能還是原練習的,第三十六輪 R1-2):
+   * 核心真正換好時的那一次倒退(新的 tick 不超過門檻)併入這次載入 —— 再清一次本地練習資料、放回該狀態之前已到的新練習事件,不記成倒帶;
+   * 載入前的情境、組題結果與簡化模式階段留到那時,核心拒絕時仍能還原。tick 超過 untilTick 仍沒有倒退就不再等(新練習已在進行)。
+   */
+  private loadAbsorb: { targetId: string; previous: ScenarioSummary | null; previousRehearsal: BerthingRehearsalResult | null; previousPhase: SimplePhase; untilTick: number } | null = null;
+  /** 上一筆狀態之後到達的事件(依到達順序;每收到一筆狀態清空):重設型倒退時,其中 tick 不晚於倒退後第一筆狀態者屬於新分支 */
+  private eventsSinceState: SimEvent[] = [];
+  /**
+   * 簡化模式「結束練習」之後,核心已經不是那一場(看到 tick 倒退,或收到 tick 比目前狀態小的事件:別的站重設、核心重啟、別的站載入情境):
+   * 之後的事件、評估框不再加進已結束的那一場,直到教官開始下一場(第三十六輪 R2-3;比照抽樣的 WR1)
+   */
+  private endedBranchClosed = false;
+  /** 簡化模式結束頁的模擬時間(必要事件倒數用):結束後同一場的最後一筆狀態的 t;核心換了練習之後不再更新 */
+  @state() private endedSimTime: number | null = null;
   private loadTimer: ReturnType<typeof setTimeout> | null = null;
 
   override connectedCallback(): void {
@@ -753,11 +781,25 @@ export class InstructorApp extends LitElement {
 
   private onState(state: OwnShipState, issues: string[]): void {
     this.lastStateAt = performance.now();
-    if (this.hasReceived && state.tick < this.shipState.tick) this.rewindEvents(state);
+    const wentBack = this.hasReceived && state.tick < this.shipState.tick;
+    if (wentBack) {
+      // 同 id 重載以第一筆同 id 狀態判定成功之後,核心真正換好的那一次倒退併入載入(不記倒帶);其他的倒退照倒帶 / 重設處理
+      if (this.loadAbsorb && state.tick <= RESET_TICK_MAX) this.absorbLoadSwitch(state);
+      else this.rewindEvents(state);
+    }
+    if (this.loadAbsorb && (wentBack || state.tick > this.loadAbsorb.untilTick)) this.loadAbsorb = null;
     this.hasReceived = true;
     this.shipState = state;
     this.issues = issues;
-    if (this.pendingLoad && state.scenario?.id === this.pendingLoad.targetId) this.finishLoad(true, state.tick); // 核心已換成要求的情境:載入成功
+    this.eventsSinceState = [];
+    const pending = this.pendingLoad;
+    if (pending && this.loadSucceededBy(pending, state)) {
+      // 核心已換成要求的情境:載入成功。同 id 而且不是以 tick 倒退判定的(送出時的 tick 很小),那一筆可能還是原練習的:等核心真正換好
+      const viaSmallTick = pending.sameId && state.tick >= pending.tickAtSend;
+      this.finishLoad(true, state.tick);
+      if (viaSmallTick) this.loadAbsorb = { targetId: pending.targetId, previous: pending.previous, previousRehearsal: pending.previousRehearsal, previousPhase: pending.previousPhase, untilTick: pending.tickAtSend + RESET_TICK_MAX };
+    }
+    if (this.endedFrozen && !this.endedBranchClosed) this.endedSimTime = state.t;
     this.history.push(state.pos.x, state.pos.y, state.t);
     if (this.isLoggingExercise()) {
       const added = this.opLog.push(state);
@@ -767,6 +809,35 @@ export class InstructorApp extends LitElement {
     } else {
       this.opLog.restart();
     }
+  }
+
+  /**
+   * 載入是否已生效(第三十六輪 R1):狀態帶目標情境 id。目標 id 與送出時核心的情境 id 不同時照舊,帶到即成功;相同時(重載同一個情境)
+   * 核心換好之前送出的原練習狀態也帶這個 id,所以另外要 tick 比送出時小(核心 Initialize 令 tick 歸零)—— 送出時的 tick 不超過 RESET_TICK_MAX
+   * 時新練習的 tick 不會比它小,原練習的開頭與新練習的開頭實質相同,照舊帶到即成功(之後的倒退由 loadAbsorb 併入)。
+   */
+  private loadSucceededBy(pending: NonNullable<InstructorApp['pendingLoad']>, state: OwnShipState): boolean {
+    if (state.scenario?.id !== pending.targetId) return false;
+    return !pending.sameId || state.tick < pending.tickAtSend || pending.tickAtSend <= RESET_TICK_MAX;
+  }
+
+  /**
+   * 同 id 重載以第一筆同 id 狀態判定成功之後,核心真正換好情境(tick 倒退到 RESET_TICK_MAX 以內):這之前收到的是原練習的狀態,
+   * 新練習從這一筆開始 —— 本地練習資料再清一次(不記倒帶、操作紀錄不會有「時間倒退」),放回上一筆狀態之後才到、tick 不晚於這一筆的事件(新練習的);
+   * 練習開始時刻不變(錄影的練習識別在載入成功時已用它)。
+   */
+  private absorbLoadSwitch(state: OwnShipState): void {
+    this.loadAbsorb = null;
+    const fresh = this.eventsSinceState.filter((ev) => ev.tick <= state.tick);
+    const started = this.exerciseStartedUtc;
+    this.restartExercise();
+    this.exerciseStartedUtc = started;
+    for (const ev of fresh) this.pushEvent(ev);
+  }
+
+  /** 簡化模式「結束練習」之後(事件流凍結在結束當下;直到開始下一場) */
+  private get endedFrozen(): boolean {
+    return this.pageMode === 'simple' && this.simplePhase === 'ended';
   }
 
   /** 是否正在記錄練習(推導操作、講評累計、狀態抽樣):完整模式一直記;簡化模式只在「開始練習」到「結束練習」之間。 */
@@ -782,6 +853,8 @@ export class InstructorApp extends LitElement {
     }
     const summary = assessmentFromFrame(msg);
     if (summary) {
+      // 簡化模式結束後核心已換成別的練習:新練習的評估不蓋掉已結束那一場的(結束頁與講評報告交接用)
+      if (this.endedFrozen && this.endedBranchClosed) return;
       this.coreSummary = summary;
       if (this.assessmentTimer) {
         clearTimeout(this.assessmentTimer);
@@ -809,17 +882,36 @@ export class InstructorApp extends LitElement {
    * 即時模式倒帶(restore;D31):狀態 tick 倒退時比照 record-replay.pushState 丟棄 t > 倒帶點的舊分支事件,
    * 倒帶點取 restore 指令要求的 tick(核心倒帶後第一筆廣播晚 BroadcastDivider 個 tick),無則取該狀態的 t;
    * 記錄中時狀態抽樣也截掉倒帶點之後的樣本(StateSampler.rewind);並重算 CPA 警報集合(C# Restore 由快照還原交通狀態、不重發 cpaAlarm/cpaClear)。
+   * 重設型(第三十六輪 R2:不是本站還原快照、倒退後的 tick 不超過 RESET_TICK_MAX —— 別的站按重設、核心重啟):比照核心紀錄的重播
+   * (record-replay.ts 的 JsonLinesReplayBuilder),舊分支的事件全部清掉、放回上一筆狀態之後才到而且 tick 不晚於這一筆的事件(新分支在這一筆
+   * 之前送出的,例如開始即繫妥的 E14 在 tick 2 的碰墊接觸;核心同一個 tick 先送事件框再送狀態幀),抽樣照舊記一筆倒帶;核心 summary 屬於已經
+   * 不存在的那一段練習,清掉(與本站自己重設相同)。操作紀錄、講評累計、開始時刻、錄影不清(別的站誤按重設不可以把本站還沒匯出的紀錄整份清掉;
+   * 「別的站重設 = 一次倒帶」與核心紀錄的重播一致)。
+   * 簡化模式「結束練習」之後不動事件流(R2-3)。
    */
   private rewindEvents(state: OwnShipState): void {
     const want = this.pendingRewindTick;
     this.pendingRewindTick = undefined;
     // 倒帶(含核心端重設造成的 tick 倒退):拖船面板草稿以還原後的 state 為準
     this.exerciseEpoch += 1;
+    if (this.endedFrozen) {
+      this.endedBranchClosed = true;
+      return;
+    }
     const dt = state.tick > 0 ? state.t / state.tick : 0.02;
     const rewindTick = want !== undefined && want <= state.tick ? want : undefined;
     const tMax = rewindTick !== undefined ? rewindTick * dt : state.t;
-    const droppedEvents = this.eventStore.dropAfter(tMax);
-    if (droppedEvents > 0) this.events = [...this.eventStore.all()];
+    let droppedEvents: number;
+    if (want === undefined && state.tick <= RESET_TICK_MAX) {
+      const fresh = this.eventsSinceState.filter((ev) => ev.tick <= state.tick);
+      // fresh 在到達時已進過事件流,dropAfter 也數到了:扣掉才是舊分支的筆數
+      droppedEvents = Math.max(0, restartBranchEvents(this.eventStore, fresh) - fresh.length);
+      this.events = [...this.eventStore.all()];
+      this.coreSummary = null;
+    } else {
+      droppedEvents = this.eventStore.dropAfter(tMax);
+      if (droppedEvents > 0) this.events = [...this.eventStore.all()];
+    }
     // 狀態抽樣同樣截掉倒帶點之後的舊分支(第三十輪 W1;倒帶點記入紀錄 rewinds)。只在記錄中截:簡化模式「結束練習」後
     // 核心重啟/他站重設造成的 tick 倒退不動已結束練習的抽樣(與修正前相同;審查 WR1)。簡化模式重新開始記錄一定經
     // 「開始練習」→ restartExercise → sampler.clear(),不會留下 t 不單調的抽樣。
@@ -836,8 +928,15 @@ export class InstructorApp extends LitElement {
       this.onScenarioLoadRejected(scenarioLoadRejection(ev)!);
       return;
     }
+    if (this.endedFrozen) {
+      // 簡化模式結束後:同一場還在送的事件(結束指令引發的 exerciseEnded 等;tick 不小於目前狀態)照收;tick 比目前狀態小的是新分支
+      //(別的站重設、核心重啟、別的站載入),從這一筆起不再加進已結束的那一場(R2-3)
+      if (!this.endedBranchClosed && this.hasReceived && ev.tick < this.shipState.tick) this.endedBranchClosed = true;
+      if (this.endedBranchClosed) return;
+    }
     // 等待載入結果期間收到的事件先記下(上限 200 筆):屬於新情境者在載入成功、清空事件流後放回(finishLoad)
     if (this.pendingLoad && this.pendingLoad.early.length < 200) this.pendingLoad.early.push(ev);
+    if (this.eventsSinceState.length < EVENTS_SINCE_STATE_MAX) this.eventsSinceState.push(ev);
     this.pushEvent(ev);
     if (ev.kind === 'steeringModeChanged') this.recordSteeringEvent(ev);
     else if (ev.kind === 'commandRejected') this.markRejected(ev);
@@ -1026,6 +1125,8 @@ export class InstructorApp extends LitElement {
     this.coreSummary = null;
     this.lastVoice = '';
     this.voice.stop();
+    this.endedBranchClosed = false;
+    this.endedSimTime = null;
   }
 
   private onScenarioLoad = (ev: CustomEvent<ScenarioSummary>): void => {
@@ -1055,7 +1156,10 @@ export class InstructorApp extends LitElement {
    * 被拒時核心仍在跑原練習,onScenarioLoadRejected 只還原情境、組題結果與簡化模式階段並顯示問題清單(不得停在「已載入」)。
    */
   private loadScenarioSummary(s: ScenarioSummary, cmd: SimCommand, rehearsal: BerthingRehearsalResult | null): void {
-    this.pendingLoad = { targetId: s.id, previous: this.activeScenario, previousRehearsal: this.rehearsal, previousPhase: this.simplePhase, tickAtSend: this.hasReceived ? this.shipState.tick : 0, early: [] };
+    // sameId:核心目前的情境就是這個 id(重載同一個情境;核心換好之前的狀態也帶這個 id,成功判定另看 tick,loadSucceededBy)
+    const sameId = this.hasReceived && this.shipState.scenario?.id === s.id;
+    this.pendingLoad = { targetId: s.id, previous: this.activeScenario, previousRehearsal: this.rehearsal, previousPhase: this.simplePhase, tickAtSend: this.hasReceived ? this.shipState.tick : 0, sameId, early: [] };
+    this.loadAbsorb = null;
     this.scenarioRejection = null;
     this.loadPending = true;
     if (this.loadTimer) clearTimeout(this.loadTimer);
@@ -1116,7 +1220,11 @@ export class InstructorApp extends LitElement {
       entry.ack = { ok: false, detail: rej.message, tick: this.shipState.tick };
       this.commandLog = [...this.commandLog];
     }
-    const pending = this.pendingLoad;
+    // 同 id 重載已以第一筆同 id 狀態判定成功、核心還沒換好就拒絕(loadAbsorb):本地練習資料在判定成功時已清(原練習送出時不到 1 s),
+    // 情境、組題結果與簡化模式階段照樣還原
+    const absorb = this.loadAbsorb && (!rej.scenarioId || rej.scenarioId === this.loadAbsorb.targetId) ? this.loadAbsorb : null;
+    this.loadAbsorb = null;
+    const pending = this.pendingLoad ?? absorb;
     if (pending) {
       this.activeScenario = pending.previous;
       this.rehearsal = pending.previousRehearsal;
@@ -1299,6 +1407,8 @@ export class InstructorApp extends LitElement {
     this.send(simpleCommand('freeze'));
     this.requestAssessment();
     this.debriefSummary = this.debrief.summary();
+    this.endedBranchClosed = false;
+    this.endedSimTime = this.shipState.t;
     this.simplePhase = 'ended';
     if (this.recSettings.autoStart) void this.stopRecording('exerciseEnded');
   }
@@ -1562,7 +1672,7 @@ export class InstructorApp extends LitElement {
             <h2>練習結束 — ${sc?.id} ${sc?.name}</h2>
             <div class="panel">
               <div class="panel-title"><span>自動講評摘要 DEBRIEF</span><span class="zh">${this.coreSummary ? `核心評分${this.coreSummary.final ? '(定稿)' : ''}${this.coreSummary.parameterSet?.version ? ` · 參數集 ${this.coreSummary.parameterSet.version}` : ''}` : '本地推導(核心未回覆 summary)'}</span></div>
-              <brm-debrief-summary large .summary=${this.debriefSummary} .coreSummary=${this.coreSummary} .countdowns=${sc?.assessment ? requiredCountdowns(sc.assessment, this.events, s.t) : []}></brm-debrief-summary>
+              <brm-debrief-summary large .summary=${this.debriefSummary} .coreSummary=${this.coreSummary} .countdowns=${sc?.assessment ? requiredCountdowns(sc.assessment, this.events, this.endedSimTime ?? s.t) : []}></brm-debrief-summary>
               ${sc ? html`<brm-briefing-block large mode="debrief" .briefing=${sc.briefingDoc}></brm-briefing-block>` : nothing}
             </div>
             <brm-marker-bar .markers=${this.markers}></brm-marker-bar>

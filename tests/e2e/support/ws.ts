@@ -93,14 +93,14 @@ export class CoreClient {
 
   /**
    * 開始收集事件框 {type:'event', event:{kind}} 的 event(之後收到的每一筆都加進回傳的陣列;stop() 停止收集)。
-   * 用來和頁面上的事件流逐筆對照(例:碰墊接觸的次數)。
+   * 用來和頁面上的事件流逐筆對照(例:碰墊接觸的次數)。kind 為 null 時收集全部種類(第三十六輪:別的站重設後的新分支事件)。
    */
-  collectEvents(kind: string): { events: Array<Record<string, unknown>>; stop: () => void } {
+  collectEvents(kind: string | null): { events: Array<Record<string, unknown>>; stop: () => void } {
     const events: Array<Record<string, unknown>> = [];
     const collect = (f: Record<string, unknown>): void => {
       if (f['type'] !== 'event' || typeof f['event'] !== 'object' || f['event'] === null) return;
       const ev = f['event'] as Record<string, unknown>;
-      if (ev['kind'] === kind) events.push(ev);
+      if (kind === null || ev['kind'] === kind) events.push(ev);
     };
     this.collectors.push(collect);
     return {
