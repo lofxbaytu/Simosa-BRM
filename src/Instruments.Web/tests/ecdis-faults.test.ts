@@ -55,6 +55,12 @@ const newStore = () => new EcdisStore({ scenarios: () => [e04, e07], areaFiles: 
 const injected = (t: number, fault: string, alreadyActive = false) => ({ type: 'event', event: { kind: 'faultInjected', t, tick: Math.round(t * 50), source: 'instructor', data: { fault, alreadyActive } } });
 
 const floodIds = (s: EcdisStore) => s.alarms.list().filter((a) => a.id.startsWith('f:'));
+/**
+ * 第三十五輪起 E04 的走廊半寬(${params:navigation.xtd.approach_m} = 900 m)會解析:本檔合成的航跡(lon 120.2 往北)在 t ≳ 430 s 起
+ * 偏出 HOLD → CHARLIE 航段的走廊,多一筆真的「航跡偏差」警報。氾濫的檢查看其餘的警報(真的那一筆以 expectRealXtd 檢查)。
+ */
+const exceptXtd = (s: EcdisStore) => s.alarms.list().filter((a) => a.id !== 'xtd');
+const expectRealXtd = (s: EcdisStore) => expect(s.alarms.get('xtd')?.text).toMatch(/^航跡偏差 \d+ m\(左\)超過走廊 900 m$/);
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -139,7 +145,7 @@ describe('警報氾濫:floodConditions(純函數)', () => {
     const real = evaluateConditions({
       state: s,
       chart,
-      route: { legIndex: 0, legCount: 3, nextWaypoint: chart.route!.waypoints[1]!, nextIndex: 1, xtd_m: -1200, xtdLimit_m: 926, xtdExceeded: true, dtg_m: 1, dtgTotal_m: 1, ttg_s: 1, plannedCourse_deg: 45, bearingToWaypoint_deg: 45, nextCourse_deg: 45, turn_deg: 0, complete: false },
+      route: { legIndex: 0, legCount: 3, nextWaypoint: chart.route!.waypoints[1]!, nextIndex: 1, xtd_m: -1200, xtdLimit_m: 926, xtdLimitSource: 'route', xtdExceeded: true, dtg_m: 1, dtgTotal_m: 1, ttg_s: 1, plannedCourse_deg: 45, bearingToWaypoint_deg: 45, nextCourse_deg: 45, turn_deg: 0, complete: false },
       targets: [],
       ahead: { hit: true, distance_m: 800, time_s: 155, depth_m: 6, area: { id: 'x', name: '淺灘', kind: 'shoal', depth_m: 6, polygon: [] } },
     });
@@ -182,7 +188,8 @@ describe('警報氾濫:EcdisStore', () => {
     expect(s.alarms.size).toBe(0);
     // 發作結束後 10 分鐘:沒有任何再成立
     run(s, 282, 900, () => ['ecdisAlarmFlood']);
-    expect(s.alarms.size).toBe(0);
+    expect(exceptXtd(s)).toEqual([]);
+    expectRealXtd(s);
     expect(rnd).not.toHaveBeenCalled();
     expect(dn).not.toHaveBeenCalled();
     s.dispose();
@@ -256,11 +263,16 @@ describe('警報氾濫:EcdisStore', () => {
     s.onMessage(injected(480, 'ecdisAlarmFlood'));
     run(s, 480, 760, () => ['ecdisAlarmFlood']);
     s.acknowledgeAll();
-    expect(s.alarms.size).toBe(0);
+    expect(exceptXtd(s)).toEqual([]);
+    expectRealXtd(s);
     // 760 倒帶回 700(快照裡故障仍成立):第一段已結束,不再發作
     run(s, 700, 900, () => ['ecdisAlarmFlood']);
     expect(s.floodStart_t).toBe(480);
-    expect(s.alarms.size).toBe(0);
+    expect(exceptXtd(s)).toEqual([]);
+    expectRealXtd(s);
+    // 倒帶清掉清單後真的 xtd 重新成立(未確認、warning);確認它之後沒有任何聲響(沒有假警報)
+    expect(s.alarms.soundPriority()).toBe('warning');
+    s.acknowledge('xtd');
     expect(s.alarms.soundPriority()).toBeNull();
     // 1200 再注入 → 第二段
     run(s, 900.5, 1199.5, () => ['ecdisAlarmFlood']);
@@ -271,10 +283,12 @@ describe('警報氾濫:EcdisStore', () => {
     // 第二段中倒回 850:不在任何發作內(起點取 480,te = 370)
     run(s, 850, 1000, () => ['ecdisAlarmFlood']);
     expect(s.floodStart_t).toBe(480);
-    expect(s.alarms.size).toBe(0);
+    expect(exceptXtd(s)).toEqual([]);
+    expectRealXtd(s);
     // 時間表再到 1200,核心再送注入事件 → 照常發作
     run(s, 1000.5, 1199.5, () => ['ecdisAlarmFlood']);
-    expect(s.alarms.size).toBe(0);
+    expect(exceptXtd(s)).toEqual([]);
+    expectRealXtd(s);
     s.onMessage(injected(1200, 'ecdisAlarmFlood', true));
     run(s, 1200, 1210, () => ['ecdisAlarmFlood']);
     expect(s.floodStart_t).toBe(1200);

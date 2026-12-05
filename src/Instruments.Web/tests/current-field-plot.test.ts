@@ -230,9 +230,9 @@ environment:
     const live = overlayFromScenario(s);
     expect(live.currentField?.grid.nx).toBe(5);
     expect(overlayHasContent(live)).toBe(true);
-    const replay = overlayFromHeaderScenario({ id: 'FIELD_TEST', origin: { lat: 23.78, lon: 120.1 }, environment: { current: { field: DOC_FIELD } } });
+    const replay = overlayFromHeaderScenario({ id: 'FIELD_TEST', origin: { lat: 23.78, lon: 120.1 }, environment: { current: { field: DOC_FIELD } } }, null);
     expect(replay.currentField?.u_kn[3]![4]).toBe(2.6);
-    expect(overlayFromHeaderScenario({ id: 'x', environment: { current: { set: 1 } } }).currentField).toBeUndefined();
+    expect(overlayFromHeaderScenario({ id: 'x', environment: { current: { set: 1 } } }, null).currentField).toBeUndefined();
     // 結構不合的 field 不帶(摘要仍標 source)
     const bad = parseScenario(YAML.replace('nx: 5', 'nx: 1'), 'data/scenarios/BAD.yaml');
     expect(bad.environment.current?.source).toBe('field+tidal');

@@ -380,7 +380,7 @@ export class ReplayView extends LitElement {
     this.loadError = '';
     this.points = data.track;
     this.summary = data.debrief;
-    const base = overlayFromHeaderScenario(data.header.scenario);
+    const base = overlayFromHeaderScenario(data.header.scenario, data.header.parameterSet ?? null);
     this.overlay = overlayHasContent(base) || data.events.length > 0 ? base : null;
     this.stopPlay();
     this.seek(data.tStart);

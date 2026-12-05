@@ -321,12 +321,13 @@ export class EcdisStore {
     // 換情境/換船:警報氾濫的時間標記屬於舊情境,清空
     if (prev && ((state.scenario?.id ?? '') !== (prev.scenario?.id ?? '') || state.shipId !== prev.shipId)) this.floodMarks = [];
     if (prev && state.t < prev.t) {
-      // 重設/倒帶:清航跡與警報,航線監控重來(既有邏輯);
+      // 重設/倒帶:清航跡與警報,航線監控重來(既有邏輯;第三十五輪起在同一底圖上重建監控 —— 以前只設成 null,底圖沒變時不會重建,
+      // 倒帶 / 重設後航線面板停在「等待狀態…」、航跡偏差警報也不再判);
       // 警報氾濫:捨去晚於倒帶後時間的標記,起點改取不晚於 state.t 的最後一筆 —— 倒帶不重新發作,倒回發作中途時接續原本的節奏
       this.trail.clear();
       this.alarms.clear();
       this.cpaTracker.clear();
-      this.routeMonitor = null;
+      this.routeMonitor = this.chart.route ? new RouteMonitor(this.chart.route, 0) : null;
       this.floodMarks = this.floodMarks.filter((m) => m.t <= state.t);
       this.floodStart_t = null;
     }
@@ -357,7 +358,7 @@ export class EcdisStore {
     }
     const posValid = state.sensors?.positionValid ?? true;
     if (posValid && this.settings.trailInterval_s > 0) this.trail.push(state.pos.x, state.pos.y, state.t);
-    this.routeStatus = this.routeMonitor ? this.routeMonitor.update(state.pos, state.sog) : null;
+    this.routeStatus = this.routeMonitor ? this.routeMonitor.update(state.pos, state.sog, state.route ?? null) : null;
     this.ahead = scanAhead(this.chart.depth, state.tideHeight_m, state.pos, state.cog, state.sog, this.chart.contours.safety_m, this.settings.vectorMinutes);
     this.targets = ecdisTargets(state, this.chart.origin, this.chart.minCpa_nm, this.chart.tcpaLimit_min);
     // 即時模式:危險目標 = 核心 cpaAlarm 中者(本地門檻只用於數值顯示;審查第二十三輪 major:E05 引水船跟隨自船會被本地門檻誤判)
@@ -520,7 +521,7 @@ export class EcdisStore {
   setLeg(i: number): void {
     if (!this.routeMonitor || !this.state) return;
     this.routeMonitor.setLeg(i);
-    this.routeStatus = this.routeMonitor.update(this.state.pos, this.state.sog);
+    this.routeStatus = this.routeMonitor.update(this.state.pos, this.state.sog, this.state.route ?? null);
     this.notify();
   }
 }

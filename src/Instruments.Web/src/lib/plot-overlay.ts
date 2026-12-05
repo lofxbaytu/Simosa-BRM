@@ -2,6 +2,9 @@
 // 轉成本地 ENU 的航線(航點、走廊半寬)、區域多邊形與事件標記;座標換算用情境 origin(無 origin 時只有 x/y 點可畫)。
 // 第二十一輪(docs/design/instructor-plot.md):加流場網格層(環境 current.field 解析後的 CurrentFieldSpec;箭頭由 track-plot 取樣繪製)
 // 與示意幾何層(data/areas/*.json 的海岸線/防波堤/淺灘/錨地/速限區/岸壁;情境編輯器內嵌圖無 ENC 時的底圖)。
+// 第三十五輪:航線走廊半寬(route.xtdLimit_m 與 waypoints[].xtdLimit_m)是參數引用 ${params:…} 時,以建置時匯入的參數集
+// (lib/parameter-set.ts)解析成數值;重播檢視先用紀錄標頭 parameterSet.resolved[] 同一路徑的值(紀錄自帶當時的值)。
+// overlayRoute 的參數來源是必填參數(呼叫端不可漏;tests/parameter-set.test.ts 逐一檢查各呼叫端都拿到走廊半寬)。
 
 import type { SimEvent } from '../types/event.js';
 import type { OwnShipState } from '../types/state.js';
@@ -11,13 +14,14 @@ import { eventSeverity, type EventSeverity } from './sim-event.js';
 import { stateIndexAt } from './record-replay.js';
 import { berthGeometry, parseScenarioTugs, resolveScenarioBerth, type BerthGeometry, type ScenarioMooringLineDef, type ScenarioTugDef } from './external-forces.js';
 import { currentFieldOfScenario, type CurrentFieldSpec } from './current-field-plot.js';
-import { latLonToEnu } from './timeline.js';
+import { latLonToEnu, type NumberOrParam } from './timeline.js';
+import { builtinLookup, declaredParameterSet, type ParamLookup } from './parameter-set.js';
 
 export interface OverlayWaypoint {
   name: string;
   x: number;
   y: number;
-  /** 到達此航點的航段走廊半寬(m);未知為 undefined(參數引用未解析) */
+  /** 到達此航點的航段走廊半寬(m;航點的值,否則航線預設;參數引用已解析);未知為 undefined(參數集查不到該鍵) */
   xtdLimit_m?: number;
   checkpoint: boolean;
   report: boolean;
@@ -152,14 +156,41 @@ function originOf(raw: Record<string, unknown>): { lat: number; lon: number } | 
   return null;
 }
 
-export function overlayRoute(route: ScenarioRoute | null, origin: { lat: number; lon: number } | null): OverlayRoute | null {
+/**
+ * 參數引用的數值來源(overlayRoute 用):byPath = 紀錄標頭 parameterSet.resolved[] 依情境欄位路徑(重播檢視;優先),
+ * byKey = 參數鍵查詢(建置時匯入的參數集)。
+ */
+export interface ParamSources {
+  byPath?: ((path: string) => number | undefined) | null;
+  byKey: ParamLookup | null;
+}
+
+/** 數值欄位:數值照用;參數引用先查 byPath(該路徑)、再查 byKey(該鍵);都查不到或沒有來源 → undefined。 */
+export function resolveNumberOrParam(np: NumberOrParam | undefined, path: string, sources: ParamSources | null): number | undefined {
+  if (!np) return undefined;
+  if (np.value !== undefined) return np.value;
+  if (!np.param || !sources) return undefined;
+  return sources.byPath?.(path) ?? sources.byKey?.(np.param);
+}
+
+/** 情境物件(YAML 解析後、ScenarioSummary 或草稿轉成的物件)宣告的參數集(assessment.parameterSet;沒寫用預設)在建置時匯入的那一份。 */
+export function scenarioParamSources(scenario: unknown): ParamSources {
+  return { byKey: builtinLookup(declaredParameterSet(scenario)) };
+}
+
+/**
+ * 航線 → ENU 航點與各航段走廊半寬。走廊半寬:航點的值優先,否則航線預設(既有規則);參數引用以 sources 解析
+ * (路徑 route.xtdLimit_m / route.waypoints[i].xtdLimit_m,i 為解析後航點的索引)。sources 為 null → 參數引用不解析(沒有半寬)。
+ */
+export function overlayRoute(route: ScenarioRoute | null, origin: { lat: number; lon: number } | null, sources: ParamSources | null): OverlayRoute | null {
   if (!route) return null;
   const waypoints: OverlayWaypoint[] = [];
-  for (const w of route.waypoints) {
+  const routeLimit = resolveNumberOrParam(route.xtdLimit_m, 'route.xtdLimit_m', sources);
+  for (const [i, w] of route.waypoints.entries()) {
     const p = geoPointToEnu(w, origin);
     if (!p) continue;
     const wp: OverlayWaypoint = { name: w.name, x: p.x, y: p.y, checkpoint: w.checkpoint, report: w.report !== undefined };
-    const limit = w.xtdLimit_m?.value ?? route.xtdLimit_m?.value;
+    const limit = resolveNumberOrParam(w.xtdLimit_m, `route.waypoints[${i}].xtdLimit_m`, sources) ?? routeLimit;
     if (limit !== undefined) wp.xtdLimit_m = limit;
     if (w.arrivalRadius_m !== undefined) wp.arrivalRadius_m = w.arrivalRadius_m;
     waypoints.push(wp);
@@ -176,21 +207,37 @@ export function overlayZones(zones: readonly ScenarioZone[], origin: { lat: numb
   return out;
 }
 
-/** 由教官站的情境摘要建立疊圖(即時模式);流場網格取摘要 currentField。 */
+/** 由教官站的情境摘要建立疊圖(即時模式);流場網格取摘要 currentField;走廊半寬的參數引用以建置時匯入的參數集解析。 */
 export function overlayFromScenario(s: ScenarioSummary | null): PlotOverlay {
   if (!s) return { route: null, zones: [], events: [] };
   const origin = s.origin ?? null;
-  const base = withExternal({ route: overlayRoute(s.route, origin), zones: overlayZones(s.zones, origin), events: [] }, undefined, undefined, origin, s.berth ?? null, s.tugs ?? []);
+  const base = withExternal({ route: overlayRoute(s.route, origin, scenarioParamSources(s)), zones: overlayZones(s.zones, origin), events: [] }, undefined, undefined, origin, s.berth ?? null, s.tugs ?? []);
   if (s.currentField) base.currentField = s.currentField;
   return base;
 }
 
-/** 由紀錄 header.scenario(解析後的完整情境物件)建立疊圖(重播檢視);流場網格由 environment.current.field 解析。 */
-export function overlayFromHeaderScenario(raw: unknown): PlotOverlay {
+/**
+ * 紀錄標頭的參數來源:byPath = header.parameterSet.resolved[] 同一路徑的數值(紀錄自帶當時的值),
+ * byKey = 建置時匯入的參數集(標頭 parameterSet.path,沒有時情境宣告的 assessment.parameterSet,再沒有用預設)。
+ * 核心 JSON Lines 紀錄的 header.scenario 已是解析後的數值(這兩項都用不到);教官站紀錄的 header.scenario 是情境摘要
+ * (走廊半寬為參數引用)且沒有 header.parameterSet,只用 byKey。
+ */
+export function headerParamSources(raw: unknown, parameterSet: { path?: string; resolved?: ReadonlyArray<{ path: string; value?: unknown }> } | null | undefined): ParamSources {
+  const byPathMap = new Map<string, number>();
+  for (const r of parameterSet?.resolved ?? []) if (typeof r.value === 'number' && Number.isFinite(r.value) && r.path && !byPathMap.has(r.path)) byPathMap.set(r.path, r.value);
+  const declared = (typeof parameterSet?.path === 'string' && parameterSet.path.trim()) || declaredParameterSet(raw);
+  return { byPath: byPathMap.size > 0 ? (p) => byPathMap.get(p) : null, byKey: builtinLookup(declared) };
+}
+
+/**
+ * 由紀錄 header.scenario(解析後的完整情境物件,或教官站紀錄的情境摘要)建立疊圖(重播檢視);流場網格由 environment.current.field 解析。
+ * parameterSet = 紀錄 header.parameterSet(沒有傳 null;走廊半寬參數引用的解析來源,見 headerParamSources)。
+ */
+export function overlayFromHeaderScenario(raw: unknown, parameterSet: { path?: string; resolved?: ReadonlyArray<{ path: string; value?: unknown }> } | null | undefined): PlotOverlay {
   if (!isRecord(raw)) return { route: null, zones: [], events: [] };
   const origin = originOf(raw);
   // 紀錄 header 的情境在載入時已內嵌 berth.definition(重播不讀檔)
-  const base = withExternal({ route: overlayRoute(parseRoute(raw['route']), origin), zones: overlayZones(parseZones(raw['zones']), origin), events: [] }, raw['berth'], raw['tugs'], origin);
+  const base = withExternal({ route: overlayRoute(parseRoute(raw['route']), origin, headerParamSources(raw, parameterSet)), zones: overlayZones(parseZones(raw['zones']), origin), events: [] }, raw['berth'], raw['tugs'], origin);
   const field = currentFieldOfScenario(raw);
   if (field) base.currentField = field;
   return base;

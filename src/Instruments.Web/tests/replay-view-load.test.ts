@@ -1127,7 +1127,7 @@ describe('顯示用的精簡投影:畫面與拿完整狀態時相同', () => {
     const seen = { targets: 0, tugs: 0, berth: 0, anchors: 0, waves: 0, roll: 0, route: 0, sensors: 0 };
     for (const f of fixtures) {
       const full = parseReplay(fixtureText(f));
-      const overlay = overlayFromHeaderScenario(full.header.scenario);
+      const overlay = overlayFromHeaderScenario(full.header.scenario, full.header.parameterSet ?? null);
       const history = new TrackHistory(1, 100000);
       const states = [...full.states];
       if (f.includes('E12_anchoring')) {

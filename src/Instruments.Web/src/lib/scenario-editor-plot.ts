@@ -9,7 +9,7 @@ import type { OwnShipState } from '../types/state.js';
 import { AREA_FILES } from './scenario.js';
 import { parseRoute, parseZones } from './timeline.js';
 import { berthGeometry, resolveScenarioBerth } from './external-forces.js';
-import { overlayRoute, overlayZones, sketchFromAreas, type PlotOverlay } from './plot-overlay.js';
+import { overlayRoute, overlayZones, scenarioParamSources, sketchFromAreas, type PlotOverlay } from './plot-overlay.js';
 import { parseCurrentField } from './current-field-plot.js';
 import { draftPositionFromEnu, draftPositionToEnu, enuToLatLon, insertIndexOnPolygon, insertIndexOnPolyline, pointPositionMode, type PlotHandle, type Point } from './plot-editing.js';
 import { patchTarget, positionMode, routeWaypoints, toScenarioObject, uniqueId, zonePolygon, type DraftPosition, type RawSection, type ScenarioDraft } from './scenario-editor.js';
@@ -248,7 +248,8 @@ export function removePlotHandle(draft: ScenarioDraft, key: string): ScenarioDra
  */
 export function editorPlotOverlay(draft: ScenarioDraft, origin: { lat: number; lon: number } | null, areaFiles: Readonly<Record<string, unknown>> = AREA_FILES): PlotOverlay {
   const sc = toScenarioObject(draft);
-  const ov: PlotOverlay = { route: overlayRoute(parseRoute(sc['route']), origin), zones: overlayZones(parseZones(sc['zones']), origin), events: [] };
+  // 走廊半寬:數字照用,參數引用以草稿 assessment.parameterSet(沒寫用預設)在建置時匯入的參數集解析
+  const ov: PlotOverlay = { route: overlayRoute(parseRoute(sc['route']), origin, scenarioParamSources(sc)), zones: overlayZones(parseZones(sc['zones']), origin), events: [] };
   const berth = resolveScenarioBerth(sc['berth'], areaFiles);
   const geo = berth?.definition ? berthGeometry(berth.definition, origin) : null;
   if (geo) ov.berth = geo;

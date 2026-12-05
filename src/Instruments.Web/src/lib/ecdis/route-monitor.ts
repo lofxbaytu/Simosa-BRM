@@ -2,6 +2,8 @@
 // ENU 航點與各航段走廊半寬)與自船位置/COG/SOG 計算目前航段、XTD(右正左負)、到下一航點 DTG、以 SOG 的 TTG、預定航向、
 // 轉向點倒數與下一航段轉向量;抵達航點(進入抵達半徑或越過航點的垂直線)自動切到下一航段,抵達終點標 complete。
 // 頁面本地計算、不送核心指令;核心 state.route(legIndex/xtd_m)為評估依據,本模組只供顯示(兩者的航段切換規則可能略有不同)。
+// 走廊半寬(第三十五輪):各航段的值來自 OverlayRoute(建置時匯入的參數集解析);頁面的目前航段與核心 state.route.legIndex 相同、
+// 且核心有回報 state.route.xtdLimit_m 時,警報門檻改用核心的值(核心是評估依據;船上只換了參數檔而沒有重建網頁時仍與核心一致)。
 
 import { M_PER_NM } from '../../radar/geometry.js';
 import { normalizeHeading, normalizeRelative } from '../angles.js';
@@ -42,8 +44,10 @@ export interface RouteLegStatus {
   nextIndex: number;
   /** 航跡偏差 (m),右正左負 */
   xtd_m: number;
-  /** 走廊半寬 (m;航線/航點未給或為參數引用時 undefined) */
+  /** 目前航段的走廊半寬 (m;與核心同一航段時為核心 state.route.xtdLimit_m,否則航線的值;都沒有時 undefined = 不判) */
   xtdLimit_m: number | undefined;
+  /** xtdLimit_m 的來源:core = 核心 state.route.xtdLimit_m、route = 航線(情境數值或建置時匯入的參數集)、null = 未知 */
+  xtdLimitSource: 'core' | 'route' | null;
   xtdExceeded: boolean;
   /** 到下一航點 (m) */
   dtg_m: number;
@@ -60,6 +64,23 @@ export interface RouteLegStatus {
   turn_deg: number | null;
   /** 已抵達終點 */
   complete: boolean;
+}
+
+/** 核心 state.route 中航線監控會用到的欄位(OwnShipState.route 的子集合)。 */
+export interface CoreRouteInfo {
+  legIndex?: number;
+  xtdLimit_m?: number;
+}
+
+/**
+ * 警報門檻:核心回報的航段與頁面目前航段相同、且核心的 xtdLimit_m 為正的有限數時用核心的值,否則用航線該航段的值(可為 undefined)。
+ * 航段不同步的那幾筆(頁面與核心的航段切換規則略有不同)用頁面自己航段的值,不混用別的航段的門檻。
+ */
+export function effectiveXtdLimit(route: OverlayRoute, legIndex: number, core: CoreRouteInfo | null | undefined): { limit: number | undefined; source: 'core' | 'route' | null } {
+  const c = core?.xtdLimit_m;
+  if (core && core.legIndex === legIndex && typeof c === 'number' && Number.isFinite(c) && c > 0) return { limit: c, source: 'core' };
+  const own = legXtdLimit(route, legIndex);
+  return { limit: own, source: own !== undefined ? 'route' : null };
 }
 
 export function legXtdLimit(route: OverlayRoute, legIndex: number): number | undefined {
@@ -100,8 +121,11 @@ export class RouteMonitor {
     this._complete = false;
   }
 
-  /** 每筆狀態呼叫:先處理抵達切換(可連續跳過多個已過的航點),再計算目前航段的數值;航點少於 2 回傳 null。 */
-  update(pos: Pt, sogKn: number): RouteLegStatus | null {
+  /**
+   * 每筆狀態呼叫:先處理抵達切換(可連續跳過多個已過的航點),再計算目前航段的數值;航點少於 2 回傳 null。
+   * core = 同一筆狀態的核心 state.route(走廊半寬的警報門檻,見 effectiveXtdLimit;沒有傳 null)。
+   */
+  update(pos: Pt, sogKn: number, core: CoreRouteInfo | null | undefined): RouteLegStatus | null {
     const wps = this.route.waypoints;
     if (wps.length < 2) return null;
     const lastLeg = wps.length - 2;
@@ -118,7 +142,7 @@ export class RouteMonitor {
     const a = wps[this._legIndex]!;
     const b = wps[this._legIndex + 1]!;
     const xtd = crossTrackDistance(a, b, pos);
-    const limit = legXtdLimit(this.route, this._legIndex);
+    const { limit, source } = effectiveXtdLimit(this.route, this._legIndex, core);
     const dtg = Math.hypot(b.x - pos.x, b.y - pos.y);
     let total = dtg;
     for (let i = this._legIndex + 1; i < wps.length - 1; i++) total += Math.hypot(wps[i + 1]!.x - wps[i]!.x, wps[i + 1]!.y - wps[i]!.y);
@@ -133,6 +157,7 @@ export class RouteMonitor {
       nextIndex: this._legIndex + 1,
       xtd_m: xtd,
       xtdLimit_m: limit,
+      xtdLimitSource: source,
       xtdExceeded: limit !== undefined && Math.abs(xtd) > limit,
       dtg_m: dtg,
       dtgTotal_m: total,

@@ -151,7 +151,7 @@ describe('AIS 目標與警報條件', () => {
     const conds = evaluateConditions({
       state: s,
       chart,
-      route: { legIndex: 0, legCount: 3, nextWaypoint: chart.route!.waypoints[1]!, nextIndex: 1, xtd_m: -1200, xtdLimit_m: 926, xtdExceeded: true, dtg_m: 1, dtgTotal_m: 1, ttg_s: 1, plannedCourse_deg: 45, bearingToWaypoint_deg: 45, nextCourse_deg: 45, turn_deg: 0, complete: false },
+      route: { legIndex: 0, legCount: 3, nextWaypoint: chart.route!.waypoints[1]!, nextIndex: 1, xtd_m: -1200, xtdLimit_m: 926, xtdLimitSource: 'route', xtdExceeded: true, dtg_m: 1, dtgTotal_m: 1, ttg_s: 1, plannedCourse_deg: 45, bearingToWaypoint_deg: 45, nextCourse_deg: 45, turn_deg: 0, complete: false },
       targets,
       ahead: { hit: true, distance_m: 800, time_s: 155, depth_m: 6, area: { id: 'x', name: '淺灘', kind: 'shoal', depth_m: 6, polygon: [] } },
     });

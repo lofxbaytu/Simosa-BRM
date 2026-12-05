@@ -58,6 +58,7 @@ import { EventStore, eventFromFrame, eventLabel, scenarioLoadRejection, voiceScr
 import { assessmentFromFrame, type AssessmentSummary } from './lib/assessment.js';
 import { VoiceScriptPlayer, voiceLine, voiceRecordLabel } from './lib/voice-script.js';
 import { eventMarks, overlayFromScenario, overlayHasContent, type PlotOverlay } from './lib/plot-overlay.js';
+import { builtinParameterSet } from './lib/parameter-set.js';
 import { berthGeometry, type ScenarioMooringLineDef, type ScenarioTugDef } from './lib/external-forces.js';
 import { CpaAlarmTracker } from './lib/targets.js';
 import { parseSteering } from './lib/steering.js';
@@ -940,7 +941,11 @@ export class InstructorApp extends LitElement {
     return this.sourceMode === 'live' && this.hasReceived && s.sensors === undefined && s.bnwas === undefined && (s.alerts?.length ?? 0) === 0;
   }
 
-  /** 參數集版次警示:情境檔引用參數但核心未回報版次、核心情境 id 與選擇不同、summary 與狀態版次不一致。 */
+  /**
+   * 參數集版次警示:情境檔引用參數但核心未回報版次、核心情境 id 與選擇不同、summary 與狀態版次不一致、
+   * 網頁內建(建置時匯入)的參數集版次與核心回報的不同(第三十五輪:航跡圖與 ECDIS 的走廊半寬依網頁內建值;參數檔改了沒有重建網頁,
+   * 或核心以 --parameters 指定了別的參數集時出現)。
+   */
   private parameterSetWarning(): string {
     const sc = this.shipState.scenario;
     const active = this.activeScenario;
@@ -948,6 +953,8 @@ export class InstructorApp extends LitElement {
     if (sc && sc.id && sc.id !== active.id) return `核心載入的情境為 ${sc.id},與所選 ${active.id} 不同`;
     if (active.stats.paramRefs > 0 && sc && !sc.parameterSetVersion) return `情境引用 ${active.stats.paramRefs} 個程序參數,但核心未回報參數集版次`;
     if (this.coreSummary?.parameterSet?.version && sc?.parameterSetVersion && this.coreSummary.parameterSet.version !== sc.parameterSetVersion) return `summary 的參數集版次 ${this.coreSummary.parameterSet.version} 與核心狀態 ${sc.parameterSetVersion} 不同`;
+    const builtin = builtinParameterSet(active.assessment.parameterSet);
+    if (builtin?.version && sc?.parameterSetVersion && builtin.version !== sc.parameterSetVersion) return `網頁內建的參數集版次 ${builtin.version} 與核心 ${sc.parameterSetVersion} 不同;航跡圖與 ECDIS 的走廊依網頁內建值`;
     return '';
   }
 

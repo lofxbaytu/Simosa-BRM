@@ -73,13 +73,13 @@ describe('header.scenario 為已解析的 ScenarioSummary 時的疊圖', () => {
     expect(live.route?.waypoints.map((w) => w.xtdLimit_m)).toBeDefined();
     const record = buildSessionRecord({ mode: 'full', source: 'ws://x', scenario, shipId: 'FSB1', sampleInterval_s: 1, states: [defaultState('FSB1')], operations: [], markers: [], commands: [], summary: null, events: [], coreSummary: null });
     const r = parseReplay(JSON.stringify(record));
-    const replay = overlayFromHeaderScenario(r.header.scenario);
+    const replay = overlayFromHeaderScenario(r.header.scenario, r.header.parameterSet ?? null);
     expect(replay.route).toEqual(live.route);
     expect(replay.zones).toEqual(live.zones);
     // 以數值設定走廊的情境
     const sc = parseScenario(yaml.replace('xtdLimit_m: "${params:navigation.xtd.channel_m}"', 'xtdLimit_m: 50'), 'x.yaml');
     const rec2 = buildSessionRecord({ mode: 'full', source: 'ws://x', scenario: sc, shipId: 'FSB1', sampleInterval_s: 1, states: [defaultState('FSB1')], operations: [], markers: [], commands: [], summary: null, events: [], coreSummary: null });
-    const o2 = overlayFromHeaderScenario(parseReplay(JSON.stringify(rec2)).header.scenario);
+    const o2 = overlayFromHeaderScenario(parseReplay(JSON.stringify(rec2)).header.scenario, null);
     expect(o2.route?.waypoints.map((w) => w.xtdLimit_m)).toEqual(overlayFromScenario(sc).route?.waypoints.map((w) => w.xtdLimit_m));
     expect(o2.route?.waypoints.some((w) => w.xtdLimit_m === 50)).toBe(true);
   });

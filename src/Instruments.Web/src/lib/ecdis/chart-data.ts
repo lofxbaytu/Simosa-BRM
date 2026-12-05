@@ -1,11 +1,12 @@
 // 簡化 ECDIS 的底圖資料(docs/design/ecdis-lite.md 第 2–3 節):沒有 ENC 時以 data/areas/*.json 的示意幾何(海岸線/防波堤/淺灘/錨地/速限區/岸壁,
 // 沿用 lib/plot-overlay.sketchFromAreas)當底圖,加上情境 route(航點/走廊)、zones(禁區/速限/UKC 政策/報告區)與水深區
 //(zones.waterDepth_m、areas shoals.depth_m / channel.depth_m);原點取情境 origin(與核心相同規則),情境不明時由狀態 lat/lon 與 x/y 反推。
+// 航線走廊半寬的參數引用以建置時匯入的參數集解析(lib/parameter-set.ts;第三十五輪);其餘參數引用(UKC、CPA 門檻、速限)仍不解析,退回預設值。
 // ENC 到位後只需替換本模組的底圖來源(sketch/depth),其餘顯示與監控不變。
 
 import type { OwnShipState } from '../../types/state.js';
 import type { ScenarioSummary } from '../scenario.js';
-import { overlayRoute, sketchFromAreas, type OverlayRoute, type OverlaySketch } from '../plot-overlay.js';
+import { overlayRoute, scenarioParamSources, sketchFromAreas, type OverlayRoute, type OverlaySketch } from '../plot-overlay.js';
 import { geoPointToEnu, latLonToEnu } from '../timeline.js';
 import { getShipConfig, isShipId, maxDraft } from '../ship-config.js';
 import { inferOrigin } from './projection.js';
@@ -144,7 +145,8 @@ export function buildChart(summary: ScenarioSummary | null, state: OwnShipState 
     originSource,
     sketch: sketchFromAreas(areaFiles, origin),
     zones,
-    route: summary ? overlayRoute(summary.route, origin) : null,
+    // 走廊半寬的參數引用以建置時匯入的參數集解析(第三十五輪;本頁的警報門檻另以核心 state.route.xtdLimit_m 為準,見 route-monitor)
+    route: summary ? overlayRoute(summary.route, origin, scenarioParamSources(summary)) : null,
     depth: { baseDepth_m: base ?? UNKNOWN_BASE_DEPTH_M, areas },
     baseDepthKnown: baseKnown,
     minCpa_nm: minCpa !== undefined && minCpa > 0 ? minCpa : DEFAULT_MIN_CPA_NM,

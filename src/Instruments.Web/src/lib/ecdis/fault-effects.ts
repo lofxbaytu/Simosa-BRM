@@ -30,8 +30,9 @@ export function hasFault(faults: readonly string[] | undefined, name: string): b
 export interface FloodContext {
   safety_m: number;
   /**
-   * 航線走廊半寬 (m;目前航段);未知時用 100。注意:情境的走廊半寬目前都寫成參數引用 `${params:…}`,本頁不解析,
-   * 所以附航線的情境實際上也都是 100(docs/design/ecdis-lite.md 第 9 節;審查 R34-REV-2/3)。
+   * 航線走廊半寬 (m;目前航段,與真的「航跡偏差」警報同一個門檻:route-monitor 的 RouteLegStatus.xtdLimit_m);未知時用 100。
+   * 第三十五輪起情境的參數引用 `${params:…}` 以建置時匯入的參數集解析(與核心同航段時用核心 state.route.xtdLimit_m),
+   * 附航線的情境用的是真的半寬(例如 E15 450 m);只有沒有航線或走廊未知時才是 100(docs/design/ecdis-lite.md 第 6.1、9 節)。
    */
   xtdLimit_m?: number | undefined;
 }

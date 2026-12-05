@@ -367,11 +367,11 @@ describe('情境 tugs / berth 解析與疊圖', () => {
   it('找不到泊位檔時 definition 為 null(纜繩仍列出);紀錄 header 的 definition 直接使用', () => {
     const b = resolveScenarioBerth({ file: 'data/areas/none.json', lines: [{ id: 'HEAD', fairlead: 'fwd' }] }, {});
     expect(b).toEqual({ file: 'data/areas/none.json', definition: null, lines: [{ id: 'HEAD', fairlead: 'fwd' }] });
-    const ov = overlayFromHeaderScenario({ id: 'x', origin: { lat: 23.8, lon: 120.1 }, berth: { definition: { id: 'D', quay: [{ x: 0, y: 0 }, { x: 50, y: 0 }], bollards: [{ id: 'B1', chainage_m: 10 }] }, lines: [{ id: 'L', fairlead: 'midPort', bollard: 'B1' }] } });
+    const ov = overlayFromHeaderScenario({ id: 'x', origin: { lat: 23.8, lon: 120.1 }, berth: { definition: { id: 'D', quay: [{ x: 0, y: 0 }, { x: 50, y: 0 }], bollards: [{ id: 'B1', chainage_m: 10 }] }, lines: [{ id: 'L', fairlead: 'midPort', bollard: 'B1' }] } }, null);
     expect(ov.berth?.bollards).toEqual([{ id: 'B1', x: 10, y: 2 }]);
     expect(ov.mooringLines).toEqual([{ id: 'L', fairlead: 'midPort', bollard: 'B1' }]);
     // 沒有外力區段的舊 header 不變
-    expect(overlayFromHeaderScenario({ id: 'old' })).toEqual({ route: null, zones: [], events: [] });
+    expect(overlayFromHeaderScenario({ id: 'old' }, null)).toEqual({ route: null, zones: [], events: [] });
   });
 });
 
