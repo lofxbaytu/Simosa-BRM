@@ -244,6 +244,20 @@ export interface FaultDefinition {
   effect?: string;
 }
 
+/** 故障目錄 alert 欄位(BAM 優先序)的短名詞:warning → 警告、caution → 注意,其餘(alarm、emergencyAlarm)→ 警報。 */
+export function alertNoun(alert: string): string {
+  return alert === 'warning' ? '警告' : alert === 'caution' ? '注意' : '警報';
+}
+
+/**
+ * 故障選單裡接在名稱後面的說明:核心改變行為者不加;只記錄者「(只記錄)」;只記錄但故障成立時有 BAM 警報者
+ * (fireAlarmEngineRoom、cargoHeatingFailure;第三十三輪)「(只記錄 · 觸發警報 / 警告)」。
+ */
+export function faultKindNote(f: Pick<FaultDefinition, 'modelled' | 'alert'>): string {
+  if (f.modelled) return '';
+  return f.alert ? `(只記錄 · 觸發${alertNoun(f.alert)})` : '(只記錄)';
+}
+
 /** 內建故障目錄(規劃書第 7.2 節故障欄);前三項名稱來自 SimCore FaultNames.cs,其餘為教官站自定。 */
 export const DEFAULT_FAULTS: readonly FaultDefinition[] = [
   { name: 'steeringGear', label: '舵機失效(卡舵)', exercise: 'E07', modelled: true },

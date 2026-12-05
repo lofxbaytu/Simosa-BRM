@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://simosa-brm/contracts/fault-catalogue.json",
   "title": "FaultCatalogue",
-  "description": "故障名稱目錄(規劃書第 7.2 節;情境引擎設計第 1.1.4 節;感測器/警報見 docs/design/sensors-alerts.md)。modelled 者引擎會改變行為(FaultNames.cs Modelled;感測器類改變 state 頂層的指示值與 NMEA,真值在 state.truth),其餘只進 faults[]、廣播與記錄,由儀器端自行反應;alert 為故障成立時 BAM 警報的優先序(警報 id = 故障名稱;logFailure 只在無效模式);args 為 injectFault {name, args} 可給的參數與預設值(null = 無預設);教官站 DEFAULT_FAULTS 與情境 timeline injectFault 以此為準。",
+  "description": "故障名稱目錄(規劃書第 7.2 節;情境引擎設計第 1.1.4 節;感測器/警報見 docs/design/sensors-alerts.md)。modelled 者引擎會改變行為(FaultNames.cs Modelled;感測器類改變 state 頂層的指示值與 NMEA,真值在 state.truth),其餘只進 faults[]、廣播與記錄,由儀器端自行反應;alert 為故障成立時 BAM 警報的優先序(警報 id = 故障名稱;logFailure 只在無效模式;modelled = false 而有 alert 者 —— fireAlarmEngineRoom、cargoHeatingFailure —— 核心不改變其他行為,只依 faults[] 成立 / 解除警報);args 為 injectFault {name, args} 可給的參數與預設值(null = 無預設);教官站 DEFAULT_FAULTS 與情境 timeline injectFault 以此為準。",
   "faults": [
     {
       "name": "steeringGear",
@@ -205,13 +205,17 @@
       "name": "fireAlarmEngineRoom",
       "label": "機艙火警",
       "modelled": false,
-      "exercise": "E19"
+      "exercise": "E19",
+      "effect": "只記錄於核心(沒有其他儀器效果、沒有火災或滅火的模型);故障成立時觸發 BAM 警報 fireAlarmEngineRoom(alarm、Category B、來源 fire,只能在駕駛台各站之間轉移、不能轉給機控室),清除故障時解除",
+      "alert": "alarm"
     },
     {
       "name": "cargoHeatingFailure",
       "label": "貨物加熱系統故障",
       "modelled": false,
-      "exercise": "E21"
+      "exercise": "E21",
+      "effect": "只記錄於核心(沒有貨溫或熱力模型,貨溫以情境訊息表示);故障成立時觸發 BAM 警報 cargoHeatingFailure(warning、Category B、來源 cargo,只能在駕駛台各站之間轉移、不能轉給機控室;未確認逾時升級成 alarm),清除故障時解除",
+      "alert": "warning"
     },
     {
       "name": "tugLineBreak",

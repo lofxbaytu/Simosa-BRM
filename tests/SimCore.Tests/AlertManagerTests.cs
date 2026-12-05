@@ -223,4 +223,145 @@ public class AlertManagerTests
         Assert.Equal(reference.StateHash, b.StateHash);
         Assert.Equal(ContractJson.Serialize(reference.BuildState().Alerts), ContractJson.Serialize(b.BuildState().Alerts));
     }
+
+    // ------------------------------------------------------------------ 第三十三輪:只記錄的故障也有警報(機艙火警、貨物加熱系統故障)
+
+    [Fact]
+    public void FireAlarmEngineRoomRaisesAlarmAcknowledgesAndRectifiesOnClear()
+    {
+        var e = TestData.MinimalEngine();
+        var events = TestData.Capture(e);
+        RunS(e, 10);
+        Do(e, SimCommand.InjectFault(RecordOnlyFaultNames.FireAlarmEngineRoom));
+        e.Step();
+        Assert.Contains(RecordOnlyFaultNames.FireAlarmEngineRoom, e.BuildState().Faults!);
+        var raised = events.Single(x => x.Kind == SimEventKinds.AlertRaised);
+        Assert.Equal("fireAlarmEngineRoom", raised.ItemId);
+        Assert.Equal(("alarm", "B", "fire", "activeUnacknowledged"), (raised.DataString("priority"), raised.DataString("category"), raised.DataString("source"), raised.DataString("state")));
+        var a = Alert(e, "fireAlarmEngineRoom");
+        Assert.Equal((15, "機艙火警", AlertPriority.Alarm, AlertCategory.B, "fire"), (a.Number, a.Text, a.Priority, a.Category, a.Source));
+        Assert.True(a.Audible);
+
+        // 轉移:不能轉給機控室(火警留在駕駛台),駕駛台各站之間可以
+        Do(e, SimCommand.AlertTransfer("fireAlarmEngineRoom", AlertStations.Ecr));
+        Assert.Equal(CommandRejectReasons.AlertNotTransferable, events.Last(x => x.Kind == SimEventKinds.CommandRejected).DataString("reason"));
+        Assert.Null(Alert(e, "fireAlarmEngineRoom").TransferredTo);
+        Do(e, SimCommand.AlertTransfer("fireAlarmEngineRoom", AlertStations.PortWing));
+        Assert.Equal(AlertStations.PortWing, Alert(e, "fireAlarmEngineRoom").TransferredTo);
+        Do(e, SimCommand.AlertTransfer("fireAlarmEngineRoom", AlertStations.Bridge));
+        Assert.Null(Alert(e, "fireAlarmEngineRoom").TransferredTo);
+
+        // alarm 不升級:未確認 400 s 仍是 alarm、沒有 alertEscalated
+        RunS(e, 400);
+        Assert.Equal(AlertPriority.Alarm, Alert(e, "fireAlarmEngineRoom").Priority);
+        Assert.DoesNotContain(events, x => x.Kind == SimEventKinds.AlertEscalated);
+
+        // 確認 → activeAcknowledged;故障應變記下警報確認時間(警報 id = 故障名稱)
+        Do(e, SimCommand.AlertAcknowledge("fireAlarmEngineRoom"));
+        var ack = events.Single(x => x.Kind == SimEventKinds.AlertAcknowledged);
+        Assert.Equal(AlertState.ActiveAcknowledged, Alert(e, "fireAlarmEngineRoom").State);
+        Assert.False(Alert(e, "fireAlarmEngineRoom").Audible);
+        var fr = Assert.Single(e.Assessment!.BuildSummary(e.Tick, final: false).FaultResponses);
+        Assert.Equal("fireAlarmEngineRoom", fr.Fault);
+        Assert.Equal(ack.T, fr.AlertAckAtS!.Value, 9);
+        Assert.Equal(ack.T - 10.0, fr.AlertAckDtS!.Value, 9);
+
+        // 清除故障 → 警報解除(已確認 → normal,自清單移除)
+        Do(e, SimCommand.ClearFault("fireAlarmEngineRoom"));
+        e.Step();
+        Assert.Equal("normal", events.Single(x => x.Kind == SimEventKinds.AlertRectified).DataString("state"));
+        Assert.Null(e.BuildState().Alerts);
+        Assert.Empty(e.BuildState().Faults!);
+    }
+
+    [Fact]
+    public void FireAlarmClearedBeforeAcknowledgeStaysRectifiedUnacknowledged()
+    {
+        var e = TestData.MinimalEngine();
+        Do(e, SimCommand.InjectFault(RecordOnlyFaultNames.FireAlarmEngineRoom));
+        e.Step();
+        Do(e, SimCommand.ClearFault(RecordOnlyFaultNames.FireAlarmEngineRoom));
+        e.Step();
+        var a = Alert(e, "fireAlarmEngineRoom");
+        Assert.Equal(AlertState.RectifiedUnacknowledged, a.State);
+        Assert.False(a.Audible);
+        Do(e, SimCommand.AlertAcknowledge("fireAlarmEngineRoom"));
+        Assert.Null(e.BuildState().Alerts);
+    }
+
+    [Fact]
+    public void CargoHeatingFailureWarningEscalatesAfterDefaultTimeAndStaysAcknowledged()
+    {
+        // 預設 alerts.escalate_s = 300 s(情境沒有設定 alerts 區段時;E21 只設 shallowWater_m)
+        var e = TestData.MinimalEngine();
+        var events = TestData.Capture(e);
+        Do(e, SimCommand.InjectFault(RecordOnlyFaultNames.CargoHeatingFailure));
+        e.Step();
+        var raised = events.Single(x => x.Kind == SimEventKinds.AlertRaised);
+        Assert.Equal(("cargoHeatingFailure", "warning", "B", "cargo"), (raised.ItemId, raised.DataString("priority"), raised.DataString("category"), raised.DataString("source")));
+        var a = Alert(e, "cargoHeatingFailure");
+        Assert.Equal((16, "貨物加熱系統故障", AlertPriority.Warning), (a.Number, a.Text, a.Priority));
+        Assert.True(a.Audible); // warning 有聲響
+
+        Do(e, SimCommand.AlertTransfer("cargoHeatingFailure", AlertStations.Ecr));
+        Assert.Equal(CommandRejectReasons.AlertNotTransferable, events.Last(x => x.Kind == SimEventKinds.CommandRejected).DataString("reason"));
+        Do(e, SimCommand.AlertTransfer("cargoHeatingFailure", AlertStations.StbdWing));
+        Assert.Equal(AlertStations.StbdWing, Alert(e, "cargoHeatingFailure").TransferredTo);
+        Do(e, SimCommand.AlertTransfer("cargoHeatingFailure", AlertStations.Bridge));
+
+        // 未確認 300 s → 升級成 alarm(既有 BAM 行為)
+        RunS(e, 298);
+        Assert.Equal(AlertPriority.Warning, Alert(e, "cargoHeatingFailure").Priority);
+        RunS(e, 3);
+        var esc = events.Single(x => x.Kind == SimEventKinds.AlertEscalated);
+        Assert.Equal(("cargoHeatingFailure", "warning", "alarm", "unacknowledged"), (esc.ItemId, esc.DataString("from"), esc.DataString("to"), esc.DataString("reason")));
+        Assert.Equal(300.0, esc.DataNumber("after_s")!.Value, 9);
+        Assert.Equal(AlertPriority.Alarm, Alert(e, "cargoHeatingFailure").Priority);
+
+        // 確認後故障不清除:整場以「已確認」留在清單,不再發聲、不再升級
+        Do(e, SimCommand.AlertAcknowledge("cargoHeatingFailure"));
+        RunS(e, 600);
+        a = Alert(e, "cargoHeatingFailure");
+        Assert.Equal(AlertState.ActiveAcknowledged, a.State);
+        Assert.False(a.Audible);
+        Assert.Single(events, x => x.Kind == SimEventKinds.AlertRaised);
+        Assert.Single(events, x => x.Kind == SimEventKinds.AlertEscalated);
+        Assert.DoesNotContain(events, x => x.Kind == SimEventKinds.AlertRectified);
+        var fr = Assert.Single(e.Assessment!.BuildSummary(e.Tick, final: false).FaultResponses);
+        Assert.Equal("cargoHeatingFailure", fr.Fault);
+        Assert.NotNull(fr.AlertAckAtS);
+    }
+
+    [Fact]
+    public void RecordOnlyFaultAlertsSurviveSnapshotRestore()
+    {
+        SimulationEngine Make()
+        {
+            var e = TestData.MinimalEngine("alerts: { escalate_s: 60 }");
+            e.Enqueue(SimCommand.InjectFault(RecordOnlyFaultNames.FireAlarmEngineRoom));
+            e.Enqueue(SimCommand.InjectFault(RecordOnlyFaultNames.CargoHeatingFailure));
+            return e;
+        }
+        var script = new (long, SimCommand)[]
+        {
+            (50 * 20, SimCommand.AlertTransfer(RecordOnlyFaultNames.FireAlarmEngineRoom, AlertStations.PortWing)),
+            (50 * 70, SimCommand.AlertAcknowledge(RecordOnlyFaultNames.CargoHeatingFailure)),
+            (50 * 90, SimCommand.ClearFault(RecordOnlyFaultNames.FireAlarmEngineRoom)),
+        };
+        var reference = Make();
+        EngineDeterminismTests.RunScript(reference, 50 * 120, script);
+        var a = Make();
+        EngineDeterminismTests.RunScript(a, 50 * 35, script);
+        var snap = EngineSnapshot.FromJson(a.CreateSnapshot().ToJson());
+        Assert.Equal(new[] { "fireAlarmEngineRoom", "cargoHeatingFailure" }, snap.Alerts!.Alerts.Select(x => x.Id));
+        var b = TestData.MinimalEngine("alerts: { escalate_s: 60 }");
+        b.Restore(snap);
+        EngineDeterminismTests.RunScript(b, 50 * 85, script.Where(x => x.Item1 >= 50 * 35));
+        Assert.Equal(reference.StateHash, b.StateHash);
+        Assert.Equal(ContractJson.Serialize(reference.BuildState().Alerts), ContractJson.Serialize(b.BuildState().Alerts));
+        // 120 s 時:火警已清除但確認前就解除 → rectifiedUnacknowledged;貨物加熱已確認、仍成立
+        var alerts = reference.BuildState().Alerts!;
+        Assert.Equal(AlertState.RectifiedUnacknowledged, alerts.Single(x => x.Id == "fireAlarmEngineRoom").State);
+        Assert.Equal(AlertState.ActiveAcknowledged, alerts.Single(x => x.Id == "cargoHeatingFailure").State);
+    }
 }

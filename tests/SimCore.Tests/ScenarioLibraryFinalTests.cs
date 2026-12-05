@@ -1,4 +1,5 @@
 using System.Text.Json;
+using SimosaBRM.SimCore.Alerts;
 using SimosaBRM.SimCore.Assessment;
 using SimosaBRM.SimCore.Contracts;
 using SimosaBRM.SimCore.Engine;
@@ -520,6 +521,13 @@ public class ScenarioLibraryFinalTests
         Assert.Equal(new[] { (480.0, "fireAlarmEngineRoom"), (812.0, "mainEngine") }, ev.Where(x => x.Kind == SimEventKinds.FaultInjected).Select(x => (x.T, x.Message!)));
         Assert.Equal(1350.0, T(ev, "fireExtinguished"));
         Assert.Equal(new[] { (1350.0, "mainEngine"), (1350.0, "fireAlarmEngineRoom") }, ev.Where(x => x.Kind == SimEventKinds.FaultCleared).Select(x => (x.T, x.Message!)));
+        // 第三十三輪:機艙火警進中央警報面板 —— 注入後的下一步(+1 tick = 0.02 s;所有故障類警報都是如此)成立 alarm(source fire),
+        // 清除故障的下一步解除;沒有人確認 → rectifiedUnacknowledged 留著等確認
+        var fireAlerts = ev.Where(x => x.ItemId == "fireAlarmEngineRoom" && x.Kind.StartsWith("alert", StringComparison.Ordinal)).Select(x => (Math.Round(x.T, 2), x.Kind, x.DataString("state") ?? "")).ToList();
+        Assert.Equal(new[] { (480.02, SimEventKinds.AlertRaised, "activeUnacknowledged"), (1350.02, SimEventKinds.AlertRectified, "rectifiedUnacknowledged") }, fireAlerts);
+        Assert.Equal(("alarm", "fire"), (ev.Single(x => x.Kind == SimEventKinds.AlertRaised && x.ItemId == "fireAlarmEngineRoom").DataString("priority"), ev.Single(x => x.Kind == SimEventKinds.AlertRaised && x.ItemId == "fireAlarmEngineRoom").DataString("source")));
+        Assert.Equal(AlertState.RectifiedUnacknowledged, e.BuildState().Alerts!.Single(a => a.Id == "fireAlarmEngineRoom").State);
+        Assert.Null(s.FaultResponses.Single(r => r.Fault == "fireAlarmEngineRoom").AlertAckAtS);
         Assert.Equal(600.0, ev.Single(x => x.Kind == TrafficEventKinds.Activated && x.TargetId == "OUT1").T);
         Assert.Equal(1800.0, T(ev, "timeUp"));
         Assert.All(s.Assessment.Required, r => Assert.Equal("missed", r.State));
@@ -544,6 +552,7 @@ public class ScenarioLibraryFinalTests
             {
                 case 20: eng.Enqueue(SimCommand.Acknowledge("checklist")); break;
                 case 260: eng.Enqueue(SimCommand.Acknowledge("notifyCompany", note: "授權大副依 SSP 檢查舵機房限制區並通報 CSO;駕駛台專注引航")); break;
+                case 495: eng.Enqueue(SimCommand.AlertAcknowledge("fireAlarmEngineRoom")); break;   // 第三十三輪:確認中央警報面板的機艙火警
                 case 500: eng.Enqueue(SimCommand.Acknowledge("callMaster", note: "機艙煙感火警")); break;
                 case 530: eng.Enqueue(SimCommand.Acknowledge("notifyEcr", note: "機艙確認火警位置,隨時回報")); break;
                 case 660: eng.Enqueue(SimCommand.Acknowledge("verbal", note: "全船警報;消防隊集合由大副現場指揮,舵工、瞭望、二副留駕駛台")); break;
@@ -559,6 +568,14 @@ public class ScenarioLibraryFinalTests
         Assert.DoesNotContain(ev, x => x.ItemId is "engineStopped" or "musterPrompt");
         Assert.Equal(new[] { "fireAlarmEngineRoom" }, ev.Where(x => x.Kind == SimEventKinds.FaultInjected).Select(x => x.Message!));   // 主機未被停止
         Assert.Equal("telegraphChange", Req(s, "holdSpeedReduction").By);
+        // 警報確認時間自動進故障應變(警報 id = 故障名稱):480 s 注入、約 494 s 確認(腳本第 495 秒送出);清除故障時已確認 → normal(自清單移除)
+        var fr = s.FaultResponses.Single(r => r.Fault == "fireAlarmEngineRoom");
+        var ackT = ev.Single(x => x.Kind == SimEventKinds.AlertAcknowledged && x.ItemId == "fireAlarmEngineRoom").T;
+        Assert.InRange(ackT, 494.0, 495.0);
+        Assert.Equal(ackT, fr.AlertAckAtS!.Value, 9);
+        Assert.Equal(ackT - 480.0, fr.AlertAckDtS!.Value, 9);
+        Assert.Equal((1350.02, "normal"), ev.Where(x => x.Kind == SimEventKinds.AlertRectified && x.ItemId == "fireAlarmEngineRoom").Select(x => (Math.Round(x.T, 2), x.DataString("state")!)).Single());
+        Assert.Null(e.BuildState().Alerts);
         AssertReplays(path!);
     }
 

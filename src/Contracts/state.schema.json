@@ -557,7 +557,7 @@
         "properties": {
           "id": {
             "type": "string",
-            "description": "警報 id:故障類 = 故障名稱(gyroFailure、gpsFailure、echoSounderFailure、logFailure、autopilotFailure、steeringGear、steeringFuOnly、steeringPumpFailure、mainEngine、bowThruster);門檻類 shallowWater、offHeading、headingMonitor;bnwas"
+            "description": "警報 id:故障類 = 故障名稱(gyroFailure、gpsFailure、echoSounderFailure、logFailure、autopilotFailure、steeringGear、steeringFuOnly、steeringPumpFailure、mainEngine、bowThruster;只記錄的故障 fireAlarmEngineRoom、cargoHeatingFailure 也有警報);門檻類 shallowWater、offHeading、headingMonitor;bnwas"
           },
           "number": {
             "type": "integer",
@@ -584,7 +584,7 @@
           },
           "source": {
             "type": "string",
-            "description": "gyro | gnss | echoSounder | log | autopilot | steering | engine | thruster | bnwas"
+            "description": "gyro | gnss | echoSounder | log | autopilot | steering | engine | thruster | bnwas | fire | cargo(fire 機艙火警、cargo 貨物加熱;兩者不能轉移給機控室 ecr)"
           },
           "state": {
             "type": "string",

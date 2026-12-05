@@ -661,6 +661,14 @@ public class ScenarioLibraryLateCourseTests
         Assert.Equal(2, ev.Count(x => x.Kind == SimEventKinds.VoiceScript && x.ItemId == "tideWindowClosing"));
         Assert.Equal(new[] { "cargoHeatingFailure" }, e.BuildState().Faults);       // 只記錄故障已注入(recordOnly)
         Assert.Equal(120.0, ev.Single(x => x.Kind == SimEventKinds.FaultInjected).T);
+        // 第三十三輪:貨物加熱系統故障進中央警報面板 —— 注入後的下一步(+0.02 s)成立 warning(source cargo);沒有人確認 → 300 s(預設 alerts.escalate_s)
+        // 後升級成 alarm;故障整場不清除,警報不解除
+        var heatAlerts = ev.Where(x => x.ItemId == "cargoHeatingFailure" && x.Kind.StartsWith("alert", StringComparison.Ordinal)).Select(x => (Math.Round(x.T, 2), x.Kind)).ToList();
+        Assert.Equal(new[] { (120.02, SimEventKinds.AlertRaised), (420.02, SimEventKinds.AlertEscalated) }, heatAlerts);
+        Assert.Equal(("warning", "cargo"), (ev.Single(x => x.Kind == SimEventKinds.AlertRaised && x.ItemId == "cargoHeatingFailure").DataString("priority"), ev.Single(x => x.Kind == SimEventKinds.AlertRaised && x.ItemId == "cargoHeatingFailure").DataString("source")));
+        var heatAlert = e.BuildState().Alerts!.Single(a => a.Id == "cargoHeatingFailure");
+        Assert.Equal((SimosaBRM.SimCore.Alerts.AlertPriority.Alarm, SimosaBRM.SimCore.Alerts.AlertState.ActiveUnacknowledged, true), (heatAlert.Priority, heatAlert.State, heatAlert.Escalated));
+        Assert.Null(s.FaultResponses.Single(r => r.Fault == "cargoHeatingFailure").AlertAckAtS);
         Assert.Equal(2264.0, T(ev, "arrived"));
         Assert.All(s.Assessment.Required, r => Assert.Equal("missed", r.State));
         Assert.Equal("fail", Band(s, "speed").State);
@@ -686,6 +694,7 @@ public class ScenarioLibraryLateCourseTests
             window ??= FirstT(events, SimEventKinds.TimelineTriggered, "tideWindowClosing");
             if (heating is { } h)
             {
+                if (t == (int)h + 10) eng.Enqueue(SimCommand.AlertAcknowledge("cargoHeatingFailure"));   // 第三十三輪:確認中央警報面板的貨物加熱警報
                 if (t == (int)h + 30) eng.Enqueue(SimCommand.Acknowledge("callMaster", note: "熱油鍋爐跳脫"));
                 if (t == (int)h + 90) eng.Enqueue(SimCommand.Acknowledge("notifyCompany", note: "鍋爐故障、貨溫 150 °C、修復時間不定"));
             }
@@ -703,6 +712,14 @@ public class ScenarioLibraryLateCourseTests
         Assert.All(s.Assessment.Bands, b => Assert.Equal("ok", b.State));
         Assert.Equal("arrived", ev.Single(x => x.Kind == SimEventKinds.ExerciseEnded).ItemId);
         Assert.Equal(100.0, s.Assessment.Score);
+        // 警報確認時間自動進故障應變(第三十三輪):120 s 注入、約 129 s 確認(腳本在觸發後第 10 秒送出);確認後不升級、故障不清除 → 整場以「已確認」留在清單
+        var fr = s.FaultResponses.Single(r => r.Fault == "cargoHeatingFailure");
+        var ackT = ev.Single(x => x.Kind == SimEventKinds.AlertAcknowledged && x.ItemId == "cargoHeatingFailure").T;
+        Assert.InRange(ackT, 129.0, 130.0);
+        Assert.Equal(ackT, fr.AlertAckAtS!.Value, 9);
+        Assert.Equal(ackT - 120.0, fr.AlertAckDtS!.Value, 9);
+        Assert.DoesNotContain(ev, x => x.ItemId == "cargoHeatingFailure" && x.Kind == SimEventKinds.AlertEscalated);
+        Assert.Equal(SimosaBRM.SimCore.Alerts.AlertState.ActiveAcknowledged, e.BuildState().Alerts!.Single(a => a.Id == "cargoHeatingFailure").State);
         AssertReplays(path!);
     }
 }

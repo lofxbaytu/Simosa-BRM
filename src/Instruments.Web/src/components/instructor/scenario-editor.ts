@@ -15,6 +15,7 @@ import { tileStyles } from '../shared.js';
 import { instructorStyles } from './instructor-shared.js';
 import { renderRejection } from './scenario-panel.js';
 import { downloadText } from '../../lib/download.js';
+import { faultKindNote } from '../../lib/instructor-command.js';
 import { loadScenarioSources, loadingLabel, type ScenarioSummary } from '../../lib/scenario.js';
 import { HARD_FAIL_RULE_LABEL } from '../../lib/assessment.js';
 import type { ScenarioLoadRejection } from '../../lib/sim-event.js';
@@ -1029,7 +1030,7 @@ export class ScenarioEditor extends LitElement {
         <input class="f-name" type="text" .value=${f.name} @change=${(e: Event) => this.patchFault({ name: textOf(e) })} />
         <label>故障</label>
         <select class="f-fault full-span" data-value=${f.fault} @change=${(e: Event) => this.patchFault({ fault: textOf(e) })}>
-          ${this.faults.map((x) => html`<option value=${x.name}>${x.name} ${x.label}${x.modelled ? '' : '(只記錄)'}</option>`)}
+          ${this.faults.map((x) => html`<option value=${x.name}>${x.name} ${x.label}${faultKindNote(x)}</option>`)}
         </select>
         ${def?.effect ? html`<div class="full hint">${def.effect}</div>` : nothing}
         <label>觸發</label>

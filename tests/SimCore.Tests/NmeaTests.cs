@@ -139,7 +139,8 @@ public class NmeaTests
     [Fact]
     public void AlcSplitsEntriesIntoSentencesWithinLengthLimit()
     {
-        // 無警報:一句 0 項(4 欄);14 個警報(整個目錄)→ 每句 ≤ 4 項 → 4 句(01/04…04/04),每句 ≤ 82 字、欄位數 4 + 4n
+        // 無警報:一句 0 項(4 欄);16 個警報(整個目錄;第三十三輪追加 015 機艙火警、016 貨物加熱系統故障)→ 每句 ≤ 4 項
+        // → 4 句(01/04…04/04,每句 4 項;14 個時最後一句是 2 項),每句 ≤ 82 字、欄位數 4 + 4n
         var empty = NmeaEncoder.Alc(Array.Empty<(int, int)>(), 0);
         Assert.Single(empty);
         Assert.Equal("$IIALC,01,01,00,0*" + NmeaSentence.Checksum("IIALC,01,01,00,0"), empty[0]);
@@ -158,9 +159,11 @@ public class NmeaTests
             for (var k = 0; k < n; k++) Assert.Equal(("SIM", "1", "99"), (f[4 + 4 * k], f[6 + 4 * k], f[7 + 4 * k]));
             totalEntries += n;
         }
-        Assert.Equal(14, totalEntries);
+        Assert.Equal(16, totalEntries);
         Assert.Equal(new[] { "001", "002", "003", "004" }, Enumerable.Range(0, 4).Select(k => Split(alc[0]).Fields[5 + 4 * k]));
-        Assert.Equal(new[] { "013", "014" }, Enumerable.Range(0, 2).Select(k => Split(alc[3]).Fields[5 + 4 * k]));
+        Assert.Equal(new[] { "013", "014", "015", "016" }, Enumerable.Range(0, 4).Select(k => Split(alc[3]).Fields[5 + 4 * k]));
+        // 最長的一句(4 項、識別碼與修訂都是 3 / 2 位)仍 ≤ 82 字
+        Assert.All(alc, line => Assert.Equal(4, int.Parse(Split(line).Fields[3])));
         Assert.Equal("$IIALC,01,01,05,1,SIM,011,1,2*" + NmeaSentence.Checksum("IIALC,01,01,05,1,SIM,011,1,2"), NmeaEncoder.Alc(new[] { (11, 2) }, 5)[0]);
     }
 

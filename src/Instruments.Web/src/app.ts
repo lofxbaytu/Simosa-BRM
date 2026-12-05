@@ -185,7 +185,8 @@ export class BrmApp extends LitElement {
         border-radius: 4px;
         padding: 1px 6px;
       }
-      /* 核心位址:寬度 ≤ 1500 px 時不另外顯示(位址仍在連線狀態徽章的 title),讓故障 / 警報徽章多的時候 header 少折一行 */
+      /* 核心位址:寬度 ≤ 1500 px 時不另外顯示(位址仍在連線狀態徽章的 title),讓警報等徽章多的時候 header 少折一行
+         (第三十三輪起頁首不再有故障徽章,見 render) */
       @media (max-width: 1500px) {
         header .ws-url {
           display: none;
@@ -633,7 +634,10 @@ export class BrmApp extends LitElement {
     const s = this.shipState;
     const cfg = this.config;
     const flags = s.flags ?? {};
-    const faults = s.faults ?? [];
+    // 頁首不顯示 state.faults(注入中的故障名稱;第三十三輪,使用者 2026-12-05 決定「學員駕駛台都不顯示」):
+    // 像 gyroDrift 這種沒有警報、要學員自己發現的故障,徽章等於先把答案告訴學員。故障造成的儀器指示(警報面板的 BAM 警報、
+    // 無效的讀數、艏側推不可用)照舊;注入中的故障在教官站看(頁首徽章、故障面板「現行 n」、感測器真值面板「現行故障」)。
+    // 這不是保密機制:faults 照舊在狀態訊息裡(契約不動),只是學員畫面不畫。
     const pillClass = this.stale ? 'stale' : this.status;
     const pillText = this.stale ? '資料逾時' : STATUS_LABEL[this.status];
     const counts = alertCounts(s.alerts);
@@ -649,7 +653,6 @@ export class BrmApp extends LitElement {
         <div class="alarms">
           ${flags.aground ? html`<span class="alarm">擱淺</span>` : nothing}
           ${flags.collision ? html`<span class="alarm">碰撞</span>` : nothing}
-          ${faults.map((f) => html`<span class="alarm">故障:${f}</span>`)}
           ${s.visibility_nm !== undefined && s.visibility_nm < 2 ? html`<span class="warning">能見度 ${s.visibility_nm.toFixed(1)} nm</span>` : nothing}
           ${this.issues.length > 0 ? html`<span class="warning" title=${this.issues.join(', ')}>資料可疑 ${this.issues.length}</span>` : nothing}
           ${counts.unacknowledged > 0 ? html`<span class="alert-badge ${counts.highestUnacknowledged === 'warning' || counts.highestUnacknowledged === 'caution' ? 'warning' : ''}" title="中央警報面板:需確認的警報">警報未確認 ${counts.unacknowledged}</span>` : nothing}

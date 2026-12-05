@@ -40,7 +40,7 @@ public enum AlertState
 /// <summary>警報定義:id(故障類警報與故障名稱相同)、NMEA ALR 編號(000–999)、預設優先序與類別、來源設備、中文顯示文字、NMEA 英文文字(ASCII)。</summary>
 public sealed record AlertDefinition(string Id, int Number, AlertPriority Priority, AlertCategory Category, string Source, string Text, string NmeaText);
 
-/// <summary>門檻類與系統類警報 id(故障類警報 id = 故障名稱,見 <see cref="FaultNames"/>)。</summary>
+/// <summary>門檻類與系統類警報 id(故障類警報 id = 故障名稱,見 <see cref="FaultNames"/> 與 <see cref="RecordOnlyFaultNames"/>)。</summary>
 public static class AlertIds
 {
     /// <summary>測深儀淺水警報(指示龍骨下水深 &lt; alerts.shallowWater_m)</summary>
@@ -96,6 +96,11 @@ public static class AlertCatalogue
         new(AlertIds.OffHeading, 12, AlertPriority.Alarm, AlertCategory.A, "autopilot", "自動舵偏航警報", "OFF HEADING"),
         new(AlertIds.HeadingMonitor, 13, AlertPriority.Warning, AlertCategory.A, "gyro", "航向監視:電羅經與磁羅經差異", "HEADING MONITOR DEVIATION"),
         new(AlertIds.Bnwas, 14, AlertPriority.Caution, AlertCategory.B, "bnwas", "BNWAS 值班警報", "BNWAS WATCH ALARM"),
+        // 第三十三輪:兩種只記錄的故障在尾端追加(既有 14 筆的順序與編號不動)。id = 故障名稱,條件走 AlertManager 的預設分支(faults[] 含此名稱)。
+        // 機艙火警是火警偵測系統的煙感警報(fire detection alarm):IMO Code on Alerts and Indicators 列為 alarm;
+        // emergencyAlarm 留給召集全船的火警 / 全船警報訊號(general alarm;本版沒有),見 docs/design/sensors-alerts.md 第 3.1 節。
+        new(RecordOnlyFaultNames.FireAlarmEngineRoom, 15, AlertPriority.Alarm, AlertCategory.B, "fire", "機艙火警", "ENGINE ROOM FIRE ALARM"),
+        new(RecordOnlyFaultNames.CargoHeatingFailure, 16, AlertPriority.Warning, AlertCategory.B, "cargo", "貨物加熱系統故障", "CARGO HEATING FAILURE"),
     };
 
     private static readonly Dictionary<string, AlertDefinition> ById = All.ToDictionary(d => d.Id, StringComparer.Ordinal);
@@ -107,12 +112,12 @@ public static class AlertCatalogue
     /// <summary>有聲響的優先序(caution 只有視覺)。</summary>
     public static bool IsAudible(AlertPriority p) => p is AlertPriority.EmergencyAlarm or AlertPriority.Alarm or AlertPriority.Warning;
 
-    /// <summary>可轉到機控室的來源設備(機艙類:主機、側推、舵機)</summary>
+    /// <summary>可轉到機控室的來源設備(機艙類:主機、側推、舵機)。火警(fire)與貨物(cargo)不在此列:要留在駕駛台處理(第三十三輪)</summary>
     private static readonly string[] EcrSources = { "engine", "thruster", "steering" };
 
     /// <summary>
     /// 可轉移責任的目的站(MSC.302(87) 第 7.3 節:只有在接收站能處理時才可轉移):BNWAS 不可轉移(MSC.128 要求在駕駛台);
-    /// 機艙類來源(engine/thruster/steering)可轉到任一站含 ecr;其他(導航感測器、門檻類 Category A)只能在駕駛台三站之間轉移。
+    /// 機艙類來源(engine/thruster/steering)可轉到任一站含 ecr;其他(導航感測器、門檻類 Category A、火警 fire、貨物 cargo)只能在駕駛台三站之間轉移。
     /// </summary>
     public static IReadOnlyList<string> TransferTargets(AlertDefinition d)
         => d.Id == AlertIds.Bnwas ? Array.Empty<string>() : Array.IndexOf(EcrSources, d.Source) >= 0 ? AlertStations.All : AlertStations.BridgeStations;

@@ -77,6 +77,9 @@ export const ALERT_SOURCE_LABEL: Readonly<Record<string, string>> = {
   engine: '主機',
   thruster: '側推',
   bnwas: 'BNWAS',
+  // 第三十三輪:只記錄的故障也有警報(機艙火警、貨物加熱系統故障);兩者不能轉移給機控室(不在 ECR_SOURCES)
+  fire: '火警',
+  cargo: '貨物',
 };
 
 /** 警報目錄(設計文件第 3.1 節 AlertCatalogue.All;固定順序 = ALR 編號)。示範模式與預設文字使用。 */
@@ -104,6 +107,9 @@ export const ALERT_CATALOGUE: readonly AlertCatalogueEntry[] = [
   { id: 'offHeading', number: 12, priority: 'alarm', category: 'A', source: 'autopilot', text: '偏航警報' },
   { id: 'headingMonitor', number: 13, priority: 'warning', category: 'A', source: 'gyro', text: '航向監視' },
   { id: 'bnwas', number: 14, priority: 'caution', category: 'B', source: 'bnwas', text: 'BNWAS 值班警報' },
+  // 第三十三輪在尾端追加(既有 14 筆的順序與編號不動):fault-catalogue.json 的 modelled = false 但有 alert 的兩種故障
+  { id: 'fireAlarmEngineRoom', number: 15, priority: 'alarm', category: 'B', source: 'fire', text: '機艙火警' },
+  { id: 'cargoHeatingFailure', number: 16, priority: 'warning', category: 'B', source: 'cargo', text: '貨物加熱系統故障' },
 ];
 
 /** 核心未給 text 時的預設文字。 */

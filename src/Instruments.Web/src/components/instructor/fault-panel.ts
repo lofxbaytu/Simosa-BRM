@@ -7,7 +7,7 @@ import { LitElement, html, css, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { dispatchCommand, tileStyles } from '../shared.js';
 import { instructorStyles } from './instructor-shared.js';
-import { clearFaultCommand, faultCatalogue, injectFaultCommand, type FaultDefinition } from '../../lib/instructor-command.js';
+import { alertNoun, clearFaultCommand, faultCatalogue, injectFaultCommand, type FaultDefinition } from '../../lib/instructor-command.js';
 
 @customElement('brm-fault-panel')
 export class FaultPanel extends LitElement {
@@ -147,7 +147,7 @@ export class FaultPanel extends LitElement {
           ? html`<div class="custom">
               <select aria-label="其他故障(僅記錄)" .value=${this.other} @change=${(e: Event) => (this.other = (e.target as HTMLSelectElement).value)}>
                 <option value="">其他故障(僅記錄)…</option>
-                ${others.map((f) => html`<option value=${f.name}>${f.label}${f.exercise ? `(${f.exercise})` : ''}</option>`)}
+                ${others.map((f) => html`<option value=${f.name}>${f.label}${f.exercise ? `(${f.exercise})` : ''}${f.alert ? ` · ${alertNoun(f.alert)}` : ''}</option>`)}
               </select>
               <button class="inject-other" ?disabled=${!this.other} @click=${() => this.inject(this.other)}>注入</button>
             </div>`
@@ -181,7 +181,7 @@ export class FaultPanel extends LitElement {
               <div class="btn-row"><button class="clear-all" @click=${this.clearAll}>全部清除</button></div>
             </div>`
           : nothing}
-        <div class="hint">${src};「僅記錄」= 核心只記錄與廣播,不改變行為</div>
+        <div class="hint">${src};「僅記錄」= 核心只記錄與廣播,不改變行為(選單裡標「警報 / 警告」者另在駕駛台警報面板成立 BAM 警報)</div>
       </div>
     `;
   }

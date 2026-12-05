@@ -127,11 +127,40 @@ public class SensorAlertContractsTests
             Assert.NotNull(def);
             Assert.Equal(ContractJson.EnumName(def!.Priority), f.GetProperty("alert").GetString());
         }
-        // 每個故障類警報都在目錄中標示 alert
-        foreach (var d in AlertCatalogue.All.Where(d => FaultNames.Modelled.Contains(d.Id)))
-            Assert.Contains(faults, f => f.GetProperty("name").GetString() == d.Id && f.TryGetProperty("alert", out _));
+        // 每個故障類警報都在目錄中標示 alert(含只記錄但有警報的 fireAlarmEngineRoom、cargoHeatingFailure;第三十三輪)
+        var faultAlertIds = AlertCatalogue.All.Where(d => faults.Any(f => f.GetProperty("name").GetString() == d.Id)).Select(d => d.Id).ToList();
+        Assert.Contains(RecordOnlyFaultNames.FireAlarmEngineRoom, faultAlertIds);
+        Assert.Contains(RecordOnlyFaultNames.CargoHeatingFailure, faultAlertIds);
+        foreach (var id in faultAlertIds)
+            Assert.Contains(faults, f => f.GetProperty("name").GetString() == id && f.TryGetProperty("alert", out _));
+        // 有 alert 但 modelled = false 的只有這兩種(核心只依 faults[] 成立警報,不改變其他行為);情境以 recordOnly 注入
+        Assert.Equal(new[] { RecordOnlyFaultNames.FireAlarmEngineRoom, RecordOnlyFaultNames.CargoHeatingFailure },
+            faults.Where(f => f.TryGetProperty("alert", out _) && !f.GetProperty("modelled").GetBoolean()).Select(f => f.GetProperty("name").GetString()));
+        Assert.DoesNotContain(RecordOnlyFaultNames.FireAlarmEngineRoom, FaultNames.Modelled);
+        Assert.DoesNotContain(RecordOnlyFaultNames.CargoHeatingFailure, FaultNames.Modelled);
         // NMEA 文字為 ASCII、編號唯一
         Assert.All(AlertCatalogue.All, d => Assert.True(d.NmeaText.All(c => c >= 0x20 && c < 0x7F)));
         Assert.Equal(AlertCatalogue.All.Length, AlertCatalogue.All.Select(d => d.Number).Distinct().Count());
+    }
+
+    [Fact]
+    public void AlertCatalogueOrderIsStableAndNewEntriesAreAppended()
+    {
+        // 目錄順序 = 評估順序與 NMEA 編號:既有 14 筆不動,第三十三輪的兩筆在尾端(15、16)
+        Assert.Equal(new[]
+        {
+            ("gyroFailure", 1), ("gpsFailure", 2), ("echoSounderFailure", 3), ("logFailure", 4), ("autopilotFailure", 5), ("steeringGear", 6),
+            ("steeringFuOnly", 7), ("steeringPumpFailure", 8), ("mainEngine", 9), ("bowThruster", 10), ("shallowWater", 11), ("offHeading", 12),
+            ("headingMonitor", 13), ("bnwas", 14), ("fireAlarmEngineRoom", 15), ("cargoHeatingFailure", 16),
+        }, AlertCatalogue.All.Select(d => (d.Id, d.Number)));
+        var fire = AlertCatalogue.Find(RecordOnlyFaultNames.FireAlarmEngineRoom)!;
+        Assert.Equal((AlertPriority.Alarm, AlertCategory.B, "fire", "機艙火警", "ENGINE ROOM FIRE ALARM"), (fire.Priority, fire.Category, fire.Source, fire.Text, fire.NmeaText));
+        var cargo = AlertCatalogue.Find(RecordOnlyFaultNames.CargoHeatingFailure)!;
+        Assert.Equal((AlertPriority.Warning, AlertCategory.B, "cargo", "貨物加熱系統故障", "CARGO HEATING FAILURE"), (cargo.Priority, cargo.Category, cargo.Source, cargo.Text, cargo.NmeaText));
+        // 不能轉移給機控室:火警與貨物警報留在駕駛台(只在駕駛台三站之間)
+        Assert.Equal(AlertStations.BridgeStations, AlertCatalogue.TransferTargets(fire));
+        Assert.Equal(AlertStations.BridgeStations, AlertCatalogue.TransferTargets(cargo));
+        Assert.False(AlertCatalogue.CanTransfer(fire, AlertStations.Ecr));
+        Assert.False(AlertCatalogue.CanTransfer(cargo, AlertStations.Ecr));
     }
 }
