@@ -1140,8 +1140,9 @@ E20 在 4 倍速 45 s 內沒有進入階段而沒有量(E13 的 waiting、E09 �
   - 按「開」時設定航向一律取現在的電羅經航向,未接上時調的設定航向不會送出(保留未接上時調的航向是行為變更,沒有做)。
 
 - **學員駕駛台不顯示故障名稱、只記錄故障的警報(第三十三輪;第 2.1 節,`sensors-alerts.md` 第 3.1 節)**:
-  - ecdisFreeze、ecdisAlarmFlood、aisFailure 在學員端目前**沒有任何指示**(只記錄的故障,儀器沒有反應;頁首徽章拿掉之後,學員完全看不到),
-    要等之後的輪次在 ECDIS / AIS 做出反應(後續佇列第三十四輪)。gyroDrift 照設計沒有警報,學員要靠比對磁羅經發現。
+  - ~~ecdisFreeze、ecdisAlarmFlood、aisFailure 在學員端沒有任何指示~~:第三十四輪起 ECDIS 頁依 `state.faults` 反應(警報氾濫 = 本地警報清單 180 s 假警報發作、
+    畫面凍結 = 停止套用新狀態且不提示、自船 AIS 失效 = 不顯示 AIS 目標 +「AIS 無資料」;`ecdis-lite.md` 第 6.1 節),雷達服務與 NMEA 閘道也對 aisFailure 反應。
+    限制見 `ecdis-lite.md` 第 9 節(凍結只在 ECDIS 頁、駕駛台與雷達照常;每個頁面各自計算發作)。gyroDrift 照設計沒有警報,學員要靠比對磁羅經發現。
   - 機艙火警(alarm)與貨物加熱系統故障(warning)的優先序與類別 B 是依 IMO 文件歸類所做的選擇,未經船上或課程負責人確認。
   - Windows(Edge / WebView2、微軟正黑體)沒有實測:1280×720 的「貨物加熱系統故障」警報列在 Linux 的兩種字型下標題一行、meta 沒有截斷,
     Windows 字寬較大時是否仍一行未確認;頁首拿掉故障徽章後的行數(E09 失電後一行)也只在 Linux 量過。

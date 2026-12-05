@@ -7,7 +7,7 @@
 | `index.html` | 駕駛台儀器與操船台(規劃書第 7 章第一版 conning 顯示與操船台);船上筆電以瀏覽器全螢幕顯示,或以 WebView2 殼 `src/Shell.WebView2`(`start-ship-laptop.ps1 -Shell`;kiosk,docs/ops/安裝與啟動.md 第 4.5 節)顯示 |
 | `instructor.html` | 教官站(第 9.1 節;訪船船長直連時用)、船上簡化教官模式(`?mode=simple`)與重播檢視(`?mode=replay`,第 9.2 節講評站雛型),見下方「教官站」一節 |
 | `report.html` | 講評報告、行為標記評估表、個人訓練紀錄、課程班次紀錄與教官/證書(第 8.2、8.4、9.1、9.2 節;列印 / 另存 PDF、JSON/CSV 匯出),見下方「講評報告頁」一節 |
-| `ecdis.html` | 簡化 ECDIS(第 7.2 節 ECDIS 列;自建、顯示用、非型式認可、無 ENC):示意幾何底圖、S-52 風格水深著色與安全等深線、情境航線監控、AIS 目標 CPA/TCPA、EBL/VRM、頁面本地警報、GNSS 失效 DR 標示;唯讀、不送核心指令;設計 `docs/design/ecdis-lite.md` |
+| `ecdis.html` | 簡化 ECDIS(第 7.2 節 ECDIS 列;自建、顯示用、非型式認可、無 ENC):示意幾何底圖、S-52 風格水深著色與安全等深線、情境航線監控、AIS 目標 CPA/TCPA、EBL/VRM、頁面本地警報、GNSS 失效 DR 標示、只記錄故障(警報氾濫、畫面凍結、自船 AIS 失效)的表現;唯讀、不送核心指令;設計 `docs/design/ecdis-lite.md` |
 
 技術:Vite + TypeScript(strict)+ Lit 3;pnpm;Node.js 22。**不使用** `@oicl/openbridge-webcomponents`(授權待核,規劃書附錄 C),所有元件與 CSS 自寫,配色參考 OpenBridge 設計指南的日/黃昏/夜三種主題;紅色只用於警報。字型只用系統字型(船上離線)。
 
@@ -341,6 +341,7 @@ C# SimCore 的感測器故障層、警報管理(MSC.302(87))與 BNWAS(MSC.128(75
 - **聲響**(`src/lib/alert-sound.ts`):依 `audible` 警報的最高優先序以 Web Audio 發短嗶聲(緊急警報連續、alarm 三短聲每 2 s、warning 兩短聲每 6 s、caution 無聲);核心靜音後 `audible` 變 false 即停。瀏覽器要求互動後才可發聲,第一次點擊/按鍵才建立 AudioContext。面板的「聲響 開/關」是本頁設定(預設開,存 localStorage `simosa-brm.instruments.alertSound`),不送核心。
 - 標題列顯示「警報未確認 n」與「BNWAS 第 n 階段」(第 2 階段以上)。
 - 只記錄、但有警報的故障(第三十三輪):教官注入 `fireAlarmEngineRoom`(E19)時警報面板出現 alarm「機艙火警」(015,來源「火警」)、`cargoHeatingFailure`(E21)時出現 warning「貨物加熱系統故障」(016,來源「貨物」);兩者的轉移選單沒有「機控室」。目錄在 `src/lib/alerts.ts` 的 `ALERT_CATALOGUE`(與 `src/SimCore/Alerts/AlertCatalogue.cs` 同順序,vitest 比對),示範模式注入時同樣成立。
+- 只記錄、在 ECDIS 頁有表現的故障(第三十四輪;`docs/design/ecdis-lite.md` 第 6.1 節):`ecdisAlarmFlood` 在 ECDIS 頁本地警報清單產生一段 180 s 的假警報發作(12 筆,與真實條件同格式,成立 12 s、消失 8 s 交錯;清除故障時立即解除;情境再注入同一故障時重新開始一段)、`ecdisFreeze` 使 ECDIS 頁停止套用新狀態(連線燈照常「已連線」、不顯示逾時或凍結,本地操作與確認既有警報仍可;清除後恢復)、`aisFailure` 使 ECDIS 頁不顯示任何 AIS 目標(不退回真值)並在頂列顯示「AIS 無資料」與本地警告一筆(雷達服務的 AIS 報告為空、NMEA 閘道停送 VDO/VDM)。畫面不顯示故障名稱;教官站的 ECDIS 鏡像(同一頁面)表現相同。駕駛台頁(`index.html`)對這三種故障沒有變化。
 - conning 條依 `sensors.*Valid` 標「無效」並淡化保持的最後值:HDG(電羅經)、STW / SOG / COG(計程儀 / GNSS)、UKC(測深儀,無效時不觸發 UKC 警報)、LAT/LON(GNSS 無效)。
 - 自動舵面板(第三十二輪起跟著核心):開 / 關、設定航向、ROT 限制顯示核心 `state.autopilot` 的值 —— 情境時間表或教官站接上的自動舵在面板上就是「開」與核心的設定航向,核心脫開(`autopilotTripped`)或教官站關閉時面板跟著關;本頁按下開關、±1/±10、ROT 限制後送出指令,核心在 2 s 內回報前面板先顯示送出的值(避免來回跳動),2 s 內沒有回報就回到核心的值;核心在這期間脫開(`available = false`,電羅經 / 自動舵失效)或拒絕指令(`commandRejected`,例如應急操舵中要求接上)時立即以核心為準(舵輪不被鎖住)。未開啟時可先調 ROT 限制,按「開」時一起送出;按「開」時設定航向一律取現在的電羅經航向(避免瞬間大轉向;未開啟時調的設定航向不會送出),接上後再調。`autopilot.available = false` 時「自動舵 不可用」並停用開啟。conning 條「設定」也依 `state.autopilot`(核心沒有 `autopilot` 欄位時,例如 Python 參考伺服器,沿用本頁送出的值)。
 

@@ -7,7 +7,7 @@
 # 故障/干擾模組:教官從 E07(舵機)、E08(電羅經)、E09(全船失電)、E15(干擾)中選 2 項,以手動時間表項目 injectE07 / injectE08 / injectE09 / injectE15
 #   (教官站「注入 X」手動鈕)注入;各模組的後續(機艙提示、應急發電機、主機恢復、電羅經失效、干擾序列)以「自注入起算」的時間表項目自動進行。
 #   建議注入時機:E15、E08 於港外段(OUTER 前),E09 於 OUTER 後(距泊位約 1.3 nm,同 E09 設定),E07 於口門後的港內航道。
-#   只記錄故障(blackout、radarFailure、ecdisAlarmFlood)以 injectFault recordOnly: true 注入(儀器端反應、核心行為不變、--validate 不警告)。
+#   只記錄故障(blackout、radarFailure、ecdisAlarmFlood)以 injectFault recordOnly: true 注入(儀器端依 state.faults 反應:雷達服務停止 X 頻、ECDIS 頁警報清單發作;核心行為不變、--validate 不警告)。
 # 模組組合互動(docs/design/scenario-library.md 第 19 節「收尾審查修正」):E07+E09 共用 steeringGear — E07 卡舵未經應急操舵處理時,E09 應急發電機供電
 #   不解除卡舵(e09EmergencyPowerSteeringJammed);E08+E09 共用 gyroFailure — E08 完全失效時電羅經已因 E09 失效則不重複注入(e08GyroFailMasked,
 #   E08 失效階段必要事件不適用),e09InstrumentsRestored 一併清除 gyroDrift。
@@ -365,7 +365,7 @@ timeline:
     name: E15 干擾 4 — ECDIS 警報氾濫
     when: { type: time, atLeast: 360, since: { event: timelineTriggered, itemId: injectE15 } }
     actions:
-      - injectFault: { name: ecdisAlarmFlood, recordOnly: true }   # 只記錄:儀器端警報清單氾濫
+      - injectFault: { name: ecdisAlarmFlood, recordOnly: true }   # 只記錄:ECDIS 頁本地警報清單發作一次(180 s;docs/design/ecdis-lite.md 第 6.1 節)
       - message: { to: all, text: "ECDIS 警報:安全等深線、偏航、區域進入、AIS 目標遺失……(警報氾濫)", severity: alarm }
       - message: { to: instructor, text: "警報氾濫:觀察是否指派專人處理(acknowledge verbal 或 report)而不忽略航跡偏差", severity: warning }
   - id: e15AlarmRepeat

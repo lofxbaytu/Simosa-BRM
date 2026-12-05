@@ -211,6 +211,13 @@ export class EcdisStore {
   displayFrozen = false;
   /** 警報氾濫發作起點(模擬秒;null = 不在故障中) */
   floodStart_t: number | null = null;
+  /**
+   * 警報氾濫的時間標記(依 t 由小到大):start = 發作起點(收到的 faultInjected 事件時間,或沒有事件時第一次看到故障的 state.t),
+   * end = 看到故障不在的第一筆 state.t。發作起點 = 不晚於 state.t 的最後一筆標記為 start 時的該時間(最後一筆是 end 或沒有 → 以 state.t 新開一段)。
+   * 倒帶時捨去晚於倒帶後時間的標記(時間表到時核心會再送注入事件),所以倒帶不會多出時間表上沒有的發作,
+   * 倒回發作中途時接續原本的節奏(審查 R34-REV-1)。換情境/換船時清空。
+   */
+  private floodMarks: Array<{ t: number; start: boolean }> = [];
 
   constructor(options: EcdisStoreOptions = {}) {
     this.scenarioProvider = options.scenarios ?? null;
@@ -243,7 +250,29 @@ export class EcdisStore {
     const ev = eventFromFrame(f);
     if (ev && (ev.kind === 'cpaAlarm' || ev.kind === 'cpaClear')) this.cpaTracker.apply(ev);
     // 警報氾濫:注入事件的時間為發作起點(故障已成立時再注入一次,alreadyActive,也重新開始一段發作)
-    if (ev && ev.kind === 'faultInjected' && ev.data?.['fault'] === FLOOD_FAULT && Number.isFinite(ev.t)) this.floodStart_t = ev.t;
+    if (ev && ev.kind === 'faultInjected' && ev.data?.['fault'] === FLOOD_FAULT && Number.isFinite(ev.t)) {
+      this.addFloodMark(ev.t, true);
+      this.floodStart_t = ev.t;
+    }
+  }
+
+  /** 加一筆警報氾濫標記(保持依 t 由小到大;同一時間以後到者為準;最多保留最近 64 筆)。 */
+  private addFloodMark(t: number, start: boolean): void {
+    const same = this.floodMarks.findIndex((m) => m.t === t);
+    if (same >= 0) {
+      this.floodMarks[same] = { t, start };
+      return;
+    }
+    let i = this.floodMarks.length;
+    while (i > 0 && this.floodMarks[i - 1]!.t > t) i--;
+    this.floodMarks.splice(i, 0, { t, start });
+    if (this.floodMarks.length > 64) this.floodMarks.splice(0, this.floodMarks.length - 64);
+  }
+
+  /** 不晚於 t 的最後一筆警報氾濫標記(沒有 → null)。 */
+  private floodMarkAtOrBefore(t: number): { t: number; start: boolean } | null {
+    for (let i = this.floodMarks.length - 1; i >= 0; i--) if (this.floodMarks[i]!.t <= t) return this.floodMarks[i]!;
+    return null;
   }
 
   attach(source: SimSource): void {
@@ -289,19 +318,32 @@ export class EcdisStore {
       return;
     }
     this.displayFrozen = freeze;
+    // 換情境/換船:警報氾濫的時間標記屬於舊情境,清空
+    if (prev && ((state.scenario?.id ?? '') !== (prev.scenario?.id ?? '') || state.shipId !== prev.shipId)) this.floodMarks = [];
     if (prev && state.t < prev.t) {
-      // 重設/倒帶:清航跡與警報,航線監控重來;警報氾濫的發作起點改由之後第一次看到故障的時間決定
+      // 重設/倒帶:清航跡與警報,航線監控重來(既有邏輯);
+      // 警報氾濫:捨去晚於倒帶後時間的標記,起點改取不晚於 state.t 的最後一筆 —— 倒帶不重新發作,倒回發作中途時接續原本的節奏
       this.trail.clear();
       this.alarms.clear();
       this.cpaTracker.clear();
       this.routeMonitor = null;
+      this.floodMarks = this.floodMarks.filter((m) => m.t <= state.t);
       this.floodStart_t = null;
     }
-    // 警報氾濫:故障成立而沒有收到注入事件(頁面在故障成立後才開啟/重新整理、倒帶)→ 以第一次看到的 state.t 為起點;
-    // 故障不在 → 結束(清除故障時假條件立刻全部解除);事件比含故障的狀態早到(state.t < 起點)時保留
+    // 警報氾濫:起點 = 不晚於 state.t 的最後一筆標記(start);沒有標記或最後一筆是 end(頁面在故障成立後才開啟/重新整理、
+    // 斷線期間清除後又注入,沒收到事件)→ 以這筆 state.t 為起點並記為 start。
+    // 故障不在 → 記一筆 end 並結束(清除故障時假條件立刻全部解除);事件比含故障的狀態早到(state.t < 起點)時保留起點
     if (hasFault(state.faults, FLOOD_FAULT)) {
-      if (this.floodStart_t === null) this.floodStart_t = state.t;
-    } else if (this.floodStart_t !== null && state.t >= this.floodStart_t) this.floodStart_t = null;
+      const last = this.floodMarkAtOrBefore(state.t);
+      if (last?.start) this.floodStart_t = last.t;
+      else {
+        this.floodStart_t = state.t;
+        this.addFloodMark(state.t, true);
+      }
+    } else {
+      if (this.floodMarkAtOrBefore(state.t)?.start) this.addFloodMark(state.t, false);
+      if (this.floodStart_t !== null && state.t >= this.floodStart_t) this.floodStart_t = null;
+    }
     const floodTe_s = hasFault(state.faults, FLOOD_FAULT) && this.floodStart_t !== null ? state.t - this.floodStart_t : null;
     this.state = state;
     // 底圖只在情境/船/裝載改變,或狀態首次帶有經緯度(可反推原點)時重建;不逐幀重建

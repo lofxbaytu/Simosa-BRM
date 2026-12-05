@@ -315,6 +315,13 @@ ALC 只列現行(非 normal)的警報,每句最多 4 項:目錄 16 個警報(第
 自船 VDO 的船名/呼號/IMO 取 particulars,船型 80(油輪;FSB1/FSB2 為瀝青船),天線視為船舯、吃水取 `state.draft` 最大者;OpenCPN 須把該 MMSI 標為 Own ship
 (`config/opencpn/README.md`)。ROT(TI)不受電羅經故障影響。
 
+**自船 AIS 失效**(只記錄故障 `aisFailure`;第三十四輪):核心不改狀態,閘道依 `state.faults`(`e.BuildState()`,與其他句型同一份狀態)與
+`NmeaGateway.AisFailureFaults`(預設 `["aisFailure"]`,空集合 = 關閉)在故障期間**停送他船 `!AIVDM` 與自船 `!AIVDO`**,其他句子(TTM、HDT/THS、
+GGA/RMC/VTG、VBW、DPT、ALR/ALF/ALC…)與沒有故障時逐句相同(`NmeaAisFailureTests`)。外接的 OpenCPN 上 AIS 目標依其自身的逾時設定消失
+(OpenCPN 的 AIS 目標逾時與「遺失」判定由 OpenCPN 決定,沒有實機測試);雷達的 TTM 照送,所以 ARPA 目標仍在。清除後依原排程恢復:位置報告
+在下一個 10 s 排程點,**類型 5 靜態資料要到下一個 6 分鐘排程點才再送**(OpenCPN 已有該 MMSI 的靜態資料時不影響;在故障期間才第一次接上的
+OpenCPN 會有一段時間只顯示 MMSI 沒有船名)。
+
 ## 7. E08 情境(`data/scenarios/E08_gyro_failure.yaml`)
 
 夜間彰化外海沿岸北上(FSB1 滿載 11 kn、自動舵 029°、BNWAS on 休眠 540 s、偏航警報 10°、淺水警報 5 m;航向監視關閉以符合「漂移無警報」)。

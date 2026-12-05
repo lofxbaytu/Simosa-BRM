@@ -122,18 +122,18 @@ timeline:
 | 名稱 | 第 7.2 節儀器/故障 | 引擎行為 | 練習 |
 |---|---|---|---|
 | `steeringGear` | 舵卡在固定角 | modelled(舵角停在目前值) | E07 |
-| `steeringFuOnly` *(新,只記錄)* | FU 失效只剩 NFU | 只記錄(第一版) | E07 |
-| `steeringPumpFailure` *(新)* | 舵機泵失效(舵速減半) | 只記錄(第一版;後續 ActuatorModel 加半速) | E07 |
+| `steeringFuOnly` | FU 失效只剩 NFU | modelled(fu 與自動舵模式下舵停在原處) | E07 |
+| `steeringPumpFailure` | 舵機泵失效(舵速減半) | modelled(舵機速率減半) | E07 |
 | `mainEngine` | 主機停車 | modelled | E09/E10 |
-| `engineStartFailure` *(新)* | 起動失敗 | 只記錄 | E14 |
+| `engineStartFailure` | 起動失敗 / 延遲 | modelled | E14 |
 | `bowThruster` | 側推失效 | modelled | F02 |
-| `gyroDrift`、`gyroFreeze`、`gyroFailure` | 電羅經漂移/凍結/失效 | 只記錄 | E08 |
-| `autopilotFailure` | 自動舵失效 | 只記錄 | E08 |
-| `gpsJump`、`gpsOffset`、`gpsFailure` | GNSS | 只記錄 | E08 |
-| `radarFailure`、`radarDegraded` | 雷達 | 只記錄 | E03 |
-| `aisFailure` | 自船 AIS | 只記錄 | |
-| `ecdisFreeze`、`ecdisAlarmFlood` | ECDIS | 只記錄 | E15 |
-| `echoSounderFailure`、`logFailure` | 測深儀/計程儀 | 只記錄 | |
+| `gyroDrift`、`gyroFreeze`、`gyroFailure` | 電羅經漂移/凍結/失效 | modelled(感測器層;`sensors-alerts.md`) | E08 |
+| `autopilotFailure` | 自動舵失效 | modelled(自動舵脫開且不可啟用) | E08 |
+| `gpsJump`、`gpsOffset`、`gpsFailure` | GNSS | modelled(感測器層) | E08 |
+| `radarFailure`、`radarDegraded`(及 `…S` 版本) | 雷達 | 只記錄;雷達服務依 `state.faults` 反應(`RadarConfig.FailureFaults` / `DegradedFaults`) | E03 |
+| `aisFailure` | 自船 AIS | 只記錄;第三十四輪起 ECDIS 頁、雷達服務、NMEA 閘道依 `state.faults` 反應(下方「只記錄的故障」) | |
+| `ecdisFreeze`、`ecdisAlarmFlood` | ECDIS | 只記錄;第三十四輪起 ECDIS 頁依 `state.faults` 反應(`ecdis-lite.md` 第 6.1 節);E15 使用 `ecdisAlarmFlood`(T+8、T+20) | E15 |
+| `echoSounderFailure`、`logFailure` | 測深儀/計程儀 | modelled(感測器層) | E08 |
 | `vhfFailure`、`ecrPhoneFailure` | 通訊 | 只記錄 | E07/E09 |
 | `blackout` | 全船失電 | 只記錄(第一版;後續 = mainEngine + steeringGear + 儀器失效的組合) | E09 |
 | `fireAlarmEngineRoom` | 機艙火警 | 只記錄;第三十三輪起成立 BAM alarm(015,來源 fire;`sensors-alerts.md` 第 3.1 節) | E19 |
@@ -1443,7 +1443,7 @@ assessment:
 
 1. ~~**操舵模式(FU/NFU/自動舵/應急)**尚未在契約中~~ 已於 v0.3 加入 `steeringMode` 指令與 `state.steering`(D32);仍開放:泵數對速率的影響只在 particulars 有單/雙泵滿舵時間時生效(FSB1/FSB2 目前無),應急操舵速率無資料時取隨動速率一半(待船上實測 `emergencyHardOverTime35_s`);時間表尚無 `steeringMode` 動作。
 2. **`blackout` 組合故障**:是否由引擎展開為 `mainEngine + steeringGear + 儀器失效`(含應急發電 45 s 後部分恢復的子時間表),或以情境時間表組合表達;建議後者(時間表 `injectFault` 多個 + `delay_s`),引擎不加特例。
-3. **只記錄的故障**在儀器端的反應(gyroDrift 等)需各儀器實作;本設計只保證名稱目錄與事件。第三十三輪起學員駕駛台頁首不再列出故障名稱(教官站照常顯示),所以沒有儀器反應的只記錄故障(ecdisFreeze、ecdisAlarmFlood、aisFailure)在學員端目前沒有任何指示;fireAlarmEngineRoom 與 cargoHeatingFailure 以 BAM 警報表示(`sensors-alerts.md` 第 3.1 節)。
+3. **只記錄的故障**在儀器端的反應需各消費端依 `state.faults` 實作;本設計只保證名稱目錄與事件(gyro*、gps*、autopilotFailure、echoSounderFailure、logFailure 已改為 modelled,見上表)。第三十三輪起學員駕駛台頁首不再列出故障名稱(教官站照常顯示);第三十四輪起 ecdisAlarmFlood、ecdisFreeze 由 ECDIS 頁反應(`ecdis-lite.md` 第 6.1 節),aisFailure 由 ECDIS 頁、雷達服務(`radar-arpa.md` 第 3.1 節)與 NMEA 閘道(`sensors-alerts.md` 第 6 節)反應;fireAlarmEngineRoom 與 cargoHeatingFailure 以 BAM 警報表示(`sensors-alerts.md` 第 3.1 節)。仍沒有學員端反應的只記錄故障:vhfFailure、ecrPhoneFailure(通訊故障以情境訊息與教官扮演表示)、blackout(以組合故障與訊息表示)。
 4. **參數集單一檔 vs. 每船覆寫**:schema 預留 `overrides`;何時需要由公司程序決定。
 5. **評分權重與通過準則**為假設值(`BRM-TRN-001` 草案);依第 8.3 節自動評分僅輔助,正式數值待 D20。
 6. **ack 框**:C# 主控程序是否補 Python 式 `ack`(教官站指令紀錄會顯示核心回應);與本設計無相依,可獨立做。

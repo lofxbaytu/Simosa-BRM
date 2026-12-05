@@ -116,7 +116,7 @@ pnpm --dir tests/e2e report           # 開 HTML 報告(build/e2e/report)
 | | PTT 按住 2 s | 假麥克風 → 面板 TX、對方指示燈「RX bridge CH16」;核心事件 `vhfCall{station: bridge, channel: 16, duration_s ≥ 1.5, endReason: pttEnd}`;教官站事件流與 VHF 面板有通話紀錄 |
 | `04-recording` | 錄影開始 3 s 停止 | `--media-dir` 出現唯一新 `.webm`(> 1 KiB、無 `.part`)與旁檔 `.json`(file/station/sizeBytes/chunks/durationS ≥ 2/sha256/truncated=false);面板清單列出檔名 |
 | `05-radar` | 雷達頁 PPI 畫布非全黑 | 連線 chip ok;`radar-ppi canvas` 非黑像素 > 1%;雷達服務未啟動時 `test.skip`。雷達服務以 `--localhost-only` 啟動時只接受 `Host: localhost`,頁面網址用 `ws://localhost:<埠>` |
-| `06-ecdis` | ECDIS 頁載入、顯示情境航線與自船 | 前置 `ensureScenario(E07)`;header chip「E07… · 航線」、HDG 三位數;航線監控面板航段/DTG/XTD;`ecdis-chart canvas` 非黑像素 > 5% |
+| `06-ecdis` | ECDIS 頁載入、顯示情境航線與自船;只記錄故障的表現(第三十四輪,`ecdis-lite.md` 第 6.1 節) | 前置 `ensureScenario(E07)`;header chip「E07… · 航線」、HDG 三位數;航線監控面板航段/DTG/XTD;`ecdis-chart canvas` 非黑像素 > 5%。三個故障案例(E05,注入後一律在 `finally` 清除):警報氾濫 —— 60 s 內未確認假警報(`data-id` 以 `f:` 開頭)≥ 4 筆、「全部確認」後 15 s 內再出現未確認者、清除後全部變已解除且 6 s 內不再增加;畫面凍結 —— 核心時間前進 > 2.5 s 期間頁首時間與指示位置 3.5 s 不變、連線 chip「已連線」、沒有「資料逾時」或凍結字樣,清除後頁首時間恢復前進;自船 AIS 失效 —— AIS 目標表 0 列、頂列「AIS 無資料」、本地警報 `data-id="ais"`,清除後目標列回來。三案皆檢查頁面文字(含 shadow DOM、`title`、`aria-label`)沒有故障 id 與「故障」字樣 |
 | `07-report` | 報告頁開啟最近的核心紀錄 | 本輪最新且已寫 footer 的 `.jsonl`(`build/e2e/records` 或 `build/records`)→ 「已載入 … 狀態 n 筆」、無錯誤訊息、無 console 錯誤 |
 | | 教官站「講評報告」→ 新分頁載入交接紀錄 | `report.html?from=instructor` 顯示「已載入 教官站紀錄」 |
 | | 最近載入的紀錄存 Blob(第三十輪) | 開啟核心紀錄 → IndexedDB 的 `record:last` 是 Blob(大小 = 檔案大小)、沒有整份文字;重新整理後訊息與報告內容相同;舊版存的 `{ name, text }` 讀得進來並改存成 Blob |

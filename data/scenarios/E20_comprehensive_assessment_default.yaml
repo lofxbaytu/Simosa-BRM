@@ -361,7 +361,7 @@ timeline:
     name: E15 干擾 4 — ECDIS 警報氾濫
     when: { type: time, atLeast: 360, since: { event: timelineTriggered, itemId: injectE15 } }
     actions:
-      - injectFault: { name: ecdisAlarmFlood, recordOnly: true }   # 只記錄:儀器端警報清單氾濫
+      - injectFault: { name: ecdisAlarmFlood, recordOnly: true }   # 只記錄:ECDIS 頁本地警報清單發作一次(180 s;docs/design/ecdis-lite.md 第 6.1 節)
       - message: { to: all, text: "ECDIS 警報:安全等深線、偏航、區域進入、AIS 目標遺失……(警報氾濫)", severity: alarm }
       - message: { to: instructor, text: "警報氾濫:觀察是否指派專人處理(acknowledge verbal 或 report)而不忽略航跡偏差", severity: warning }
   - id: e15AlarmRepeat

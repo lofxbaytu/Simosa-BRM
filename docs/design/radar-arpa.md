@@ -97,6 +97,12 @@ environment:                                     # 情境原點 23.80N 120.05E(R
 - **不關聯**:AIS 關閉(報告不在清單)、報告偏離門檻(`aisError` 大偏移)、航向/速度不一致(報告互換而向量不同)。兩目標同向同速且報告互換時,關聯依報告位置交換(MMSI 跟著位置走)。
 - **輸出**:`tracks[].ais{mmsi, name, associated, positionOffset_m}`(無候選時省略);網頁 ARPA 表 `SRC` 欄以 IEC 62288 符號概念顯示 ○ 雷達、◬ 融合(圓內三角;PPI 同)、○△ 有 AIS 候選未關聯,目標資料面板顯示 AIS 名稱/MMSI/位置差。
 - 測試 `AisFusionTests`:正確關聯(追蹤後 2–4 s)、AIS 關閉/大偏移/速度不一致不關聯、中等偏移保持並顯示差異、報告互換。
+- **自船 AIS 失效**(只記錄故障 `aisFailure`;第三十四輪):核心不改狀態(`state.targets[].ais` 照常輸出),雷達服務依 `state.faults` 與設定
+  `RadarConfig.AisFailureFaults`(預設 `["aisFailure"]`,比照 `FailureFaults` 的先例;清空即關閉)在故障期間把 AIS 報告視為空
+  (`RadarUnit.AisFailed`;`AssociateAis` 與純 AIS 目標都用空清單):**純 AIS 目標在下一個追蹤週期(≤ 1 s)消失**,已融合的追蹤依上面的保持規則
+  在連續 `AisMisses`(3)個週期後解除關聯(單元測試量到注入後約 3 s;之後 `SRC` 顯示 ○ 雷達)。**雷達回波與 ARPA 追蹤與沒有故障時逐位元相同**
+  (AIS 只做關聯,不進濾波)。清除後報告在下一個週期回來,融合依 `AisHits` 重新建立(約 3 s)。測試 `AisFailureTests`
+  (回波影像與 ARPA 數值逐位元相同、純 AIS 目標與融合消失 / 恢復、設定清空即關閉、同一狀態序列兩次輸出相同)。
 
 ### 3.2 純 AIS 目標(`tracks.aisTargets[]`;IEC 62288 AIS 目標符號 △)
 

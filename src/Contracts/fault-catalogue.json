@@ -149,19 +149,22 @@
       "name": "aisFailure",
       "label": "自船 AIS 失效",
       "modelled": false,
-      "exercise": ""
+      "exercise": "",
+      "effect": "只記錄於核心(狀態不變);ECDIS 頁不顯示 AIS 目標、頂列「AIS 無資料」與本地警報,雷達服務沒有 AIS 融合與純 AIS 目標(回波與 ARPA 照常),NMEA 閘道停送他船 VDM 與自船 VDO;教官站與航跡圖仍顯示真值"
     },
     {
       "name": "ecdisFreeze",
       "label": "ECDIS 凍結",
       "modelled": false,
-      "exercise": "E15"
+      "exercise": "E15",
+      "effect": "只記錄於核心(狀態不變);ECDIS 頁(含教官筆電的鏡像)停止套用新狀態:海圖、讀數、時間、航跡停在注入前,沒有任何警報或標示;清除後恢復"
     },
     {
       "name": "ecdisAlarmFlood",
       "label": "ECDIS 警報氾濫",
       "modelled": false,
-      "exercise": "E15"
+      "exercise": "E15",
+      "effect": "只記錄於核心(狀態不變);ECDIS 頁(含教官筆電的鏡像)本地警報清單混入 12 筆假警報(安全等深線、偏航、區域進入、AIS 目標遺失),一次發作 180 s、會響;故障已成立時再注入一次重新發作;清除後立刻解除"
     },
     {
       "name": "echoSounderFailure",

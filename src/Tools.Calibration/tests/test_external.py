@@ -419,9 +419,10 @@ def test_timeline_tug_control_and_record_only_structure() -> None:
     e17 = load_scenario("E17_typhoon_departure_kaohsiung")
     acts = [a for t in e17["timeline"] for a in t["actions"] if "tugControl" in a]
     assert acts == [{"tugControl": {"id": "TG2", "mode": "unavailable"}}]
-    for sid, fault in (("E15_distraction_workload_kaohsiung", "ecdisAlarmFlood"), ("E21_cargo_heating_pressure_anping", "cargoHeatingFailure")):
+    # E15 注入兩次(T+8 與 T+20「ECDIS 警報再次氾濫」;第三十四輪起 ECDIS 頁每次注入發作一段)
+    for sid, fault, n in (("E15_distraction_workload_kaohsiung", "ecdisAlarmFlood", 2), ("E21_cargo_heating_pressure_anping", "cargoHeatingFailure", 1)):
         sc = load_scenario(sid)
-        assert [a["injectFault"] for t in sc["timeline"] for a in t["actions"] if "injectFault" in a] == [{"name": fault, "recordOnly": True}]
+        assert [a["injectFault"] for t in sc["timeline"] for a in t["actions"] if "injectFault" in a] == [{"name": fault, "recordOnly": True}] * n
 
 
 @pytest.mark.parametrize("sid", ["E12_anchoring_kaohsiung", "E13_tug_berthing_mailiao", "E14_unberthing_no_tug", "E06_taichung_channel_flood"])

@@ -8,8 +8,8 @@
 |---|---|
 | 頁面 | `src/Instruments.Web/ecdis.html`、`src/ecdis-main.ts`(Vite 多頁進入點,與 index/instructor/radar/report 同一套設定與主題) |
 | 元件 | `src/components/ecdis/`:`ecdis-app.ts`(`<brm-ecdis-app>` 版面與連線)、`chart-canvas.ts`(`<ecdis-chart>` 海圖畫布)、`toolbar.ts`、`route-panel.ts`、`target-panel.ts`、`alarm-panel.ts`、`ecdis-shared.ts`(基底、樣式、配色) |
-| 程式庫 | `src/lib/ecdis/`:`projection.ts`(投影/EBL/VRM)、`safety-depth.ts`(水深模型與安全等深線)、`route-monitor.ts`(航線監控)、`alarms.ts`(本地警報)、`chart-data.ts`(底圖組裝)、`ecdis-store.ts`(狀態容器與警報評估) |
-| 測試 | `tests/ecdis-projection`、`ecdis-safety-depth`、`ecdis-route-monitor`、`ecdis-alarms`、`ecdis-store`、`ecdis-components`(vitest;後者 happy-dom) |
+| 程式庫 | `src/lib/ecdis/`:`projection.ts`(投影/EBL/VRM)、`safety-depth.ts`(水深模型與安全等深線)、`route-monitor.ts`(航線監控)、`alarms.ts`(本地警報)、`chart-data.ts`(底圖組裝)、`ecdis-store.ts`(狀態容器與警報評估)、`fault-effects.ts`(只記錄故障的本頁表現,第 6.1 節) |
+| 測試 | `tests/ecdis-projection`、`ecdis-safety-depth`、`ecdis-route-monitor`、`ecdis-alarms`、`ecdis-store`、`ecdis-faults`、`ecdis-components`(vitest;後者 happy-dom);端對端 `tests/e2e/specs/06-ecdis.spec.ts` |
 | 外殼/啟動 | `SimosaBRM.Shell --page ecdis`(`src/Shell.Core/ShellOptions.cs`、`ShellOptionsTests`);`config/ship-laptop.json`、`config/instructor-laptop.json` 的 `web.openPages` 含 `ecdis.html` |
 
 ## 1. 範圍與分工
@@ -71,13 +71,17 @@
 | 種類 | 優先序 | 條件 |
 |---|---|---|
 | 安全等深線 `safetyContour` | alarm | 前方掃描命中(第 3 節) |
-| 航跡偏差 `xtd` | warning | \|XTD\| > 走廊半寬(走廊未知時不判) |
+| 航跡偏差 `xtd` | warning | \|XTD\| > 走廊半寬(走廊未知時不判;**目前附航線的情境走廊半寬都寫成參數引用 `${params:navigation.xtd.*}`,本頁不解析,所以實際上不會成立**,見第 9 節) |
 | CPA/TCPA `cpa:<id>` | alarm | **即時模式**:目標處於核心 `cpaAlarm` 狀態(與操船台/教官站同源;核心排除跟隨自船的引水船/拖船,`cpaClear` 解除、重設/倒帶清空)。**示範模式/無事件來源**:本頁門檻 CPA < 門檻且 0 ≤ TCPA < 12 分(門檻 = 情境 `assessment.minCpa_nm` 可解析時,否則 0.5 nm;TCPA < 12 分為本頁額外條件);CPA/TCPA 數值顯示兩種模式皆用本頁計算 |
 | 區域進入 `zone:<id>` | alarm | 自船位置在 `noGo` 區域內 |
 | GNSS `gnss` | warning | `sensors.positionValid = false`(位置凍結於最後有效值,符號標 DR) |
 | 電羅經 `gyro` | warning | `sensors.headingValid = false`(航向線隱藏、航向上不可用) |
 | 計程儀 `log` | caution | `sensors.stwValid = false` |
 | 航線終點 `routeEnd` | caution | 抵達終點 |
+| AIS `ais` | warning | 自船 AIS 失效(`state.faults` 含 `aisFailure`):「AIS 無資料」(第 6.1 節);警報氾濫的「AIS 目標遺失」假警報也用這個種類 |
+
+警報氾濫(`ecdisAlarmFlood`)期間,清單另混入 12 筆假警報條件(id 前綴 `f:`,種類/優先序/文字格式與上表同類真實警報一致;第 6.1 節),
+與真實條件走同一個狀態機、同一個聲響。
 
 狀態機(MSC.302 概念的簡化):新條件 → **未確認**(alarm/warning 有聲響,caution 無);確認後條件仍成立 → 留在清單、無聲;條件消失且已確認 → 移除;
 條件消失但未確認 → 保留為「已解除,待確認」直到確認;已確認者消失後再成立視為新警報。聲響沿用操船台 `lib/alert-sound.AlertSounder`
@@ -99,11 +103,27 @@
 
 與雷達頁一致:指示值(`heading/pos/cog/sog`)驅動顯示,真值(`state.truth`)不使用。
 
+### 6.1 只記錄故障(`ecdisAlarmFlood`、`ecdisFreeze`、`aisFailure`;第三十四輪)
+
+核心對這三種故障只把名稱放進 `state.faults[]`(`src/Contracts/fault-catalogue.json` `modelled: false`;不改狀態、不改雜湊),本頁**依
+`state.faults` 反應**(與雷達服務 `RadarConfig.FailureFaults` 的先例相同;`lib/ecdis/fault-effects.ts`、`ecdis-store.ts`)。
+畫面上**不出現故障 id、也不標示「氾濫」「假」「凍結」**(學員要自己判斷;第三十三輪起學員端不顯示故障名稱;e2e 06 斷言 ECDIS 頁的文字、`title`、
+`aria-label` 沒有這三個 id 與「故障」字樣)。本頁沒有任何依角色 / 職位改變行為的參數:**教官筆電上的 ECDIS 鏡像(同一頁)與學員的行為相同**
+(氾濫時也會響、凍結時也凍結);真值看教官站(教官站各處、駕駛台與教官站的航跡圖不受這三種故障影響)。
+
+| 故障 | 本頁表現 |
+|---|---|
+| 警報氾濫 `ecdisAlarmFlood` | 一次氾濫是一段 **180 秒的「發作」**:12 筆固定的假警報條件(安全等深線 ×3 alarm、航跡偏差 ×3 warning、區域進入 ×3 alarm、AIS 目標遺失 ×3 warning;交錯排列)混進本地警報清單。發作內 te = 距起點秒數:第 i 筆(i = 0…11)在 **te = 5·i** 第一次成立,之後**成立 12 s、消失 8 s** 週期重複(相位依 i 錯開,發作期間每 5 s 內至少一次新的或再成立);**te ≥ 180** 全部解除(未確認者留在清單「已解除,待確認」)。完全是 te 的決定性函數(`floodConditions`;不用亂數、牆上時間)。起點:頁面收到這個故障的 `faultInjected` 事件時用事件的 `t`(**故障已成立時再注入一次,`alreadyActive`,重新開始一段發作**);頁面在故障成立之後才開啟 / 重新整理(沒有收到事件)時用第一次看到這個故障的 `state.t`。清除故障 → 假條件立刻全部解除。重設 / 倒帶(`state.t` 變小)照既有規則清空清單,**發作起點不重來**:頁面記下收到的注入事件時間(與沒有事件時第一次看到故障的時間)、以及看到故障不在的時間,起點取不晚於倒帶後 `state.t` 的最後一筆(倒帶時捨去晚於倒帶後時間的紀錄,時間表到時核心會再送注入事件)—— 所以倒帶到發作結束之後不會再發作、倒回發作中途接著原本的節奏(清單已清空,仍成立的假警報以新的未確認出現)、倒回第二次注入之前也不會被當成新發作(審查 R34-REV-1);倒回到頁面第一次看到故障之前(頁面沒收到注入事件)才會從倒帶後第一次看到的時間新開一段。換情境 / 換船時這些紀錄清空。畫面凍結期間不評估警報,所以不產生新的 |
+| 畫面凍結 `ecdisFreeze` | 故障成立期間**停止套用新的狀態**:海圖上的自船與目標、所有讀數、頂列的時間、航跡、警報條件的評估都停在凍結前最後一筆(第一筆含這個故障的狀態不套用;頁面開啟 / 重新整理時故障已成立 → 套用第一筆後停住,即凍在開啟當下;不做 sessionStorage 之類的保存)。**沒有任何警報、標示或變色**,連線狀態照常「已連線」,也不顯示「資料逾時」(逾時改依收到的狀態幀計數判斷;凍結期間狀態幀照常到達、但不重繪)。本地操作(平移、量程、EBL/VRM、目標選取)與已在清單上的警報的確認照常可用(確認時刻記凍結的時間)。清除故障 → 從當下的狀態恢復(航跡在凍結期間沒有點,恢復時直接接上)。凍結期間 `state.t` 變小(重設 / 倒帶)或情境 / 船改變 → 套用該筆(照既有清除邏輯)後若故障仍在再停住;重載情境時核心清掉故障,直接恢復 |
+| 自船 AIS 失效 `aisFailure` | 故障期間**不顯示任何 AIS 目標**(`ecdisTargets` 直接回傳空,**不退回真值位置**;目標表「無 AIS 目標」);頂列照感測器失效的樣式加「**AIS 無資料**」chip;本地警報加一筆 `ais`(warning,「AIS 無資料:未收到 AIS 報告,AIS 目標不顯示」),清除後依既有規則解除。CPA 警報在故障期間照「沒有目標」處理(既有的轉為已解除待確認;即時模式的核心 `cpaAlarm` 集合不影響,因為沒有目標可標危險),不留永遠不解除的項目 |
+
+雷達服務與 NMEA 閘道對 `aisFailure` 的處理見 `docs/design/radar-arpa.md` 第 3.1 節與 `docs/design/sensors-alerts.md` 第 6 節。
+
 ## 7. 啟動與部署
 
 - 建置:`pnpm build`(`vite.config.ts` 進入點 `ecdis`)→ `build/web/instruments/ecdis.html`;發行版 `app/web/ecdis.html`。
 - 啟動腳本:`config/ship-laptop.json web.openPages` 含 `ecdis.html`(`shellMonitors` 第 4 項),`config/instructor-laptop.json` 含
-  `ecdis.html?ws=ws://{ship}:{stateWs}`(教官筆電鏡像);WebView2 外殼 `--page ecdis [--ws …]`(`?ws=` 為唯一參數;使用者資料夾 `build/webview2/ecdis`)。
+  `ecdis.html?ws=ws://{ship}:{stateWs}`(教官筆電鏡像;與學員的 ECDIS 是同一頁、行為相同,只記錄故障時也會氾濫 / 凍結,見第 6.1 節);WebView2 外殼 `--page ecdis [--ws …]`(`?ws=` 為唯一參數;使用者資料夾 `build/webview2/ecdis`)。
 - 網址參數:`?ws=`、`?demo=1`、`?theme=day|dusk|night`、`?ship=FSB1|FSB2`(示範船)、`?range=<nm>`。快捷鍵:+/− 量程、N 北上、C 航向上、Home 置中、Esc 平移工具、A 全部確認。
 - 離線:無任何網路資源;示意幾何與情境在建置時匯入(`import.meta.glob`)。
 
@@ -124,6 +144,13 @@
 - 平面近似投影(公尺級差異)、情境原點不明時由狀態反推。
 - 水深只有多邊形常數值(無等深線插值),潮高為單一值(情境潮汐模型),無 squat 修正(測深儀的龍骨下水深另顯示)。
 - 航線監控與核心 `state.route` 的切換規則可能略異;本地警報與核心 BAM 獨立、不送確認。
-- 參數引用 `${params:…}` 不解析:安全等深線 UKC 與 CPA 門檻退回公司預設 1.0 m / 0.5 nm。
+- 參數引用 `${params:…}` 不解析:安全等深線 UKC 與 CPA 門檻退回公司預設 1.0 m / 0.5 nm;**航線走廊半寬(`route.xtdLimit_m` 與各航點)沒有退回值,
+  所以附航線的情境(E02–E04、E06–E09、E15、E16、E18–E21、F03 等,走廊半寬都寫成 `${params:navigation.xtd.*}`)ECDIS 頁不會發出真的航跡偏差 `xtd` 警報**,
+  走廊淡紅底也不畫(修改前就是如此,第三十四輪審查 R34-REV-2 查出;核心的 `state.route.xtdLimit_m` 已解析,修正排入後續)。
+  因此 E15 / E20 的警報氾濫裡目前沒有可以被淹沒的真偏航警報;是否偏航請教官看教官站的真值。氾濫的假「航跡偏差」文字也因此一律寫「超過走廊 100 m」(沒有半寬時的預設)。
 - 目標只畫 AIS(無雷達目標疊圖;雷達 ARPA 見雷達頁);無航線規劃、無 ENC 管理、無 NMEA 輸出。
 - 效能:Canvas 2D 每筆狀態重繪(25 Hz 上限 rAF 合併),示意幾何量小;ENC 到位後需加視野裁切與圖層快取。
+- 只記錄故障(第 6.1 節):警報氾濫的內容是固定的 12 筆、節奏是固定的時間函數;學員在 ECDIS 上的確認不進紀錄(講評仍靠教官按 acknowledge);
+  頁面重新整理後氾濫的發作從頭開始(以第一次看到故障的時間為起點;重新整理後頁面沒有之前的注入紀錄,之後倒回重新整理之前也會新開一段),畫面凍結凍在重新整理當下;E15 第二次氾濫(T+20)以外,
+  其他情境要第二次發作由教官再注入一次(`alreadyActive`);同時開兩個 ECDIS 頁(學員 + 鏡像)時,若都在注入前開啟則節奏相同,晚開的一頁從開啟時起算。
+  Windows(Edge / WebView2)上沒有實測。

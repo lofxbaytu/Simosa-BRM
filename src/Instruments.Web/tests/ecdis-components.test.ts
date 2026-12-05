@@ -172,4 +172,49 @@ describe('ECDIS 面板', () => {
     app.remove();
     history.replaceState(null, '', '/');
   });
+
+  it('只記錄故障(第三十四輪):頂列「AIS 無資料」、氾濫警報進清單;整頁文字/title/aria-label 不出現故障 id;畫面凍結沒有任何標示', async () => {
+    history.replaceState(null, '', '/?demo=1');
+    const app = await mount<El & { store: EcdisStore }>('brm-ecdis-app');
+    await flush();
+    const store = app.store;
+    store.detach(); // 不再收示範狀態,改由測試餵
+    const deep = (root: Node): string[] => {
+      const out: string[] = [];
+      const visit = (n: Node) => {
+        if (n.nodeType === 3) out.push(n.textContent ?? '');
+        if (n instanceof Element) {
+          for (const attr of ['title', 'aria-label']) if (n.hasAttribute(attr)) out.push(n.getAttribute(attr)!);
+          if (n.shadowRoot) n.shadowRoot.childNodes.forEach(visit);
+        }
+        n.childNodes.forEach(visit);
+      };
+      visit(root);
+      return out;
+    };
+    const all = async () => {
+      (app as unknown as { requestUpdate(): void }).requestUpdate();
+      await app.updateComplete;
+      for (const el of app.shadowRoot!.querySelectorAll('*')) await (el as El).updateComplete;
+      return deep(app).join(' ');
+    };
+    const t0 = store.state!.t + 1;
+    store.onMessage({ type: 'event', event: { kind: 'faultInjected', t: t0, tick: 0, data: { fault: 'ecdisAlarmFlood', alreadyActive: false } } });
+    for (let k = 0; k <= 120; k++) store.onState(state({ t: t0 + k * 0.5, faults: ['ecdisAlarmFlood', 'aisFailure'], targets: [target('T1', 0.2, 5)] }));
+    let txt = await all();
+    expect(txt).toContain('AIS 無資料');
+    expect(store.alarms.list().filter((a) => a.id.startsWith('f:')).length).toBe(12);
+    expect(app.shadowRoot!.querySelector('ecdis-alarm-panel')!.shadowRoot!.querySelectorAll('.alarm-item').length).toBe(13);
+    expect(txt).toContain('區域進入');
+    for (const f of ['ecdisAlarmFlood', 'ecdisFreeze', 'aisFailure']) expect(txt).not.toContain(f);
+    expect(txt).not.toMatch(/故障|氾濫/);
+    // 畫面凍結:沒有凍結 / 逾時標示
+    store.onState(state({ t: t0 + 61, faults: ['ecdisFreeze'] }));
+    store.onState(state({ t: t0 + 62, faults: ['ecdisFreeze'] }));
+    txt = await all();
+    for (const f of ['ecdisAlarmFlood', 'ecdisFreeze', 'aisFailure']) expect(txt).not.toContain(f);
+    expect(txt).not.toMatch(/凍結|逾時|故障/);
+    app.remove();
+    history.replaceState(null, '', '/');
+  });
 });

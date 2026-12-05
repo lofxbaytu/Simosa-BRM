@@ -289,7 +289,7 @@ R2 的出現距離經掃描決定:保持 FAH 不應變時 R2 最近距離約 0.1
 
 **場景**:09:30 交班,引水人已在 Charlie 登船(帶領者扮演),FSB2 滿載 HAH 約 9 kn,沿出港航道延長線南半側(軸線南 0.12 nm,航向 070°)進第二港口;漲潮向西北 0.8 kn(自動舵 074° 已修正)、東北風 18 kn。
 
-**干擾(每 2 分鐘,T+2 至 T+22)**:貨控室卸貨計畫電話、PSC 檢查郵件、代理行 VHF、ECDIS 警報氾濫(T+8,並以每 20 s 一則、共 8 則的重複訊息表示)、公司海務電話、機控室電話、艏樓報告、VTS 廣播、代理行泊位變更、ECDIS 警報再次氾濫、PSC 追問。以 `voiceScript`(phone/vhfPort/bridge)與 `message` 表示;T+8 以 `injectFault { name: ecdisAlarmFlood, recordOnly: true }` 注入只記錄故障(`state.faults[]` 出現 `ecdisAlarmFlood`,核心行為不變,ECDIS/教官站據以反應;`recordOnly` 明示預期,`--validate` 不警告,第 16 節)。
+**干擾(每 2 分鐘,T+2 至 T+22)**:貨控室卸貨計畫電話、PSC 檢查郵件、代理行 VHF、ECDIS 警報氾濫(T+8,並以每 20 s 一則、共 8 則的重複訊息表示)、公司海務電話、機控室電話、艏樓報告、VTS 廣播、代理行泊位變更、ECDIS 警報再次氾濫、PSC 追問。以 `voiceScript`(phone/vhfPort/bridge)與 `message` 表示;T+8 以 `injectFault { name: ecdisAlarmFlood, recordOnly: true }` 注入只記錄故障(`state.faults[]` 出現 `ecdisAlarmFlood`,核心行為不變;`recordOnly` 明示預期,`--validate` 不警告,第 16 節)。第三十四輪起 ECDIS 頁依 `state.faults` 在本地警報清單產生一段 180 s 的假警報發作(12 筆,安全等深線/偏航/區域/AIS 目標遺失,成立與消失交錯;`ecdis-lite.md` 第 6.1 節),教官的 ECDIS 鏡像相同;T+20「ECDIS 警報再次氾濫」同一項目再加 `injectFault`(故障仍成立,事件帶 `alreadyActive`),ECDIS 頁從該時刻重新開始一段發作。故障整場不清除(180 s 後清單只剩真實條件與已解除未確認的假警報)。確定性:T+20 多一筆 `faultInjected`(`alreadyActive: true`),新跑的 E15 自 1200 s 起狀態雜湊與舊版不同(狀態逐筆、評估都相同,只差事件序號;紀錄每 10 s 一筆的快照雜湊在 1190 s 相同、1200 s 起不同);舊紀錄自帶當時的情境內容,新版 `--replay` 仍一致(實測 1800 s);核心紀錄夾具(60 s)只有檔頭改變。
 
 **關鍵事件**:貨船 X1 在自船航線右側約 1.5 nm 漂航(會遇關注門檻外),T+13 起步以 10 kn 向 340° 橫越(自船為讓路船,X1 不避讓);會遇開始時刻落在干擾 5 與 6 之間。
 
@@ -365,7 +365,7 @@ R2 的出現距離經掃描決定:保持 FAH 不應變時 R2 最近距離約 0.1
 |---|---|
 | 交接班與書面計畫開場 | 第一個時間表項目 `handover`(t = 1 s,narrator 語音);`briefing.text` 以「交班(地方時)」開頭;附件含「…計畫」;必要事件 `handoverChecklist`。 |
 | 三步升級 | 每個情境恰好一個 `degraded` 與一個 `emergency`;位置/會遇觸發者另有時間後備(E15 `bridge.e15.emergencyAt_s`、E16 `navigation.e16.emergencyAt_s`、E18 `navigation.e18.emergencyAt_s`、E21 `cargo.e21.emergencyAt_s`);無人操作時刻由 xunit 固定。 |
-| 課程後段 | 本批不注入技術故障(只記錄故障以訊息表示);升級來自工作負荷、能見度/燈光、天候、潮汐與人員壓力。 |
+| 課程後段 | 本批不注入技術故障(只記錄故障以訊息表示;第 16 節起改以 `recordOnly` 明示注入,第三十四輪起 `ecdisAlarmFlood` 在 ECDIS 頁有假警報發作);升級來自工作負荷、能見度/燈光、天候、潮汐與人員壓力。 |
 | 「引水人/教官是錯的」 | E18 碼頭要求加速、E21 公司要求全速且不管速限、E17 公司詢問留港:皆以必要事件或講評引導問題要求質疑。 |
 | 同一幾何的重複版本 | E18 與 E21 共用安平幾何(不同船、潮況與壓力來源)。 |
 
@@ -599,7 +599,7 @@ bands:
 | `injectE07` | `injectFault steeringGear` + 舵工語音 | `e07EcrPrompt`(首動作逾時)、`e07EmergencySteering`(教官手動,清除故障) | `e07FirstAction`、`e07NotifyEcr`、`e07EmergencySteering` |
 | `injectE08` | `injectFault gyroDrift {rate_degPerMin}` | `e08LookoutCue`、`e08GyroFail`(420 s 後 gyroFailure)、`e08GyroRestored`(手動) | `e08DriftDetected`、`e08AlarmAck`、`e08ManualSteering`、`e08CallMaster` |
 | `injectE09` | `mainEngine`、`steeringGear`、`gyroFailure`、`blackout`/`radarFailure`(recordOnly) | `e09EmergencyPower`(45 s)、`e09VtsCall`、`e09PilotPrompt`、`e09EngineRestored`(360 s)、`e09InstrumentsRestored`(手動) | `e09FirstAction`、`e09AnchorDecision`、`e09NotifyVts` |
-| `injectE15` | 干擾 1(卸貨計畫電話) | 每 2 分鐘:PSC 郵件、公司電話、ECDIS 警報氾濫(`ecdisAlarmFlood` recordOnly + 重複訊息)、港外時漲潮 0.8 → 1.4 kn(關鍵事件:航跡偏差) | `e15SterileCargoCall`、`e15SterilePscEmail`、`e15SterileCompanyCall`、`e15AlarmFloodManaged` |
+| `injectE15` | 干擾 1(卸貨計畫電話) | 每 2 分鐘:PSC 郵件、公司電話、ECDIS 警報氾濫(`ecdisAlarmFlood` recordOnly + 重複訊息;T+8、T+20 各在 ECDIS 頁發作 180 s)、港外時漲潮 0.8 → 1.4 kn(關鍵事件:航跡偏差) | `e15SterileCargoCall`、`e15SterilePscEmail`、`e15SterileCompanyCall`、`e15AlarmFloodManaged` |
 
 建議注入時機:E15、E08 於 OUTER 前;E09 於 OUTER 後(距泊位約 1.3 nm,同 E09「距碼頭 1.5 nm」);E07 於口門後港內航道。教官 T+15 min 仍未注入時提示(`selectionReminder`)。
 

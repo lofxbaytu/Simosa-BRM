@@ -29,7 +29,10 @@ export function hasFault(faults: readonly string[] | undefined, name: string): b
 /** 文字格式所需的海圖值(與真實條件同一格式:安全等深線值、走廊半寬)。 */
 export interface FloodContext {
   safety_m: number;
-  /** 航線走廊半寬 (m);沒有航線時用 100 */
+  /**
+   * 航線走廊半寬 (m;目前航段);未知時用 100。注意:情境的走廊半寬目前都寫成參數引用 `${params:…}`,本頁不解析,
+   * 所以附航線的情境實際上也都是 100(docs/design/ecdis-lite.md 第 9 節;審查 R34-REV-2/3)。
+   */
   xtdLimit_m?: number | undefined;
 }
 
