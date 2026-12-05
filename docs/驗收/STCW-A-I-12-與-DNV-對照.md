@@ -142,7 +142,7 @@
 | ECDIS | 航線規劃/監控、警報、ENC | 自建簡化 ECDIS 頁 `src/Instruments.Web/ecdis.html`(`src/components/ecdis/`、`src/lib/ecdis/`;vitest `ecdis-*`;`docs/design/ecdis-lite.md`):情境航線監控(XTD/DTG/TTG/轉向點、抵達切換)、S-52 風格四階水深著色與安全等深線(最大吃水 + UKC 下限)、AIS 目標 CPA/TCPA、禁區/感測器本地警報、GNSS 失效 DR | 部分 | 非型式認可、非 S-57/S-63 ENC(底圖為 `data/areas` 示意幾何,`data/charts/` 空)、無航線規劃與 ENC 管理、警報為頁面本地(不送核心);OpenCPN 整合測試需實機(R1) |
 | 操舵系統 | FU/NFU/自動舵/航跡;應急操舵 | `ActuatorModel.cs` `steeringMode`(`SteeringModeTests`) | 已實作 | 航跡模式依 ECDIS,未實作 |
 | 主機控制 | 車鐘、轉速/螺距、控制位置、SBE/FWE | 車鐘與主機狀態(儀器頁) | 部分 | 機艙操作模式指示未實作(R1) |
-| 羅經 | 電羅經、磁羅經(自差) | 電羅經與故障(E08) | 部分 | 磁羅經未實作(R1) |
+| 羅經 | 電羅經、磁羅經(自差) | 電羅經與故障(E08);磁羅經指示(核心 `sensors.magneticHeading`,駕駛台航向方塊「MAG」,電羅經失效時航向帶的位置改顯示磁羅經讀數;第三十二輪) | 部分 | 磁羅經是簡化模型:真航向 + 情境的常數誤差,沒有自差表、轉向誤差、延遲或擺動;自動舵不能改用磁羅經、沒有 GYRO / MAG 切換(R1) |
 | GNSS/AIS/測深/計程儀 | 顯示與故障 | `src/SimCore/Sensors/`、`src/Gateway.Nmea/` | 已實作 | — |
 | BNWAS、BAM | MSC.128(75)、MSC.302(87) | `src/SimCore/Alerts/`(`BnwasTests`、`AlertManagerTests`);NMEA ALR 與 IEC 61162-1 ed.5 ALF/ALC `src/Gateway.Nmea/`(`NmeaTests`) | 部分 | responsibility transferred 未實作(ALF 狀態 O 已預留);ALF/ALC 已輸出但只以 `nmea_check` 檢驗,未接真實 BAM 設備 |
 | VHF/DSC、內線、PA | 頻道、DSC、角色扮演語音 | 內建 VHF 角色扮演頻道:`src/SimCore.Host/VhfRelayServer.cs`(ws 8767,`--vhf-port`/`--no-vhf`)、`<brm-vhf>` `src/Instruments.Web/src/components/vhf-panel.ts`、`lib/vhf.ts`、`lib/vhf-client.ts`;紀錄 `vhf` 行;協定 `src/Contracts/vhf-protocol.md`(`VhfRelayTests`;vitest `vhf`、`vhf-client`、`vhf-panel`、`vhf-record`) | 已實作(軟體,內建) | 14 個頻道旋鈕、PTT(滑鼠/觸控/空白鍵)語音、同頻道才聽得到、同時發話後發者收「頻道佔用」、文字備援、DSC 簡化(DISTRESS/URGENCY 文字警示)、教官雙守聽、通話/文字/DSC 進紀錄與講評;非真實 VHF 傳播、無 DSC 編碼、內線/PA 無獨立介面(以工作頻道/文字模擬);麥克風授權需實機(`docs/design/vhf-roleplay.md`) |

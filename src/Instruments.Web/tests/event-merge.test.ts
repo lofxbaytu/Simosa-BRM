@@ -3,7 +3,7 @@
 //    第一次接觸、過載、超過警示速度、隔了超過門檻的再接觸各自一列;別的事件不打斷合併列;
 //  - 上限:合併列算一列(2 小時 1956 筆接觸的真實事件序列只佔幾十列,其他事件不被擠掉);
 //  - 倒帶:dropAfter 把合併列截到倒帶點,結果與「只收到倒帶點之前的事件」相同;
-//  - 匯出往返:教官站紀錄(版本 6)帶 merged,重播 / 報告讀回同樣的列;版本 5 以前的紀錄與核心 JSON Lines 讀入時以同一規則合併。
+//  - 匯出往返:教官站紀錄(版本 6 起;目前版本 7)帶 merged,重播 / 報告讀回同樣的列;版本 5 以前的紀錄與核心 JSON Lines 讀入時以同一規則合併。
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -423,7 +423,7 @@ describe('倒帶(dropAfter)', () => {
   });
 });
 
-describe('教官站紀錄匯出往返(版本 6)與舊紀錄', () => {
+describe('教官站紀錄匯出往返(版本 6 起)與舊紀錄', () => {
   const events = e14vEvents();
   const state = (t: number) => ({ ...defaultState('FSB1'), t, tick: Math.round(t / DT) });
 
@@ -432,10 +432,11 @@ describe('教官站紀錄匯出往返(版本 6)與舊紀錄', () => {
   }
 
   it(`匯出的紀錄版本 ${SESSION_RECORD_VERSION}:合併列帶 merged(count / firstT / lastT / 最大值),不含逐次明細;重播解析與分段解析讀回同樣的列`, async () => {
-    expect(SESSION_RECORD_VERSION).toBe(6);
+    // 版本 7(第三十二輪)另存磁羅經指示與自動舵狀態;合併列的格式與版本 6 相同
+    expect(SESSION_RECORD_VERSION).toBe(7);
     const live = storeOf(events, 2000);
     const rec = record(live.all());
-    expect(rec.version).toBe(6);
+    expect(rec.version).toBe(7);
     const text = await sessionRecordBlob(rec).text();
     const raw = JSON.parse(text) as { events: Array<Record<string, unknown>> };
     expect(raw.events.length).toBe(51);

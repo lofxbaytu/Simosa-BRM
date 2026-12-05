@@ -275,8 +275,12 @@ describe('StateSampler 倒帶與上限', () => {
     const raw = lastRawState('E02_coastal_traffic_strait');
     const full = parseState(raw)!.state;
     const p = sampleState(full);
-    for (const k of ['truth', 'autopilot', 'bnwas', 'steering', 'scenario', 'utc', 'u', 'v', 'r', 'loading', 'alerts', 'anchors'] as const) expect(p).not.toHaveProperty(k);
-    expect(p.sensors).toEqual({ headingValid: true, positionValid: true, depthValid: true, stwValid: true });
+    for (const k of ['truth', 'bnwas', 'steering', 'scenario', 'utc', 'u', 'v', 'r', 'loading', 'alerts', 'anchors'] as const) expect(p).not.toHaveProperty(k);
+    // 版本 7(第三十二輪):磁羅經指示與自動舵狀態也存(重播檢視航向方塊的「MAG」與「設定」)
+    expect(p.sensors).toEqual({ headingValid: true, positionValid: true, depthValid: true, stwValid: true, magneticHeading: full.sensors!.magneticHeading });
+    expect(typeof p.sensors!.magneticHeading).toBe('number');
+    expect(p.autopilot).toEqual(full.autopilot);
+    expect(p.autopilot).toBeDefined();
     expect(Object.keys(p.targets[0]!).sort()).toEqual(['aisOn', 'bearing_deg', 'cog', 'cpa_nm', 'heading', 'id', 'loa', 'name', 'pos', 'range_nm', 'sog', 'tcpa_min']);
     expect(p.targets[0]!.pos).toEqual({ x: full.targets[0]!.pos.x, y: full.targets[0]!.pos.y });
     expect(JSON.stringify(p).length).toBeLessThan(JSON.stringify(full).length * 0.6);

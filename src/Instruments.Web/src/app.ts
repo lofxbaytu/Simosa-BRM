@@ -536,8 +536,8 @@ export class BrmApp extends LitElement {
         this.issues = issues;
         this.history.push(state.pos.x, state.pos.y, state.t);
         this.sounder.update(state.alerts);
-        // 自動舵面板跟著核心回報的 state.autopilot(接上、脫開、設定航向;render 傳給 <brm-autopilot> 的 core,第三十二輪)。
-        // 原本只在核心脫開(true → false)時呼叫 disable(),時間表或教官站接上的自動舵面板看不到
+        // 自動舵面板跟著核心回報的 state.autopilot(接上、脫開、設定航向):render 把它傳給 <brm-autopilot> 的 core(第三十二輪)。
+        // 第三十一輪以前這裡只在核心脫開(true → false)時呼叫 disable(),時間表或教官站接上的自動舵在面板上看不到。
       }),
       source.onStatus((status, detail) => {
         this.status = status;
@@ -553,6 +553,9 @@ export class BrmApp extends LitElement {
   /** 核心事件框:只顯示 visible: true 的 message/voiceScript(學員站不顯示教官用事件)。 */
   private onMessage(msg: Record<string, unknown>): void {
     const ev = eventFromFrame(msg);
+    // 核心拒絕 autopilot 指令(應急操舵中要求接上等;學員站不顯示的教官用事件,所以在 visible 篩選之前處理):
+    // 自動舵面板的未確認指令立即作廢、以核心為準,舵輪不被鎖住到逾時(第三十二輪審查後修正)
+    if (ev?.kind === 'commandRejected' && ev.data?.['command'] === 'autopilot') this.autopilotPanel?.coreRejected();
     if (!ev || !ev.visible) return;
     if (ev.kind !== 'message' && ev.kind !== 'voiceScript') return;
     this.showBanner(ev);

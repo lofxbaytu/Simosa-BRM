@@ -18,8 +18,8 @@ import {
   CONNING_NONE, CONNING_ROLL, CONNING_ROUTE, CONNING_ROUTE_USUAL, CONNING_SEA, CONNING_TWO_ROW_ASTERN, CONNING_TWO_ROW_ROUTE, CONNING_TWO_ROW_SEA,
   CONNING_TWO_ROW_STATUSES, CONNING_UNDERWAY, CONNING_USUAL, CONNING_WIDEST,
 } from '../support/conning-values.ts';
-import { BRIDGE_LAYOUT, layoutFailures, overrideConning, probeLayout, type ConningReport } from '../support/layout.ts';
-import { PageErrors, expectConningSingleRow, expectConningTwoRows, waitConnected } from '../support/pages.ts';
+import { BRIDGE_LAYOUT, layoutFailures, overrideConning, probeConning, probeLayout, type ConningReport } from '../support/layout.ts';
+import { PageErrors, expectConningSingleRow, expectConningTwoRows, expectHeading, waitConnected } from '../support/pages.ts';
 import { VhfPeer, expectBadgeInTitle, expectJumpInsideLog, expectSameBoxes, vhfGeometry, waitFrames } from '../support/vhf.ts';
 import type { CoreClient } from '../support/ws.ts';
 
@@ -577,6 +577,8 @@ test('操船台 1920×1080(conning 條單列 10 至 13 格):真實核心的狀�
       expect(await page.evaluate(overrideConning, { patch: { ...none, ...widest, ...combo.extra }, config: { rudderMax_deg: 70 }, setHeading: 359 })).toBe(combo.cells);
       await expect(page.locator('brm-engine .top .value.big')).toHaveText('-150');
       await expectConningSingleRow(page, BRIDGE_LAYOUT, `操船台 1920×1080 ${combo.name}、最寬的數值`, combo.cells);
+      // 第三十二輪:最寬的數值含電羅經無效 —— 航向帶的位置是磁羅經讀數「359°」,最後一列「設定 359」「MAG 359」
+      await expectHeadingGyroInvalid(page, `操船台 1920×1080 ${combo.name}`, { patch: { ...none, ...widest, ...combo.extra }, config: { rudderMax_deg: 70 }, setHeading: 359 }, { set: '359', mag: '359' });
       // 顯示的內容沒有少(審查後補;expectConningSingleRow 也檢查各方塊的圖形與文字都有顯示):浪向玫瑰在單列一律顯示;
       // 船速方塊 125 px 以上(10 至 12 格)標籤的中文部分看得到(第三十一輪的第一版在 150 px 以下省略,11 至 12 格因此少了中文標籤)
       if ('waves' in combo.extra) expect((await page.locator('brm-sea .rose').boundingBox())?.width ?? 0, `${combo.name}:浪向玫瑰的寬度(px)`).toBeGreaterThanOrEqual(24);
@@ -644,6 +646,38 @@ test('操船台 1920×1080(conning 條單列 10 至 13 格):真實核心的狀�
   errors.expectNone();
 });
 
+/**
+ * 電羅經無效時的航向方塊(第三十二輪,E08;docs/design/web-layout.md 第 2.5 節):以 overrideConning 蓋上 arg(電羅經無效的一組數值),
+ * 航向方塊依 expectHeading 判定(航向帶的位置是磁羅經讀數、在方框裡、字級比最後一列大;最後一列「設定 / MAG」);再把同一組數值改成
+ * 電羅經有效,方塊外框、大字字級與航向帶的方框都相同 —— 換成磁羅經讀數不改版面。conning 條整體的判定(裁切、比方塊高、重疊、
+ * 字距加大 3 %)由呼叫的案例在同一組數值下做過(expectConningSingleRow / expectConningTwoRows)。
+ */
+async function expectHeadingGyroInvalid(
+  page: Page,
+  label: string,
+  arg: { patch: Record<string, unknown>; config: Record<string, unknown>; setHeading: number },
+  expected: { set: string; mag: string },
+  scope: 'page' | 'conning' = 'page',
+): Promise<void> {
+  const sensors = arg.patch['sensors'] as Record<string, unknown>;
+  expect(sensors['headingValid'], `${label}:這一組數值是電羅經無效`).toBe(false);
+  await page.evaluate(overrideConning, arg);
+  await expect(page.locator('brm-heading .tile-title .invalid-tag')).toHaveText('無效');
+  const invalid = await expectHeading(page, `${label}、電羅經無效`, { ...expected, invalid: true });
+  await page.evaluate(overrideConning, { ...arg, patch: { ...arg.patch, sensors: { ...sensors, headingValid: true } } });
+  await expect(page.locator('brm-heading .tile-title .invalid-tag')).toHaveCount(0);
+  const valid = await expectHeading(page, `${label}、電羅經有效`, { ...expected, invalid: false });
+  const rows = (await page.evaluate(probeConning)).rows;
+  if (rows === 2) await expectConningTwoRows(page, BRIDGE_LAYOUT, `${label}、同一組數值電羅經有效`, { scope });
+  else await expectConningSingleRow(page, BRIDGE_LAYOUT, `${label}、同一組數值電羅經有效`);
+  const round = (b: { left: number; top: number; width: number; height: number }) => [b.left, b.top, b.width, b.height].map((v) => Math.round(v * 10) / 10);
+  expect(round(invalid.tile), `${label}:電羅經無效與有效時航向方塊的外框相同`).toEqual(round(valid.tile));
+  expect(round(invalid.tape), `${label}:電羅經無效與有效時航向帶的方框相同`).toEqual(round(valid.tape));
+  expect(invalid.bigFont, `${label}:電羅經無效與有效時大字的字級相同`).toBe(valid.bigFont);
+  // 回到電羅經無效(呼叫的案例之後的斷言以它為準)
+  await page.evaluate(overrideConning, arg);
+}
+
 /** probeConning 量到的字級:鍵是「父元素的類別>數值的類別」,狀態類別(warning、caution、alarm…)在後面,以開頭比對 */
 function conningFont(bar: ConningReport, tag: string, prefix: string): number {
   const tile = bar.tiles.find((t) => t.tag === tag);
@@ -699,6 +733,8 @@ test('操船台 1366×768、1536×864 與 1093×614(conning 條兩列 10 至 13 
         await expect(page.locator('brm-depth .rows .row').last()).toHaveText('吃水 F/A5.7 / 6.1');
         await expect(page.locator('brm-engine .bottom')).toHaveText(/EFAS 緊急全速倒車\s*故障 100%/);
         const bar = await expectConningTwoRows(page, BRIDGE_LAYOUT, `${label}、各種狀態`, { cells: combo.cells });
+        // 第三十二輪:各種狀態含電羅經無效 —— 航向帶的位置是磁羅經讀數「288°」(與有效時同一個方框,不另加高度)
+        await expectHeadingGyroInvalid(page, label, { patch: { ...none, ...CONNING_TWO_ROW_STATUSES, ...combo.extra }, config: { rudderMax_deg: 35 }, setHeading: 288 }, { set: '288', mag: '288' });
         // 主要數值的字級不比修改前小超過 10 %(修改前:大字 3.2vw、迴轉率 / 船速 / 航線偏移 1.6vw、舵角 / 艏側推 / 時鐘 1.1vw)
         const vw = size.width / 100;
         expect(conningFont(bar, 'brm-heading', '.hdg>.value.big'), `${label}:航向的字級`).toBeGreaterThanOrEqual(0.9 * 3.2 * vw);
@@ -763,6 +799,89 @@ test('操船台 1366×768、1536×864 與 1093×614(conning 條兩列 10 至 13 
     expect(await page.evaluate(overrideConning, { patch: { ...none, ...values, route, visibility_nm: 0.2, ...sea, roll }, config, setHeading: 288 })).toBe(13);
     await expectConningTwoRows(page, BRIDGE_LAYOUT, `操船台 1093×614 13 格、${name}`, { cells: 13, scope: 'conning' });
   }
+  // 第三十二輪:方塊最矮(107 px)、13 格最窄時電羅經無效 —— 磁羅經讀數放在航向帶的方框裡(航向帶最矮 24 px)
+  await expectHeadingGyroInvalid(page, '操船台 1093×614 13 格', { patch: { ...none, ...CONNING_TWO_ROW_STATUSES, route, visibility_nm: 0.2, ...sea, roll }, config: { rudderMax_deg: 35 }, setHeading: 288 }, { set: '288', mag: '288' }, 'conning');
   errors.expectNone();
 });
 
+// E08 真實核心(第三十二輪):時間表 T+1 接上的自動舵在面板上是「開」029、航向方塊「設定 029」、舵輪 AUTO;航向方塊的「MAG」= 核心的磁羅經指示;
+// 電羅經漂移時 HDG 與 MAG 的差變大;按一次開關核心的自動舵就脫開;電羅經失效時航向帶的位置是磁羅經讀數。單列 / 兩列的 conning 案例另判定電羅經無效時
+// 航向方塊的外框、大字字級與航向帶的方框和有效時相同,磁羅經讀數在方框裡。
+test('操船台 1366×768(E08 真實核心):時間表 T+1 接上的自動舵,面板「開」029、航向方塊「設定 029」與磁羅經「MAG」;電羅經漂移時兩個航向的差變大;按一次開關就關;電羅經失效時航向帶的位置是磁羅經', async ({ page, env, core }) => {
+  // 第三十二輪(E08):原本駕駛台看不到磁羅經(核心每一筆狀態都有 sensors.magneticHeading),電羅經失效後學員沒有可以比對的航向;
+  // 自動舵面板只有本地狀態 —— 時間表在 T+1 接上的自動舵在面板上是「關」、航向方塊「設定 ---」、舵輪「FU」,第一次按開關反而送出「開」。
+  const errors = new PageErrors(page);
+  const before = (await core.nextState(5000)).scenario?.id;
+  const id = 'E08_gyro_failure';
+  try {
+    // 重新載入(T+1 的時間表動作才會在這個案例裡發生)並等時間表接上自動舵
+    core.send({ type: 'loadScenario', value: scenarioPath(id), args: { id, path: scenarioPath(id) } });
+    await core.waitState((st) => st.scenario?.id === id && st.t < 1, 30_000, `重新載入 ${id} 後的狀態幀(T+1 之前)`);
+    await ensureRunning(core);
+    await core.waitState((st) => st.scenario?.id === id && (st['autopilot'] as { enabled?: boolean } | undefined)?.enabled === true, 10_000, 'T+1 時間表接上自動舵');
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.goto(bridgeUrl(env));
+    await waitConnected(page);
+    const panel = page.locator('brm-autopilot');
+    const sub = page.locator('brm-heading .sub > *');
+    // 1) 面板跟著核心:「開」、設定航向 029、ROT 限制 15;航向方塊「設定 029」;舵輪 AUTO
+    await expect(panel.locator('.toggle')).toHaveText('自動舵 開');
+    await expect(panel.locator('.toggle')).toHaveAttribute('aria-pressed', 'true');
+    await expect(panel.locator('.set input')).toHaveValue('29');
+    await expect(panel.locator('.rot input')).toHaveValue('15');
+    await expect(sub.first()).toHaveText('設定 029');
+    await expect(page.locator('brm-helm')).toContainText('AUTO');
+    // 2) 磁羅經:「MAG」的整數 = 核心 state.sensors.magneticHeading 四捨五入(三位數)
+    const magOfCore = (st: { [k: string]: unknown } | null) => {
+      const m = (st?.['sensors'] as { magneticHeading?: number } | undefined)?.magneticHeading;
+      return m === undefined ? null : String(Math.round(m) % 360).padStart(3, '0');
+    };
+    await expect.poll(async () => (await sub.nth(1).textContent())?.trim() === `MAG ${magOfCore(core.last)}`, { message: '航向方塊的 MAG 與核心的磁羅經指示' }).toBe(true);
+    const readDiff = async () => {
+      const hdg = Number(await page.locator('brm-heading .hdg .value.big').textContent());
+      const mag = Number((await sub.nth(1).textContent())!.replace('MAG', '').trim());
+      return Math.abs(((hdg - mag + 540) % 360) - 180);
+    };
+    const diff0 = await readDiff();
+    expect(diff0, '電羅經漂移前 HDG 與 MAG 相差(°;磁羅經的剩餘誤差約 1°)').toBeLessThanOrEqual(2);
+    // 3) 電羅經漂移(提早並加快:−60°/分;時間表本來在 T+60 以 −1°/分開始):HDG 與 MAG 的差變大,不變色、不提示
+    core.send({ type: 'injectFault', args: { name: 'gyroDrift', args: { rate_degPerMin: -60 } } });
+    await expect.poll(readDiff, { message: 'HDG 與 MAG 相差(°)', timeout: 15_000 }).toBeGreaterThanOrEqual(diff0 + 4);
+    await expect(page.locator('brm-heading .sub .mag')).toHaveClass('mag');
+    // 4) 按一次開關:送出 enabled: false,核心的自動舵脫開;面板「關」、舵輪回到 FU、航向方塊「設定 ---」
+    await panel.locator('.toggle').click();
+    await core.waitState((st) => (st['autopilot'] as { enabled?: boolean } | undefined)?.enabled === false, 5000, '按一次開關之後核心的自動舵脫開');
+    await expect(panel.locator('.toggle')).toHaveText('自動舵 關');
+    await expect(page.locator('brm-helm')).not.toContainText('AUTO');
+    await expect(sub.first()).toHaveText('設定 ---');
+    // 4b) 應急操舵中按「開」:核心以 emergencySteering 拒絕(commandRejected,學員站不顯示的事件)→ 面板立即回到「關」、舵輪不被鎖在 AUTO
+    //     (審查後修正 R32A-REV-1:原本本地值先行到逾時 AUTOPILOT_PENDING_MS = 2 s,舵輪鈕全部停用約 2 s;這裡只給 1 s,小於逾時)
+    core.send({ type: 'steeringMode', args: { mode: 'emergency' } });
+    await core.waitState((st) => (st['steering'] as { mode?: string } | undefined)?.mode === 'emergency', 5000, '切到應急操舵');
+    const rejected = core.waitEvent('commandRejected', 5000);
+    await panel.locator('.toggle').click();
+    expect(((await rejected)['data'] as Record<string, unknown>)['reason'], '核心拒絕的原因').toBe('emergencySteering');
+    await expect(panel.locator('.toggle'), '核心拒絕後面板立即「關」(不等 2 s 逾時)').toHaveText('自動舵 關', { timeout: 1000 });
+    await expect(page.locator('brm-helm'), '核心拒絕後舵輪立即回到手操').not.toContainText('AUTO', { timeout: 1000 });
+    core.send({ type: 'steeringMode', args: { mode: 'fu' } });
+    await core.waitState((st) => (st['steering'] as { mode?: string } | undefined)?.mode === 'fu', 5000, '切回 FU');
+    // 5) 電羅經失效:大字標「無效」(劃掉的最後有效值),航向帶的位置是磁羅經讀數(與最後一列的 MAG 相同),自動舵不可用
+    core.send({ type: 'injectFault', value: 'gyroFailure' });
+    await core.waitState((st) => (st['sensors'] as { headingValid?: boolean } | undefined)?.headingValid === false, 5000, '電羅經失效');
+    await expect(page.locator('brm-heading .tile-title .invalid-tag')).toHaveText('無效');
+    await expect(page.locator('brm-heading .hdg .value.big')).toHaveClass(/stale/);
+    await expect(page.locator('brm-heading .tape .mag-tape')).toBeVisible();
+    await expect(page.locator('brm-heading .tape svg')).toHaveCount(0);
+    await expect(panel.locator('.toggle')).toHaveText('自動舵 不可用');
+    await expect.poll(async () => {
+      const big = (await page.locator('brm-heading .mag-tape .mag-value').textContent())?.trim();
+      const small = (await sub.nth(1).textContent())?.trim();
+      return big !== undefined && small === `MAG ${big.replace('°', '')}`;
+    }, { message: '航向帶位置的磁羅經讀數與最後一列的 MAG 相同' }).toBe(true);
+    await expectHeading(page, '操船台 1366×768 E08 電羅經失效', { set: '---', mag: (await sub.nth(1).textContent())!.replace('MAG', '').trim(), invalid: true });
+    await expectConningTwoRows(page, BRIDGE_LAYOUT, '操船台 1366×768 E08 電羅經失效');
+    errors.expectNone();
+  } finally {
+    await restoreScenario(core, before, 'E05_pilot_traffic');
+  }
+});

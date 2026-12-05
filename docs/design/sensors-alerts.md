@@ -68,6 +68,19 @@
 
 `sensors.magneticHeading = 真航向 + scenario.sensors.magneticCompassError_deg`(修正自差/磁差後的剩餘誤差,預設 0),不受電羅經故障影響;航向監視比對它與電羅經指示值。
 
+**駕駛台的顯示(第三十二輪,E08;`docs/design/web-layout.md` 第 2.5 節)**:conning 條航向方塊的最後一列是「設定 029」與「MAG 030」
+(磁羅經指示三位數;第三十一輪以前這裡是 COG,COG 的數值在船速方塊),電羅經有效、無效都顯示 —— 學員比對 HDG 與 MAG 就看得出電羅經漂移
+(`gyroDrift` 沒有警報,航向監視在 E08 也關閉)。兩者相差多少都不變色、不提示。電羅經失效(`headingValid = false`)時大字仍是最後有效值(劃掉、標「無效」),
+**航向帶的位置改顯示磁羅經讀數**(「MAG / 磁羅經 030°」,較大的字),手操時有可以依循的航向。完整教官站與重播檢視的讀數列相同;
+教官站存檔版本 7 起抽樣存 `sensors.magneticHeading`(舊存檔顯示「MAG ---」)。
+限制:磁羅經是「真航向 + 常數」的簡化模型(沒有自差表、轉向誤差、延遲或擺動);自動舵只用電羅經,不能改用磁羅經(第 2.3 節);
+沒有 GYRO / MAG 的切換;NMEA 不輸出 HDG 句型(第 9 節第 8 點)。
+
+自動舵面板也跟著核心的 `state.autopilot`(第 2.3 節的接上、脫開、不可用;`web-layout.md` 第 2.1 節):E08 在 T+1 由時間表接上 029° 時,
+駕駛台的面板是「自動舵 開」、航向方塊「設定 029」、舵輪 AUTO,學員第一次按開關就是「關」(第三十一輪以前面板只有本地狀態,顯示「關」,第一次按反而送出「開」)。
+本站剛送出自動舵指令、核心還沒回報時電羅經或自動舵失效(核心回報 `available = false`),或核心以 `commandRejected` 拒絕 `autopilot` 指令時,
+面板立即「關」、舵輪立即可以手操(第三十二輪審查後修正;原本本地值先行約 2 s,舵輪的鈕停用)。
+
 ## 3. 警報管理(BAM,MSC.302(87))
 
 ### 3.1 警報目錄(`AlertCatalogue.All`,固定順序 = 判定順序與 ALR 編號)
@@ -152,8 +165,9 @@
  "data":{"id":"bnwas","priority":"alarm","category":"B","source":"bnwas","state":"activeUnacknowledged","count":1,"raisedAt_s":540.02,"from":"caution","to":"alarm","reason":"source"}}
 ```
 
-時間表可用 `{type: event, kind: alertRaised, itemId: gyroFailure}` 觸發;必要事件 expect 用 `{event: {kind: alertAcknowledged}}`
-(結構檢查要求 expect/after 的 itemId 為時間表項目 id,故不能指定警報 id)。
+時間表可用 `{type: event, kind: alertRaised, itemId: gyroFailure}` 觸發;必要事件 expect 可用 `{event: {kind: alertAcknowledged, itemId: gyroFailure}}`
+指定是哪一個警報(結構檢查對 `alert*`、`bnwas*` 事件的 itemId 視為警報 id,不比對時間表項目 —— `Scenario.ItemIdRefersToTimeline`;
+其他事件的 itemId 仍須是時間表項目 id)。
 
 ### 3.5 `state.alerts[]`
 
@@ -293,7 +307,7 @@ ALC 每句最多 4 項(14 個警報 → 4 句),序號 00–99 每次清單 +1。
 | T+1800 s | end | endExercise |
 
 必要事件:`driftDetected`(漂移後 300 s 內 autopilotOff/steeringModeChange/rudderOrder 或 `acknowledge {kind: gyroCheck}`)、
-`alarmAck`(失效後 30 s 內 `alertAcknowledged`)、`manualSteering`(60 s 內舵令或操舵模式)、`callMaster`(180 s 內 `acknowledge callMaster`)。
+`alarmAck`(失效後 30 s 內 `alertAcknowledged`,限定 `itemId: gyroFailure` —— 確認的必須是電羅經失效警報本身)、`manualSteering`(60 s 內舵令或操舵模式)、`callMaster`(180 s 內 `acknowledge callMaster`)。
 參數來源 `ASSUMED-E08`(假設值,待公司程序);`bnwas.dormant_s` 暫寫 540(= `bridge.bnwas.dormantPeriod_s`;Python 參考實作尚未保留 `bnwas` 區段,引用會使跨語言檢查失敗)。
 
 無人操作 600 s(`dotnet run --project src/SimCore.Host -c Release -- --scenario E08_gyro_failure --record build/records/e08.jsonl --duration 600 --timescale 10 --no-ws --no-udp --no-nmea`)
@@ -334,6 +348,6 @@ bnwas:
 7. Python 參考實作(`src/Tools.Calibration`)尚未實作感測器層/警報/BNWAS(不輸出 truth/sensors/alerts/bnwas,新指令應回 ok=false),
    `METRIC_NAMES`、情境 `sensors/alerts/bnwas` 區段待補;網頁儀器/教官站待讀取 `state.truth/sensors/alerts/bnwas` 與送新指令。
 8. HDG(磁羅經)、XDR 句型未輸出;ALF/ALC/THS/VDO 已於第二十四輪加入(第 6 節),ALF 的靜音/解除改變時刻只有整秒精度、實例恆為 1。
-9. E08 必要事件 `alarmAck` 的 `expect` 為 `{ event: { kind: alertAcknowledged } }`,未限定 `itemId`:變化題(`alerts.headingMonitor_deg: 5`)下只確認
-   headingMonitor 也會判 met,而 gyroFailure 警報仍未確認(`faultResponses` 的 `alertAckAt_s` 為 null)。應改為 `itemId: gyroFailure`
-   (`data/scenarios/E08_gyro_failure.yaml` 與 Python 情境檢查由另一位工程師負責,`GyroFailureScenarioTests` 的 by 標籤不變),待該檔更新。
+9. (已處理;第三十二輪更正這一條的舊說法)E08 必要事件 `alarmAck` 的 `expect` 已是 `{ event: { kind: alertAcknowledged, itemId: gyroFailure } }`
+   (第七輪起;結構檢查對警報事件的 itemId 視為警報 id,第 3.4 節):變化題(`alerts.headingMonitor_deg: 5`)下只確認 headingMonitor 不會判 met。
+   這裡原本寫「未限定 itemId、待該檔更新」,是情境檔改了之後沒有跟著更新的說法。

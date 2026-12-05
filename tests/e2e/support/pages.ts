@@ -174,3 +174,88 @@ export async function expectConningSingleRow(page: Page, spec: LayoutSpec, label
 export async function expectConningTwoRows(page: Page, spec: LayoutSpec, label: string, options: ConningExpectOptions = {}): Promise<ConningReport> {
   return expectConning(page, spec, label, 2, options);
 }
+
+/** 矩形(px) */
+interface Box {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  width: number;
+  height: number;
+}
+
+/** 航向方塊的量測(probeHeading;第三十二輪) */
+export interface HeadingReport {
+  tile: Box;
+  /** 航向帶的方框(.tape;電羅經無效時裡面是磁羅經讀數) */
+  tape: Box;
+  bigFont: number;
+  /** 最後一列(「設定 029」「MAG 030」)各項的文字、方框與字級 */
+  sub: Array<{ text: string; box: Box; font: number }>;
+  /** 航向帶有沒有畫(svg) */
+  tapeDrawn: boolean;
+  /** 電羅經無效時航向帶位置的磁羅經讀數(沒有時 null) */
+  mag: { key: string[]; value: string; box: Box; valueBox: Box; valueFont: number } | null;
+}
+
+/**
+ * 航向方塊(畫面上看得到的那一個)的方框、大字字級、航向帶、最後一列與磁羅經讀數。最後一列與讀數量文字本身的範圍(Range),
+ * 不是元素的方框。
+ */
+export async function probeHeading(page: Page): Promise<HeadingReport> {
+  return page
+    .locator('brm-heading')
+    .locator('visible=true')
+    .first()
+    .evaluate((host) => {
+      const root = host.shadowRoot!;
+      const box = (r: DOMRect) => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height });
+      const ink = (el: Element) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return box(range.getBoundingClientRect());
+      };
+      const text = (el: Element | null) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
+      const mag = root.querySelector('.tape .mag-tape');
+      const value = mag?.querySelector('.mag-value') ?? null;
+      return {
+        tile: box(root.querySelector('.tile')!.getBoundingClientRect()),
+        tape: box(root.querySelector('.tape')!.getBoundingClientRect()),
+        bigFont: parseFloat(getComputedStyle(root.querySelector('.hdg .value.big')!).fontSize),
+        sub: Array.from(root.querySelector('.sub')!.children).map((c) => ({ text: text(c), box: ink(c), font: parseFloat(getComputedStyle(c).fontSize) })),
+        tapeDrawn: root.querySelector('.tape svg') !== null,
+        mag: mag && value ? { key: Array.from(mag.querySelector('.mag-key')!.children).map((c) => text(c)), value: text(value), box: ink(mag), valueBox: ink(value), valueFont: parseFloat(getComputedStyle(value).fontSize) } : null,
+      };
+    });
+}
+
+/**
+ * 航向方塊的判定(第三十二輪,E08;docs/design/web-layout.md 第 2.5 節):
+ *  1. 最後一列是「設定 <set>」(左)與「MAG <mag>」(右),兩項都在方塊裡、不互相重疊;
+ *  2. 電羅經有效:航向帶有畫,沒有磁羅經的大讀數;
+ *  3. 電羅經無效(invalid):航向帶的位置是磁羅經讀數「MAG / 磁羅經 <mag>°」—— 讀數在航向帶的方框裡(不被裁切),
+ *     字級比最後一列大 4 px 以上;不畫航向帶。
+ * 回傳量測,供案例比對有效 / 無效時方塊外框、大字字級與航向帶方框相同。
+ */
+export async function expectHeading(page: Page, label: string, expected: { set: string; mag: string; invalid: boolean }): Promise<HeadingReport> {
+  const h = await probeHeading(page);
+  const inside = (b: Box, outer: Box) => b.left >= outer.left - 0.5 && b.right <= outer.right + 0.5 && b.top >= outer.top - 0.5 && b.bottom <= outer.bottom + 0.5;
+  expect(h.sub.map((s) => s.text), `${label}:航向方塊的最後一列`).toEqual([`設定 ${expected.set}`, `MAG ${expected.mag}`]);
+  for (const s of h.sub) expect(inside(s.box, h.tile), `${label}:「${s.text}」在航向方塊裡(${JSON.stringify(s.box)} / ${JSON.stringify(h.tile)})`).toBe(true);
+  const [set, mag] = h.sub;
+  const apart = set!.box.right <= mag!.box.left + 0.5 || set!.box.bottom <= mag!.box.top + 0.5;
+  expect(apart, `${label}:「設定」與「MAG」不重疊`).toBe(true);
+  if (!expected.invalid) {
+    expect(h.tapeDrawn, `${label}:電羅經有效時畫航向帶`).toBe(true);
+    expect(h.mag, `${label}:電羅經有效時沒有磁羅經的大讀數`).toBeNull();
+    return h;
+  }
+  expect(h.tapeDrawn, `${label}:電羅經無效時不畫航向帶`).toBe(false);
+  expect(h.mag, `${label}:電羅經無效時航向帶的位置是磁羅經讀數`).not.toBeNull();
+  expect(h.mag!.key, `${label}:磁羅經讀數的小標`).toEqual(['MAG', '磁羅經']);
+  expect(h.mag!.value, `${label}:磁羅經讀數`).toBe(`${expected.mag}°`);
+  expect(inside(h.mag!.box, h.tape), `${label}:磁羅經讀數在航向帶的方框裡(${JSON.stringify(h.mag!.box)} / ${JSON.stringify(h.tape)})`).toBe(true);
+  expect(h.mag!.valueFont, `${label}:磁羅經讀數的字級(px)比最後一列(${h.sub[1]!.font} px)大`).toBeGreaterThanOrEqual(h.sub[1]!.font + 4);
+  return h;
+}

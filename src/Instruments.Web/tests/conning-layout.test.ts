@@ -25,6 +25,8 @@
 //  - 併排的兩組「標籤 + 數值」裡,數值緊接在自己的標籤後面:航線的「速限」(與「能見度」同一列)、UKC 兩欄時的各列;
 //  - UKC 的大字在標題列與下方各列之間上下置中(警報的紅底不貼著數字的上緣);
 //  - 艏側推的「實際」「令」在兩列一律各一行(不看方塊寬度);風方塊在兩列時 190 px 以下玫瑰圖在數值上方(單列仍是 185 px)。
+// 第三十二輪:航向方塊最後一列「設定 / COG」改為「設定 / MAG」(磁羅經);電羅經無效時航向帶的位置換成磁羅經讀數(同一個 .tape 方框,
+// 樣式不分單列 / 兩列)。
 // @vitest-environment happy-dom
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { CSSResult, CSSResultGroup } from 'lit';
@@ -540,6 +542,21 @@ describe('兩列(視窗 ≤ 1900 px)的排法', () => {
     expect(bar).toMatch(/flex:\s*0 1 26px/);
     expect(bar).toMatch(/min-height:\s*12px/);
     expect(twoRowBody('brm-thruster', '.bar')).toMatch(/min-height:\s*14px/);
+  });
+
+  it('航向方塊(第三十二輪):電羅經無效時航向帶的位置換成磁羅經讀數,仍是同一個 .tape 方框(兩列的 flex 與最小高度照舊),磁羅經的樣式不分單列 / 兩列', () => {
+    const rules = rulesOf(cssOf('brm-heading'));
+    // .tape.mag 只多一個尺寸容器(讀數的字級以方框的寬與高決定),不改方框的大小
+    const mag = rules.filter((r) => r.selector === '.tape.mag');
+    expect(mag.map((r) => r.body)).toEqual(['container-type: size;']);
+    expect(mag.every((r) => r.at.length === 0)).toBe(true);
+    // 磁羅經讀數的規則都在樣式查詢之外(單列與兩列相同)
+    const magRules = rules.filter((r) => /\.mag/.test(r.selector));
+    expect(magRules.length).toBeGreaterThanOrEqual(4);
+    expect(magRules.filter((r) => inSingleRow(r) || inTwoRows(r))).toEqual([]);
+    // 最後一列「設定 / MAG」沿用原本「設定 / COG」的規則:單列放不下時右邊那一項換行、兩列行高 13 px
+    expect(singleRowBody('brm-heading', '.sub > :last-child')).toMatch(/margin-left:\s*auto/);
+    expect(twoRowBody('brm-heading', '.sub')).toMatch(/line-height:\s*13px/);
   });
 
   it('文字列的行高寫成固定的 px(每一列的高度可以直接相加;原本是字級的 1.3 倍或 1.0 倍,也不隨字型而變):各方塊的標籤與最後一列', () => {

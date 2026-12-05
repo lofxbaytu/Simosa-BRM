@@ -1,7 +1,7 @@
 // 碰墊反覆接觸的合併列在各畫面的顯示(第三十輪 ENG-C9;happy-dom):
 //  - <brm-event-stream>:合併列一列(次數、時刻、最大值不截斷)、標題與來源篩選鈕上的數字是列數、標題另寫合併前的事件數、篩選與點擊;
 //    合併列留在它建立時的位置(依第一次接觸的時刻排、時間欄也是它),之後併入只在原地更新,不移到最上面(第三十輪審查 BC-rBC-5);
-//  - 教官站(完整模式與簡化模式):即時事件 → 合併 → 倒帶截斷 → 紀錄匯出(版本 6)→ 講評報告交接,報告頁時間軸顯示同一列;
+//  - 教官站(完整模式與簡化模式):即時事件 → 合併 → 倒帶截斷 → 紀錄匯出(版本 6 起;目前版本 7)→ 講評報告交接,報告頁時間軸顯示同一列;
 //  - 重播檢視:核心 JSON Lines(逐筆)讀入後是同樣的列,時間軸上合併列畫成橫條;
 //  - 講評報告頁:開啟核心紀錄時時間軸同樣合併;
 //  - 載入情境(真實核心的框順序):新情境第一個廣播 tick 的事件比第一筆狀態幀早到,載入成功清空事件流後仍在(E14 開始即繫妥的第一次接觸)。
@@ -264,7 +264,7 @@ describe('教官站:即時合併、倒帶、紀錄匯出與講評報告交接', 
     expect(stream.shadowRoot!.querySelector('.panel-title .count')!.textContent!.trim()).toBe('9 筆(合併前 2405)');
   });
 
-  it('倒帶(restore):合併列截到倒帶點、畫面跟著更新;紀錄的 rewinds 記丟棄的事件數;匯出的紀錄(版本 6)讀回同樣的列', async () => {
+  it('倒帶(restore):合併列截到倒帶點、畫面跟著更新;紀錄的 rewinds 記丟棄的事件數;匯出的紀錄(版本 6 起)讀回同樣的列', async () => {
     const [app, inner] = await mountInstructor();
     inner.onState(state(0), []);
     inner.onSimEvent(alert(1));
@@ -289,7 +289,8 @@ describe('教官站:即時合併、倒帶、紀錄匯出與講評報告交接', 
     inner.onSimEvent(contact(105, 'S03'));
     inner.onState(state(110), []);
     const record = inner.sessionRecord();
-    expect(record.version).toBe(6);
+    // 版本 7(第三十二輪)另存磁羅經指示與自動舵狀態;合併列的格式與版本 6 相同
+    expect(record.version).toBe(7);
     expect(record.rewinds).toEqual([{ t: 100, tick: 5000, from: 320, droppedStates: expect.any(Number) as number, droppedEvents: 21 }]);
     expect(record.events!.map((e) => e.merged?.count ?? 1)).toEqual([1, 1, 10]);
     const back = parseReplay(JSON.stringify(record));

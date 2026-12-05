@@ -34,14 +34,17 @@ beforeAll(async () => {
 });
 
 describe('conning 顯示元件', () => {
-  it('航向顯示三位數與設定航向', async () => {
-    const el = await mount('brm-heading', { heading: 7.44, setHeading: 275, cog: 10 });
+  it('航向顯示三位數與設定航向;最後一列是「設定」與磁羅經「MAG」(第三十二輪:COG 改在船速方塊,不在航向方塊)', async () => {
+    const el = await mount('brm-heading', { heading: 7.44, setHeading: 275, cog: 10, magHeading: 8.6 });
     const text = shadowText(el);
     expect(text).toContain('007');
     expect(text).toContain('007.4°');
     expect(text).toContain('設定 275');
-    expect(text).toContain('COG 010');
+    expect(text).toContain('MAG 009');
+    expect(text).not.toContain('COG');
     expect(el.shadowRoot?.querySelector('polygon.bug')).not.toBeNull();
+    // COG 仍是航向帶上的圓圈標記
+    expect(el.shadowRoot?.querySelector('circle.cogmark')).not.toBeNull();
   });
   it('舵角指示器顯示舵角與舵令,量程依船', async () => {
     const el = await mount('brm-rudder', { rudder: -12.4, order: -15, max: 70, normalMax: 35 });

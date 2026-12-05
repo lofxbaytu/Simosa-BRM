@@ -15,7 +15,7 @@
 
 | 區域 | 內容 |
 |---|---|
-| 上排 conning 條 | HDG 大數字 + 航向帶(含自動舵設定航向與 COG 標記)、ROT(±30°/min 弧形)、STW/SOG/COG/漂角、舵角指示器(實際舵角指針 + 舵令標記,量程 ±70°(FSB1 Schilling 舵)或 ±35°(FSB2))、主機轉速(倒車負)與車鐘位置、艏側推、UKC/水深/squat/吃水(UKC ≤ 1.0 m 或擱淺為紅色警報)、真風/相對風、流向流速、本地時鐘/模擬時間/緯經度 |
+| 上排 conning 條 | HDG 大數字 + 航向帶(含自動舵設定航向與 COG 標記)+ 最後一列「設定 029 / MAG 030」(自動舵設定航向與磁羅經 `sensors.magneticHeading`;電羅經無效時航向帶的位置改顯示磁羅經讀數;第三十二輪)、ROT(±30°/min 弧形)、STW/SOG/COG/漂角、舵角指示器(實際舵角指針 + 舵令標記,量程 ±70°(FSB1 Schilling 舵)或 ±35°(FSB2))、主機轉速(倒車負)與車鐘位置、艏側推、UKC/水深/squat/吃水(UKC ≤ 1.0 m 或擱淺為紅色警報)、真風/相對風、流向流速、本地時鐘/模擬時間/緯經度 |
 | 中間 | 鳥瞰航跡圖(本地 ENU、北上):自船外形依 LPP/B 比例、航跡線、航向向量(6 分鐘)、COG/SOG 向量(虛線)、格線與比例尺;滾輪或 +/− 縮放、拖曳平移、「置中」回到跟隨;凍結/擱淺/碰撞/等待資料的提示 |
 | 下排操船台 | 舵輪(拖曳或鍵盤 ←/→,Shift 為 5°,`0` 回正;FU 隨動)、NFU 左右按鈕(按住以舵機速率轉舵,放開即停)、舵角快速鍵、車鐘(EFAS…NAVF 11 段,點選送 `telegraph` 指令)、側推桿(−1 至 1,拖曳或 ↑/↓)、自動舵(開/關、設定航向 ±1/±10、ROT 限制、採用現在航向)、教官用凍結/恢復/重設(第一版暫放同頁,重設需按兩次確認) |
 | 標題列 | 船名、連線狀態(已連線/連線中/未連線/示範模式/資料逾時)、警報(擱淺、碰撞、故障、資料可疑)、資料來源切換、主題切換、全螢幕、「訓練模擬器,非航行設備」標示(規劃書第 5.5 節) |
@@ -160,8 +160,8 @@ Python 參考伺服器對每筆指令回 `{"type":"ack","command":…,"ok":…,"
 - **教官指令**:本站送出的每筆指令與核心回應(Python 參考伺服器的 ack;C# 不回應)。
 - **參數集版次**:標題列顯示 `state.scenario.parameterSetVersion`(例如「參數集 2026.10.1」)與情境階段(`degraded` 橙、`emergency` 紅)、硬性失敗、練習已結束;以下情形標「參數集不一致」(滑鼠停留看原因):核心載入的情境 id 與所選不同、情境檔有參數引用但核心未回報版次、核心 summary 的版次與狀態不同。
 - **BRM 快速標記**:第 8.2 節五大類(領導、狀況覺知、溝通、團隊合作、決策)各一鈕,可先填一句備註與 ＋(做得好)/ Δ(待改進)再按類別;鍵盤 1–5 亦可(焦點不在輸入欄時)。標記含模擬時間、tick、本地時鐘、情境 id,不經核心;「匯出 JSON / CSV」下載(`src/lib/brm-markers.ts`;CSV 含 UTF-8 BOM 供 Excel)。
-- **下載紀錄 JSON**:本站自己的練習紀錄(`src/lib/session-record.ts`,`format: simosa-brm-instructor-record`,版本 6):`createdUtc`(匯出時刻)、`startedUtc`(練習開始時刻:載入情境/重設/簡化模式「開始練習」後第一筆抽樣時記下,同一練習多次匯出不變;舊紀錄無此欄)、狀態每 1 s 抽樣、學員操作、BRM 標記、指令與回應、本地講評摘要、核心事件(`events`)與核心 summary 原始物件(`coreSummary`,無則 null)、參與者與休息時間確認(`sessionInfo`:練習前以 sessionInfo 指令送核心的 args,未送出為 null;版本 3)、畫面錄影摘要(`recordings`;版本 4)、倒帶點(`rewinds`;版本 5);版本 6 起 `events` 是教官站事件流的列(碰墊的反覆接觸合併成一列,帶 `merged{count, firstT, firstTick, lastT, maxNormalSpeed_mps, maxEnergy_kNm, maxDeflection_pct?, maxReaction_kN?}`,其餘欄位與版本 5 相同;逐筆的接觸在核心紀錄裡);可在重播檢視開啟(版本 1–4 的舊紀錄仍可讀)。
-  - **狀態抽樣(版本 5,第三十輪 W1)**:每筆只存重播檢視、講評報告與事件標記實際讀取的欄位(`sampleState`;`SAMPLED_STATE_KEYS`:位置、航向/COG/SOG/STW/ROT/漂角、舵與舵令、轉速/車鐘/主機、側推、UKC/水深/潮高/艉沉/吃水、風、流與流場來源、故障、旗標、能見度、航線、拖船、泊位、浪/船間交互作用/橫搖/升沉縱搖;感測器只存四個有效性旗標;目標船只存 id、船名、位置 x/y、航向、COG、SOG、LOA、AIS 開關、距離/方位/CPA/TCPA;錨只存已放出(有位置)者)。真值、自動舵、警報、BNWAS、操舵模式、情境執行狀態、`utc`、u/v/r、裝載與目標船的 AIS 報告不存(E02 交通密度每筆約 9.7 KB → 4.0 KB)。倒帶(restore)時截掉倒帶點之後的舊分支樣本,倒帶點另記於 `rewinds`(講評報告的「倒帶次數」與重播檢視的倒帶標記不變);只在記錄中截斷,簡化模式「結束練習」後核心重啟或他站重設造成的 tick 倒退不動已結束練習的抽樣。安全上限 7201 筆(`MAX_STATE_SAMPLES`:1 Hz 剛好 2 小時,含 t = 0 與 t = 7200 兩端):超過時降採樣為一半(保留第一筆與最後一筆,之後抽樣間隔加倍,`sampleInterval_s` 寫降採樣後的間隔),2 小時內不會觸發。
+- **下載紀錄 JSON**:本站自己的練習紀錄(`src/lib/session-record.ts`,`format: simosa-brm-instructor-record`,版本 7):`createdUtc`(匯出時刻)、`startedUtc`(練習開始時刻:載入情境/重設/簡化模式「開始練習」後第一筆抽樣時記下,同一練習多次匯出不變;舊紀錄無此欄)、狀態每 1 s 抽樣、學員操作、BRM 標記、指令與回應、本地講評摘要、核心事件(`events`)與核心 summary 原始物件(`coreSummary`,無則 null)、參與者與休息時間確認(`sessionInfo`:練習前以 sessionInfo 指令送核心的 args,未送出為 null;版本 3)、畫面錄影摘要(`recordings`;版本 4)、倒帶點(`rewinds`;版本 5);版本 6 起 `events` 是教官站事件流的列(碰墊的反覆接觸合併成一列,帶 `merged{count, firstT, firstTick, lastT, maxNormalSpeed_mps, maxEnergy_kNm, maxDeflection_pct?, maxReaction_kN?}`,其餘欄位與版本 5 相同;逐筆的接觸在核心紀錄裡);版本 7(第三十二輪)起狀態抽樣多存磁羅經 `sensors.magneticHeading` 與自動舵 `autopilot`(見下);可在重播檢視開啟(版本 1–6 的舊紀錄仍可讀,沒有這兩個欄位時航向方塊顯示「MAG ---」「設定 ---」)。
+  - **狀態抽樣(版本 5,第三十輪 W1)**:每筆只存重播檢視、講評報告與事件標記實際讀取的欄位(`sampleState`;`SAMPLED_STATE_KEYS`:位置、航向/COG/SOG/STW/ROT/漂角、舵與舵令、轉速/車鐘/主機、側推、UKC/水深/潮高/艉沉/吃水、風、流與流場來源、故障、旗標、能見度、航線、拖船、泊位、浪/船間交互作用/橫搖/升沉縱搖;感測器只存四個有效性旗標(版本 7 起另加磁羅經指示 `magneticHeading`);目標船只存 id、船名、位置 x/y、航向、COG、SOG、LOA、AIS 開關、距離/方位/CPA/TCPA;錨只存已放出(有位置)者)。真值、警報、BNWAS、操舵模式、情境執行狀態、`utc`、u/v/r、裝載與目標船的 AIS 報告不存(E02 交通密度每筆約 9.7 KB → 4.0 KB);自動舵(`autopilot`)在版本 6 以前不存,版本 7 起存(重播檢視的「設定」依它;E08 2 小時 7201 筆實測 8.96 → 9.95 MB,每筆約 +139 B,E20 / E13 約 +122 B,見 `docs/design/web-layout.md` 第 2.5 節)。倒帶(restore)時截掉倒帶點之後的舊分支樣本,倒帶點另記於 `rewinds`(講評報告的「倒帶次數」與重播檢視的倒帶標記不變);只在記錄中截斷,簡化模式「結束練習」後核心重啟或他站重設造成的 tick 倒退不動已結束練習的抽樣。安全上限 7201 筆(`MAX_STATE_SAMPLES`:1 Hz 剛好 2 小時,含 t = 0 與 t = 7200 兩端):超過時降採樣為一半(保留第一筆與最後一筆,之後抽樣間隔加倍,`sampleInterval_s` 寫降採樣後的間隔),2 小時內不會觸發。
   - **匯出(第三十輪 W2)**:「下載紀錄 JSON」與「講評報告」交接都由 `sessionRecordBlob` 逐欄、逐筆 `JSON.stringify` 後以 `BlobPart[]` 組成 Blob(約 1 MB 字串組成一個子 Blob),不產生整份紀錄的單一字串;內容與 `JSON.stringify(record)` 位元組相同(`tests/session-record-export.test.ts`)。講評報告交接在 IndexedDB 存 Blob(`saveHandoff`),報告頁 `takeHandoff` 取回同一份 Blob 後分段解析,不讀成整份文字(見「講評報告頁」的「紀錄讀取」;舊版 `{ text }` 交接仍可讀)。這不是核心的 JSON Lines 紀錄(那份在核心主機的 `build/records/`),也尚未簽章(第 5.5 節紀錄包待做)。
 
 ### 簡化教官模式(`?mode=simple`)
@@ -341,7 +341,7 @@ C# SimCore 的感測器故障層、警報管理(MSC.302(87))與 BNWAS(MSC.128(75
 - **聲響**(`src/lib/alert-sound.ts`):依 `audible` 警報的最高優先序以 Web Audio 發短嗶聲(緊急警報連續、alarm 三短聲每 2 s、warning 兩短聲每 6 s、caution 無聲);核心靜音後 `audible` 變 false 即停。瀏覽器要求互動後才可發聲,第一次點擊/按鍵才建立 AudioContext。面板的「聲響 開/關」是本頁設定(預設開,存 localStorage `simosa-brm.instruments.alertSound`),不送核心。
 - 標題列顯示「警報未確認 n」與「BNWAS 第 n 階段」(第 2 階段以上)。
 - conning 條依 `sensors.*Valid` 標「無效」並淡化保持的最後值:HDG(電羅經)、STW / SOG / COG(計程儀 / GNSS)、UKC(測深儀,無效時不觸發 UKC 警報)、LAT/LON(GNSS 無效)。
-- 自動舵面板:`autopilot.available = false` 時「自動舵 不可用」並停用開啟;核心脫開自動舵(`autopilotTripped`,state.autopilot.enabled 由 true 變 false)時同步關閉本頁面板。
+- 自動舵面板(第三十二輪起跟著核心):開 / 關、設定航向、ROT 限制顯示核心 `state.autopilot` 的值 —— 情境時間表或教官站接上的自動舵在面板上就是「開」與核心的設定航向,核心脫開(`autopilotTripped`)或教官站關閉時面板跟著關;本頁按下開關、±1/±10、ROT 限制後送出指令,核心在 2 s 內回報前面板先顯示送出的值(避免來回跳動),2 s 內沒有回報就回到核心的值;核心在這期間脫開(`available = false`,電羅經 / 自動舵失效)或拒絕指令(`commandRejected`,例如應急操舵中要求接上)時立即以核心為準(舵輪不被鎖住)。未開啟時可先調 ROT 限制,按「開」時一起送出;按「開」時設定航向一律取現在的電羅經航向(避免瞬間大轉向;未開啟時調的設定航向不會送出),接上後再調。`autopilot.available = false` 時「自動舵 不可用」並停用開啟。conning 條「設定」也依 `state.autopilot`(核心沒有 `autopilot` 欄位時,例如 Python 參考伺服器,沿用本頁送出的值)。
 
 **教官站(`instructor.html`)** 中欄下方新增兩個面板(寬度 > 1440 px 三欄、≤ 1440 px 兩欄,放不下時捲動):
 
@@ -481,7 +481,7 @@ src/Instruments.Web/
 
 ## 已知限制(第一版)
 
-- 自動舵的開/關與設定航向由本頁面保存;C# 核心的 `state.autopilot` 目前只用於「不可用」標示與核心脫開時同步關閉(設定航向仍以本頁為準)。
+- 自動舵面板跟著 `state.autopilot`(第三十二輪;第三十一輪以前開/關與設定航向由本頁保存,情境時間表接上的自動舵在面板上是「關」);不能改用磁羅經、沒有 GYRO / MAG 切換。磁羅經是核心的簡化模型(真航向 + 情境常數誤差,沒有自差表、轉向誤差、延遲),只顯示讀數,與電羅經差多少都不變色、不提示。
 - 學員站儀器頁的操舵模式只有 FU/NFU/自動舵(舵機泵選擇與應急操舵目前只在教官站的操舵模式面板);航跡模式不在本版範圍(雷達見 RADAR.md、簡化 ECDIS 見 `ecdis.html` 與 `docs/design/ecdis-lite.md`、VHF 見「內建 VHF」);BAM 中央警報面板與 BNWAS 指示見上方「警報管理(BAM)與 BNWAS」(ALR/ALF/ALC 句型由核心 NMEA 閘道輸出,網頁不顯示 NMEA)。
 - 鳥瞰圖有自船、目標船與情境航線/區域,尚無海圖;目標船只畫真值位置(AIS 報告值 `ais` 已解析但未另畫 AIS 位置);3D 視景另見 `src/Visual.*`。
 - 示範模式為簡化運動學,不可用於訓練或驗證。

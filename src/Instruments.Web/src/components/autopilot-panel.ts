@@ -6,6 +6,9 @@
 // 之前顯示本地值,畫面不會跳回舊值再跳到新值;輸入框打字中(還沒送出)不被核心的值蓋掉。自動舵未接上時設定航向與 ROT 限制是本地的預設值
 // (核心未接上時的設定航向沒有作用;接上時以現在航向為設定值)。核心沒有回報(Python 參考伺服器)時維持本地狀態(原本的行為);
 // available = false(電羅經或自動舵失效)時停用「開」並標「不可用」。
+// 核心脫開或拒絕時本地值立即讓位(第三十二輪審查後修正):核心回報 available = false(autopilotTripped 只在此時發生),
+// 或 <brm-app> 收到本站 / 他站 autopilot 指令的 commandRejected(例如應急操舵中要求接上)時,未確認的指令作廢、立即以核心為準,
+// 不等 AUTOPILOT_PENDING_MS —— 電羅經失效時舵輪不會被鎖住 2 s。
 
 import { LitElement, html, css, type PropertyValues } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
@@ -16,11 +19,17 @@ import { clamp, normalizeHeading } from '../lib/angles.js';
 import type { AutopilotStatus } from '../types/alerts.js';
 
 /**
- * 送出指令後等核心回報一致的上限(ms)。核心以每秒約 10 至 20 筆廣播狀態、指令在下一步(20 ms)生效,區網上通常 0.1 s 內就一致;
- * 2 s 與「資料逾時」的門檻(app.ts 的 STALE_MS)相同:比偶發的延遲(GC、WebView 忙碌)長,又短到被核心拒絕的指令
- * (例如自動舵不可用時要求接上)或另一個站同時改的值很快就看得出來。逾時後以核心為準。
+ * 送出指令後等核心回報一致的上限(ms)。核心以 25 Hz(每 40 ms)廣播狀態(SimCore.Host 啟動訊息與 WebSocketStateServer)、
+ * 指令在下一步(20 ms)生效,區網上通常 0.1 s 內就一致;2 s 與「資料逾時」的門檻(app.ts 的 STALE_MS)相同:比偶發的延遲
+ * (GC、WebView 忙碌)長,又短到另一個站同時改的值很快就看得出來。逾時後以核心為準。核心脫開(available = false)
+ * 與核心拒絕(commandRejected)不等逾時,立即以核心為準(見 syncFromCore、coreRejected)。
  */
 export const AUTOPILOT_PENDING_MS = 2000;
+
+/** 整數設定航向 0–359(359.5 以上進位成 0 而不是 360:否則與核心回報的 0 永遠比對不上,輸入框顯示「360」直到逾時) */
+export function roundHeading(h: number): number {
+  return Math.round(normalizeHeading(h)) % 360;
+}
 
 export interface AutopilotChangedDetail {
   enabled: boolean;
@@ -171,16 +180,28 @@ export class AutopilotPanel extends LitElement {
     if (changed.has('core')) this.syncFromCore();
   }
 
+  /**
+   * 核心拒絕了 autopilot 指令(<brm-app> 收到 commandRejected,command = autopilot;例如應急操舵中要求接上、自動舵不可用):
+   * 未確認的指令作廢,立即以核心最後回報的狀態為準(不等 AUTOPILOT_PENDING_MS)。核心只拒絕「接上」的要求,被拒絕時核心是未接上。
+   * 拒絕的是另一個站的指令時本站的未確認指令也一併作廢:之後核心照做時下一筆狀態仍會跟著(只少了本地值先行)。
+   */
+  coreRejected(): void {
+    if (!this.pending) return;
+    this.pending = null;
+    this.syncFromCore();
+  }
+
   /** 以核心回報的狀態更新面板(本站有未確認的指令、或輸入框打字中時,那些值先不動) */
   private syncFromCore(): void {
     const c = this.core;
     if (!c) return;
-    const coreHeading = Math.round(normalizeHeading(c.setHeading)) % 360;
+    const coreHeading = roundHeading(c.setHeading);
     const coreRot = Math.round(c.rotLimit_degPerMin);
     const p = this.pending;
     if (p) {
       const confirmed = c.enabled === p.enabled && (!p.enabled || (coreHeading === p.heading && coreRot === p.rotLimit));
-      if (!confirmed && this.now() < p.until) return;
+      // 核心回報不可用(電羅經 / 自動舵失效,核心已脫開且拒絕接上):未確認的指令不可能生效,立即讓位
+      if (!confirmed && c.available !== false && this.now() < p.until) return;
       this.pending = null;
     }
     let changed = false;
@@ -215,14 +236,14 @@ export class AutopilotPanel extends LitElement {
   private toggle(): void {
     if (!this.enabled) {
       // 開啟時以現在航向為設定值(避免瞬間大轉向),使用者再調整
-      this.setHeading = Math.round(normalizeHeading(this.heading));
+      this.setHeading = roundHeading(this.heading);
     }
     this.enabled = !this.enabled;
     this.send();
   }
 
   private adjust(delta: number): void {
-    this.setHeading = Math.round(normalizeHeading(this.setHeading + delta));
+    this.setHeading = roundHeading(this.setHeading + delta);
     if (this.enabled) this.send();
     else this.notify();
   }
@@ -231,7 +252,7 @@ export class AutopilotPanel extends LitElement {
     this.headingDraft = false;
     const v = Number((ev.target as HTMLInputElement).value);
     if (!Number.isFinite(v)) return;
-    this.setHeading = Math.round(normalizeHeading(v));
+    this.setHeading = roundHeading(v);
     if (this.enabled) this.send();
     else this.notify();
   }
@@ -246,7 +267,7 @@ export class AutopilotPanel extends LitElement {
   }
 
   private useCurrent(): void {
-    this.setHeading = Math.round(normalizeHeading(this.heading));
+    this.setHeading = roundHeading(this.heading);
     if (this.enabled) this.send();
     else this.notify();
   }
