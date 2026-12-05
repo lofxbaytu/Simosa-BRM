@@ -195,6 +195,81 @@ public class VhfRelayTests
         lock (logged) Assert.True(logged.Count >= count, $"紀錄項 {logged.Count} < {count}");
     }
 
+    /// <summary>讀到關閉框為止;回傳關閉狀態。</summary>
+    private static async Task<WebSocketCloseStatus?> ReceiveUntilCloseAsync(ClientWebSocket c, CancellationToken token)
+    {
+        var buffer = new byte[64 * 1024];
+        while (true)
+        {
+            var r = await c.ReceiveAsync(buffer, token);
+            if (r.MessageType == WebSocketMessageType.Close) return r.CloseStatus;
+        }
+    }
+
+    /// <summary>剛好 <paramref name="totalBytes"/> 位元組的 pttStart 文字框(以 ASCII 補長不認得的 pad 欄位;伺服端反序列化時略過)。</summary>
+    private static byte[] PaddedPttStart(int totalBytes)
+    {
+        const string head = "{\"type\":\"vhf\",\"kind\":\"pttStart\",\"pad\":\"";
+        const string tail = "\"}";
+        var bytes = Encoding.UTF8.GetBytes(head + new string('x', totalBytes - head.Length - tail.Length) + tail);
+        Assert.Equal(totalBytes, bytes.Length);
+        return bytes;
+    }
+
+    /// <summary>
+    /// 第三十七輪 S1(順手補):VHF 的單則訊息上限 <see cref="VhfRelayServer.MaxMessageBytes"/>(1 MiB)原本沒有測試。
+    /// 不結束的分段(文字或二進位)超過上限 → MessageTooBig(1009)關閉;同頻道其他站照常通話;剛好 1 MiB 的訊息照收(轉送給同頻道),1 MiB + 1 關閉。
+    /// </summary>
+    [Theory]
+    [InlineData(WebSocketMessageType.Binary)]
+    [InlineData(WebSocketMessageType.Text)]
+    public async Task MessageOverLimit_ClosesWithMessageTooBig_OtherStationsUnaffected(WebSocketMessageType type)
+    {
+        var (server, _) = await StartAsync();
+        await using var _s = server;
+        await using var a = new Radio("bridge");
+        await using var b = new Radio("instructor");
+        await a.JoinAsync(server, "16");
+        await b.JoinAsync(server, "16");
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var flood = new ClientWebSocket();
+        await flood.ConnectAsync(new Uri($"ws://127.0.0.1:{server.Port}/"), cts.Token);
+        var fragment = new byte[64 * 1024];
+        Array.Fill(fragment, (byte)'a');
+        var sending = Task.Run(async () =>
+        {
+            try { for (var i = 0; i < 32; i++) await flood.SendAsync(fragment, type, endOfMessage: false, cts.Token); }
+            catch (Exception ex) when (ex is WebSocketException or OperationCanceledException or IOException) { }
+        });
+        Assert.Equal(WebSocketCloseStatus.MessageTooBig, await ReceiveUntilCloseAsync(flood, cts.Token));
+        await sending.WaitAsync(TimeSpan.FromSeconds(15));
+        // 同頻道的其他站照常通話
+        await a.SendAsync(new { type = "vhf", kind = "pttStart" });
+        Assert.Equal(a.Id, (await b.ExpectAsync("pttStart")).GetProperty("id").GetString());
+        await a.SendAsync(new { type = "vhf", kind = "pttEnd" });
+        await b.ExpectAsync("pttEnd");
+    }
+
+    [Fact]
+    public async Task ExactlyOneMiB_IsAccepted_OneMiBPlusOne_IsClosed()
+    {
+        var (server, _) = await StartAsync();
+        await using var _s = server;
+        await using var b = new Radio("instructor");
+        await b.JoinAsync(server, "16");
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var c = new ClientWebSocket();
+        await c.ConnectAsync(new Uri($"ws://127.0.0.1:{server.Port}/"), cts.Token);
+        await c.SendAsync(ContractJson.SerializeToUtf8Bytes(new { type = "vhf", kind = "join", station = "big", channel = "16" }), WebSocketMessageType.Text, true, cts.Token);
+        // 剛好 1 MiB 的 pttStart:收下、轉送給同頻道(b 收到 big 的 pttStart),連線不關
+        await c.SendAsync(PaddedPttStart(VhfRelayServer.MaxMessageBytes), WebSocketMessageType.Text, true, cts.Token);
+        Assert.Equal("big", (await b.ExpectAsync("pttStart")).GetProperty("station").GetString());
+        Assert.Equal(WebSocketState.Open, c.State);
+        // 1 MiB + 1:關閉(1009)
+        await c.SendAsync(PaddedPttStart(VhfRelayServer.MaxMessageBytes + 1), WebSocketMessageType.Text, true, cts.Token);
+        Assert.Equal(WebSocketCloseStatus.MessageTooBig, await ReceiveUntilCloseAsync(c, cts.Token));
+    }
+
     [Fact]
     public async Task SameChannel_RelaysPttAndAudio_OtherChannelDoesNot_CallLogged()
     {

@@ -63,5 +63,13 @@ public static class Units
         return a;
     }
 
+    /// <summary>
+    /// 兩個航向(弧度)之間的改變量(度,[0, 180],取較短方向的絕對值),四捨五入到 1e-6 度。
+    /// 自動舵設定航向以度輸入、存成弧度,來回換算後整數度的差常算成 0.99999…(720 組整數 ±1° 中 386 組 &lt; 1.0、±5° 中 492 組 &lt; 5.0;
+    /// 第三十七輪審查 R37-REV-1);以「≥ 1°」「≥ 5°」判定學員動作的地方用這個值,整數度的改變就是精確的整數。
+    /// 只用於評估的觀察幅度(不進船的運動與狀態雜湊)。
+    /// </summary>
+    public static double HeadingChangeDeg(double fromRad, double toRad) => Math.Round(Math.Abs(RadToDeg(WrapRadPi(toRad - fromRad))), 6);
+
     public static double Clamp(double value, double min, double max) => value < min ? min : (value > max ? max : value);
 }

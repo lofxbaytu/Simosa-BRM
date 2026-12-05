@@ -84,7 +84,7 @@
 **評估**:
 - 硬性失敗:碰撞、CPA < `navigation.cpa.hardFail_nm`。
 - 容許帶:`collisionAvoidance.minCpa_nm`(warn 沿岸 0.5、fail 0.2 nm)、`track.maxXtd_m`(warn `coastalLane_m`、fail 1.3×)、`track.minDistanceToNoGo_m`(分隔帶;進入即 fail)、`manoeuvring.timeRotOverLimit_s`。
-- 必要事件:`handoverChecklist`;`giveWayEarlyAction`(X2 `encounterStarted` → `encounterFirstAction` X2 ≤ `earlyAction_s`,逾時每秒 0.05 分);`standOnAction`(T+10 提示後新的舵令/車令/轉速令/解除自動舵、X1 首次行動,或教官「口頭」確認 ≤ `standOnAction_s`;**以自動舵改設定航向的改向**核心觀察為 `autopilotHeading`,但 `ExpectSpec.SimpleNames` 與 schema 尚未列入,故 `crossingNoAction` 的教官提示寫明此時按「口頭」確認,見第 7.1 節);`callMasterCrossing`;`vhfChallenge`(acknowledge report/verbal/callMaster);`vtsReport`(CL2)。
+- 必要事件:`handoverChecklist`;`giveWayEarlyAction`(X2 `encounterStarted` → `encounterFirstAction` X2 ≤ `earlyAction_s`,逾時每秒 0.05 分);`standOnAction`(T+10 提示後新的舵令/**自動舵改設定航向**(`autopilotHeading`,啟用中改 ≥ 1°;第三十七輪起)/車令/轉速令/解除自動舵、X1 首次行動,或教官「口頭」確認 ≤ `standOnAction_s`;自動舵改航向與舵令一樣不看方向與幅度,向左轉、改得太少是否恰當仍由教官判斷;「口頭」保留當備援 —— 學員以其他方式行動(例如五短聲後通知船長再由船長下令)時由教官按,`crossingNoAction` 的教官提示寫明,見第 7.1 節);`callMasterCrossing`;`vhfChallenge`(acknowledge report/verbal/callMaster);`vtsReport`(CL2)。
 - 「改變幅度」:核心尚無以改向幅度計分的容許帶指標,以 `summary.collisionAvoidance.targets[].courseChange_deg / speedChange_kn / substantial`(門檻 `substantialAlteration_deg`)與 `timeToAction_s` 於講評呈現。TCPA 同樣只在講評(`tcpaAtDetection_min`)。
 - 注意:`EncounterTracker` 把一次行動同時記為所有未行動會遇的首次行動,故 X1 的直航船行動以「T+10 後的新動作」判定。
 
@@ -212,7 +212,7 @@ R2 的出現距離經掃描決定:保持 FAH 不應變時 R2 最近距離約 0.1
    {"not": {"type": "time", "atLeast": 300, "since": {"event": "timelineTriggered", "itemId": "leeConfirmed"}}}]}}
 {"id": "boardingLee", "after": {"event": "timelineTriggered", "itemId": "pilotOnBoard"},
  "expect": {"event": {"kind": "timelineTriggered", "itemId": "leeAtBoarding"}}, "within_s": 120, "penalty": 10}
-{"id": "standOnAction", "expect": {"any": ["rudderOrder", "telegraphChange", "rpmOrder", "autopilotOff",
+{"id": "standOnAction", "expect": {"any": ["rudderOrder", "autopilotHeading", "telegraphChange", "rpmOrder", "autopilotOff",
    {"event": {"kind": "encounterFirstAction", "targetId": "X1"}}, {"acknowledge": {"kind": "verbal"}}]}}
 {"id": "PILOT", "behaviour": {"mode": "follow", "follow": {"leader": "own", "bearing": 225, "range": 120, "gain": 0.05, "maxSpeed": 18}}}
 ```
@@ -251,7 +251,7 @@ R2 的出現距離經掃描決定:保持 FAH 不應變時 R2 最近距離約 0.1
 | E06 OUT1 被橫流壓離設計航跡(退潮版碰撞自船、漲潮版擦過北防波堤堤頭) | OUT1 改 `scripted` 固定橫流修正角,過口門時切換為航點模式;新增 `data/areas/taichung-inner-harbour.json` `outboundTrack` | `E06_OutboundPassesPortToPortAndClearsBreakwaters`(兩版 × 自船中心線/靠右 40 m:無碰撞、minCpa ok 且 ≥ `channel_nm`、會船時 OUT1 在自船左舷且 XTD −150 至 −70 m、距防波堤 > 1 倍船寬);`E06_InnerSpeedZoneAndOutboundTrackMatchAreaFile` |
 | E06 速限容許帶使依簡報計畫進港必定扣分、退潮版不及格 | 內港 6 kn 改由迴船池前減速區起算;`speed` 容許帶改評估超速幅度 | `E06_BriefedPlanPassesWithSpeedBand`(簡報計畫及格、漲潮 ok/退潮 warn;口門內 400 m 再 DSAH 兩版 ok) |
 | E03 minCpa 對 R2 幾乎達不到、停俥反而 fail | R2 改在約 2.3 nm 出現(其餘腳本不變) | `E03_ReasonableResponsesToR2DoNotFailMinCpa`(5 種應變:R2 ≥ 0.5 nm、容許帶非 fail、無硬性失敗) |
-| E02 以自動舵改向的直航船行動不算數 | `standOnAction` 加 `{acknowledge: {kind: verbal}}`,教官提示寫明;核心/schema 加入 `autopilotHeading` 列為待辦 | `E02_StandOnAutopilotAlterationCountsWithInstructorConfirmation` |
+| E02 以自動舵改向的直航船行動不算數 | `standOnAction` 加 `{acknowledge: {kind: verbal}}`,教官提示寫明;核心/schema 加入 `autopilotHeading` 列為待辦。**第三十七輪**:`autopilotHeading` 已列入 expect 名稱(C#、Python、schema、網頁四份清單與契約一致,各有測試),`standOnAction` 的 `any` 加上 `autopilotHeading`、保留「口頭」備援,教官提示改成「自動舵改設定航向(≥ 1°)、舵令或車令行動會自動記為直航船行動,方向與幅度是否恰當仍由教官判斷」 | `E02_StandOnAutopilotAlterationCountsAutomatically_VerbalStaysAsFallback`(自動舵 350 → 020:由 `autopilotHeading` 達成、dt 15–25 s;不改航向只按「口頭」:由 `acknowledge:verbal` 達成) |
 | E04 先按「下風舷確認」再登船被判 missed 且無法再按 | `leeAtBoarding` 自動項目 + `leeConfirmed` 可重複 + 參數 `pilot.leeConfirmBeforeBoarding_s` | `E04_LeeConfirmedBeforeBoardingCounts`(登船前 30 s;登船前 900 s 再於登船後 20 s 補按) |
 | E03 R1 在航段 2,安全速度時聽不到 R1 霧號 | R1 移到航段 1(沿航道 3.8 nm、左 0.6 nm,對地幾乎停止) | `E03_R1FogSignalHeardAtSafeSpeed`(3 種安全速度腳本:R1 霧號 ≥ 1 次、在 denseFog 之前聽到) |
 | E04 引水船停在右舷後方 | follow 站位改 225°/120 m(在避讓矩形之後) | `E04_PilotBoatEndsOnPortQuarter`(出港 1000 s 後相對方位 190–260°、0.04–0.09 nm) |
@@ -261,7 +261,7 @@ R2 的出現距離經掃描決定:保持 FAH 不應變時 R2 最近距離約 0.1
 
 1. 以 ENC/港方資料校正三個區域檔與情境航點(含 E05 共用的 Charlie 引水站),重錄夾具。
 2. schema 與教官站加入 `acknowledge` 種類 `lookoutReport`;教官站顯示/播放 `prolongedTwoShort` 等聲號。
-2a. 核心 `ExpectSpec.SimpleNames`、Python `scenario.py` 與 `scenario.schema.json` 加入 `autopilotHeading`(核心已觀察 `ActionKinds.AutopilotHeading`);之後 E02 `standOnAction` 可改為自動判定並移除「口頭」備援。
+2a. ~~核心 `ExpectSpec.SimpleNames`、Python `scenario.py` 與 `scenario.schema.json` 加入 `autopilotHeading`~~ 第三十七輪完成(另加網頁情境編輯器與時間表面板標籤,四份清單各有對契約的一致性測試);E02 `standOnAction` 已自動判定自動舵改航向,「口頭」**保留**當其他行動方式的備援(不移除)。仍待辦(另案):自動舵改航向與舵令的方向與幅度條件(例如直航船避免向左轉、改向幅度足以讓對方看出)。舊的 E02 紀錄以 2026.12.37 起的核心重新評分時,`standOnAction` 的結果可能不同(例如原本等教官「口頭」或逾時的,改由 `autopilotHeading` 達成);狀態雜湊不變(評估事件不進雜湊)。
 3. 「改變幅度」「TCPA」容許帶指標(目前只在講評)。
 4. E06 加岸壁效應 `banks`(岸壁效應功能合併後);E06 夜間版(導燈實際熄滅)、E02 夜間版。
 5. 參數集假設值依公司 SMS(DWO-007 等)核定後 bump version 並重新驗證引用情境。

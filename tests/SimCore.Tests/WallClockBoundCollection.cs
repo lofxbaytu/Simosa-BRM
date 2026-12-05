@@ -57,6 +57,7 @@ public class WallClockBoundCollectionTests
         typeof(AcceptLoopResilienceTests),    // CI 失敗(d713dbe);HttpClient / 連線 10 s,一個案例 30 次 GET + RST 再一次 GET((a)(c))
         typeof(ChannelWaitSetTests),          // WaitAsync / 輪詢 10 s((a))
         typeof(HostRecorderSwapTests),        // 送 sessionInfo 的專用執行緒 Join 10 s((a))
+        typeof(StateServerMessageLimitTests), // 狀態 WebSocket 1 MiB 上限:取消權杖 30 s、輪詢 10 s,一個案例連續送數十個分段((a)(c);第三十七輪)
     };
 
     [Fact]

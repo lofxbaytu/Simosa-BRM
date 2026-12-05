@@ -39,7 +39,7 @@ public sealed class WebSocketStateServer : IAsyncDisposable
 
     /// <summary>
     /// 單一 WebSocket 訊息大小上限(1 MiB;與 VhfRelayServer、RadarWebSocketServer 以及 Python 參考伺服器 websockets 的預設 max_size 相同);
-    /// 超過即以 MessageTooBig(1009)關閉。指令都在 1 KB 以下,只有 loadScenario 的內嵌情境(args.scenario)較大(目前最大的情境序列化後約 53 KB);
+    /// 超過即以 MessageTooBig(1009)關閉。指令都在 1 KB 以下,只有 loadScenario 的內嵌情境(args.scenario)較大(目前最大的內建情境 F01_FSB1_ballast 的 loadScenario 指令約 40 KB);
     /// 教官站送出前先檢查大小(instructor-app.ts),超過就不送。
     /// </summary>
     public const int MaxMessageBytes = 1 << 20;

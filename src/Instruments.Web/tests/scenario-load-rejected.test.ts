@@ -439,3 +439,129 @@ describe('重載同一個情境 id 被核心拒絕(第三十六輪 R1-3)', () =>
     expect(await outcome(false)).toEqual(first); // 修改前:先判定成功、拒絕時已沒有可還原的,停在簡報
   });
 });
+
+describe('內嵌情境超過核心單則訊息上限(第三十七輪 S1)', () => {
+  // 核心(C# 狀態 WebSocket、Python 參考伺服器)單則訊息上限 1 MiB,超過時以 1009 關閉連線、指令不執行。
+  // 修改前教官站照送:載入中 8 s 後逾時當成成功(切到新情境、清掉原練習的資料),核心其實仍在原情境。
+  // 送出前檢查:不送、不進載入中、原練習的資料與情境都不動,顯示 origin 'station' 的原因;1 MiB 以內照送。
+  const DT = 0.02;
+  const frame = (t: number, id: string) => ({ ...defaultState('FSB1'), t, tick: Math.round(t / DT), pos: { lat: 0, lon: 0, x: t * 3, y: t }, scenario: { id, phase: 'normal' } });
+  type Live = AppInner & { scenarios: ScenarioSummary[]; sessionRecord(): { states: unknown[]; operations: Array<{ kind: string }> } };
+
+  beforeAll(async () => {
+    await import('../src/instructor-app.js');
+  });
+  afterEach(() => {
+    document.body.innerHTML = '';
+    FakeWebSocket.instances = [];
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  async function mountLive(query: string): Promise<{ app: Live; ws: FakeWebSocket; sc: ScenarioSummary }> {
+    vi.stubGlobal('WebSocket', FakeWebSocket);
+    FakeWebSocket.instances = [];
+    (window as unknown as { happyDOM: { setURL(url: string): void } }).happyDOM.setURL(`http://localhost:3000/${query}`);
+    const app = document.createElement('brm-instructor-app') as unknown as Live;
+    document.body.appendChild(app);
+    await app.updateComplete;
+    const ws = FakeWebSocket.instances.find((w) => w.url === 'ws://test:1/')!;
+    ws.open();
+    return { app, ws, sc: app.scenarios[0]! };
+  }
+
+  /** 序列化後的 loadScenario 指令剛好 totalBytes 位元組的內嵌情境(以 ASCII 補長 description)。 */
+  function editorLoad(app: Live, sc: ScenarioSummary, id: string, totalBytes: number): void {
+    const base = { type: 'loadScenario', args: { id, scenario: { id, description: '' } } };
+    const pad = totalBytes - new TextEncoder().encode(JSON.stringify(base)).length;
+    const scenario = { id, description: 'x'.repeat(pad) };
+    expect(new TextEncoder().encode(JSON.stringify({ type: 'loadScenario', args: { id, scenario } })).length).toBe(totalBytes);
+    app.dispatchEvent(new CustomEvent('scenario-editor-load', { detail: { id, scenario, yaml: '', summary: { ...sc, id } } }));
+  }
+  const loadSent = (ws: FakeWebSocket) => ws.sent.filter((s) => s.includes('"loadScenario"'));
+
+  it('完整模式:超過 1 MiB 不送、不進載入中;原練習的情境、航跡、事件、操作與開始時刻都不動,8 s 之後也一樣;顯示教官站未送出的原因', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { app, ws, sc } = await mountLive('?ws=ws://test:1/&vhf=0');
+    app.dispatchEvent(new CustomEvent('scenario-load', { detail: sc }));
+    for (let t = 0.04; t <= 10; t += 0.5) ws.push({ ...frame(t, sc.id), rudderOrder: t > 5 ? 10 : 0, rudder: t > 5 ? 10 : 0 });
+    ws.push({ type: 'event', event: { kind: 'frozen', tick: 500, t: 10, source: 'instructor', seq: 1 } });
+    await app.updateComplete;
+    expect(app.loadPending).toBe(false);
+    const before = { history: app.history.length, events: app.events.length, states: app.sessionRecord().states.length, ops: app.sessionRecord().operations.map((o) => o.kind), started: app.exerciseStartedUtc, sent: ws.sent.length, log: app.commandLog.length };
+    expect(before.ops.length).toBeGreaterThan(0);
+
+    editorLoad(app, sc, 'BIG', (1 << 20) + 1);
+    await app.updateComplete;
+    expect(ws.sent.length).toBe(before.sent); // 修改前:送出 1 MiB + 1 的 loadScenario(核心以 1009 關閉連線)
+    expect(app.commandLog.length).toBe(before.log);
+    expect(app.loadPending).toBe(false);
+    expect(app.activeScenario?.id).toBe(sc.id);
+    expect(app.scenarioRejection).toMatchObject({ scenarioId: 'BIG', origin: 'station' });
+    expect(app.scenarioRejection?.message).toContain(`${(1 << 20) + 1} bytes`);
+    vi.advanceTimersByTime(10_000); // 修改前:8 s 逾時 finishLoad(true) → 切到 BIG、清掉原練習的資料
+    await app.updateComplete;
+    expect(app.activeScenario?.id).toBe(sc.id);
+    expect(app.history.length).toBe(before.history);
+    expect(app.events.length).toBe(before.events);
+    expect(app.sessionRecord().states.length).toBe(before.states);
+    expect(app.sessionRecord().operations.map((o) => o.kind)).toEqual(before.ops);
+    expect(app.exerciseStartedUtc).toBe(before.started);
+    const editor = app.shadowRoot!.querySelector('brm-scenario-editor') as Updatable; // 情境編輯器顯示原因
+    await editor.updateComplete;
+    const t = text(editor);
+    expect(t).toContain('教官站未送出 BIG');
+    expect(t).toContain('超過核心單則訊息上限 1 MiB');
+    expect(editor.shadowRoot!.querySelector('.rejected')?.getAttribute('data-origin')).toBe('station');
+
+    // 剛好 1 MiB:照送(進載入中);拒絕訊息清除
+    editorLoad(app, sc, 'EXACT', 1 << 20);
+    await app.updateComplete;
+    expect(loadSent(ws).at(-1)?.length).toBe(1 << 20);
+    expect(app.loadPending).toBe(true);
+    expect(app.scenarioRejection).toBeNull();
+    expect(app.activeScenario?.id).toBe('EXACT');
+  });
+
+  it('以 UTF-8 位元組數判定:中文情境字數不到 1 MiB、位元組數超過 1 MiB 也不送(第三十七輪審查 R37-REV-2)', async () => {
+    // 修改前若改成算字串長度(UTF-16 字數),這份約 40 萬字的中文情境會照送,核心以 1009 關閉連線,教官站 8 s 後逾時當成已載入
+    const { app, ws, sc } = await mountLive('?ws=ws://test:1/&vhf=0');
+    app.dispatchEvent(new CustomEvent('scenario-load', { detail: sc }));
+    for (let t = 0.04; t <= 3; t += 0.5) ws.push(frame(t, sc.id));
+    await app.updateComplete;
+    expect(app.loadPending).toBe(false);
+    const sent = ws.sent.length;
+    const id = 'ZH';
+    const scenario = { id, description: '本船保持航向航速。'.repeat(45_000) };
+    const json = JSON.stringify({ type: 'loadScenario', args: { id, scenario } });
+    const bytes = new TextEncoder().encode(json).length;
+    expect(json.length).toBeLessThan(1 << 20);
+    expect(bytes).toBeGreaterThan(1 << 20);
+    app.dispatchEvent(new CustomEvent('scenario-editor-load', { detail: { id, scenario, yaml: '', summary: { ...sc, id } } }));
+    await app.updateComplete;
+    expect(ws.sent.length).toBe(sent);
+    expect(loadSent(ws).some((s) => s.includes('"ZH"'))).toBe(false);
+    expect(app.loadPending).toBe(false);
+    expect(app.activeScenario?.id).toBe(sc.id);
+    expect(app.scenarioRejection).toMatchObject({ scenarioId: id, origin: 'station' });
+    expect(app.scenarioRejection?.message).toContain(`${bytes} bytes`);
+  });
+
+  it('簡化模式:超過 1 MiB 不送 loadScenario、也不送凍結,停在選擇練習;情境面板顯示教官站未送出', async () => {
+    const { app, ws, sc } = await mountLive('?mode=simple&ws=ws://test:1/&vhf=0');
+    expect(app.simplePhase).toBe('select');
+    const sent = ws.sent.length;
+    editorLoad(app, sc, 'BIG', 2 << 20);
+    await app.updateComplete;
+    expect(ws.sent.length).toBe(sent);
+    expect(app.simplePhase).toBe('select');
+    expect(app.loadPending).toBe(false);
+    expect(app.activeScenario).toBeNull();
+    const panel = app.shadowRoot!.querySelector('brm-scenario-panel') as Updatable;
+    await panel.updateComplete;
+    const t = text(panel);
+    expect(t).toContain('教官站未送出 BIG(情境太大;核心仍為原情境)');
+    expect(t).toContain('教官站送出前檢查');
+    expect(t).not.toContain('核心拒絕載入');
+  });
+});

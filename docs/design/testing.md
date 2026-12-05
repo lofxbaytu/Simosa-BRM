@@ -73,11 +73,11 @@ Windows 以 `tools/setup-windows.ps1` 準備(NuGet/pnpm/uv/Playwright 快取都�
      - 把受測程式的逾時設得很短(≤ 1 s),卻期待正常路徑不被它打斷。
      - 有 CI 失敗證據的類別一律放。
      - 純 CPU、沒有牆上時間上限的類別**不要**放(會把整套測試拖慢)。
-   - **成員(23 個類別)**:
+   - **成員(24 個類別)**:
 
      | 專案 | 類別 |
      |---|---|
-     | SimCore.Tests(10) | `HostGracefulStopTests`、`ServerShutdownTests`、`VhfRelayTests`、`WebSocketAckTests`、`SessionInfoRecordTests`、`WebSocketConnectionReleaseTests`、`MediaUploadTests`、`AcceptLoopResilienceTests`、`ChannelWaitSetTests`、`HostRecorderSwapTests` |
+     | SimCore.Tests(11) | `HostGracefulStopTests`、`ServerShutdownTests`、`VhfRelayTests`、`WebSocketAckTests`、`SessionInfoRecordTests`、`WebSocketConnectionReleaseTests`、`MediaUploadTests`、`AcceptLoopResilienceTests`、`ChannelWaitSetTests`、`HostRecorderSwapTests`、`StateServerMessageLimitTests`(第三十七輪) |
      | Sensors.Radar.Tests(6) | `ServerShutdownTests`、`MultiClientRangeTests`、`WebSocketConnectionReleaseTests`、`RadarServerBoundsTests`、`WebSocketEndToEndTests`、`AisOnlyAndReplayTests` |
      | Console.Serial.Tests(3) | `HostEndToEndTests`、`StreamDeviceLinkTests`、`DeviceLineQueueTests` |
      | Tools.Packaging.Tests(3) | `StateLockTests`、`StateLockReviewTests`、`ShipReleaseReportTests` |
@@ -191,6 +191,7 @@ pnpm --dir tests/e2e report           # 開 HTML 報告(build/e2e/report)
 | | E14 由另一條連線送重設(第三十六輪 R2) | 頁面先連上 E07;測試端另一條連線載入 E14、4 倍速跑到 t > 20 s,`CoreClient.collectEvents(null)` 收全部種類,送 `reset` 後凍結;教官站事件串流的列(種類 × 筆數)與核心重設後實際送出的新分支事件一致、沒有舊分支殘留;紀錄的倒帶比重設前多 1 筆(別的連線載入 E14 本身也是一次重設型的倒退) |
 | | 簡化模式「結束練習」後別的連線重設(第三十六輪 R2) | 簡化模式跑一場後按「結束練習」,另一條連線先送 `steeringMode nfu`(駕駛台在結束後的操作;核心已結束仍發 `steeringModeChanged`,審查後補):事件串流的列、`sessionRecord()` 的事件與操作紀錄都不變;再送 `reset`:結束頁的文字、事件串流的列、`sessionRecord()` 的事件與狀態、交給講評報告的紀錄(新分頁的「事件 N 筆」)都維持結束當下;開始下一場才恢復接收 |
 | | 重播檢視的講評引導(E20 核心紀錄夾具;第三十六輪 R3) | `?mode=replay` 1366×768 與 1920×1080、完整教官站的「重播檢視」分頁 1366×768:`details.guide` 預設收合、標題「講評引導(情境簡報)N 題 · 提示 M 條」一行不被切、在面板內;收合與展開(真實點擊)時 `REPLAY_LAYOUT` 判定都無問題,展開後引導問題 ≥ 3 條且可見;鍵盤 Enter / 空白鍵開合。沒有引導內容的紀錄不出現這一段由 vitest `replay-view-guide` 涵蓋;`?mode=replay` 1366×768 展開後再載入 E22a 夾具,新的一段預設收合、標題換成「4 題 · 提示 3 條」(審查後補) |
+| | E02 直航船行動由自動舵改航向記到(第三十七輪 S2) | 教官站完整模式真實點擊載入 E02;開頭在操舵面板把自動舵設定航向改成 030(三艘目標的會遇首次行動都在這時記下 —— 第一個 ≥ 5° 的改向會先發 `encounterFirstAction`,而 X1 的首次行動也在 `standOnAction` 的 `any` 裡、先發者記為達成方式);倍率 10 跑到時間表 `crossingNoAction`(T+10 min,牆上約 60 s)後倒數列「計時中」、條件文字有「自動舵改航向」與「確認:口頭」;再改成 035(5°)→ 核心事件 `requiredEventMet standOnAction`、`by = autopilotHeading`、不逾時、dt < 60 s,倒數列「達成(autopilotHeading)」,這次改向沒有再發 X1 的 `encounterFirstAction`。修改前的核心(基準提交的鏡像,配新網頁):30 s 內等不到 standOnAction 的結果而失敗 |
 | `03-vhf` | 文字訊息:同頻道互通、不同頻道不互通 | 教官站 CH16 → 操船台(?station=bridge)CH16 收到(RX、CH16);操船台轉 CH12 後雙向都收不到 |
 | | PTT 按住 2 s | 假麥克風 → 面板 TX、對方指示燈「RX bridge CH16」;核心事件 `vhfCall{station: bridge, channel: 16, duration_s ≥ 1.5, endReason: pttEnd}`;教官站事件流與 VHF 面板有通話紀錄 |
 | `04-recording` | 錄影開始 3 s 停止 | `--media-dir` 出現唯一新 `.webm`(> 1 KiB、無 `.part`)與旁檔 `.json`(file/station/sizeBytes/chunks/durationS ≥ 2/sha256/truncated=false);面板清單列出檔名 |

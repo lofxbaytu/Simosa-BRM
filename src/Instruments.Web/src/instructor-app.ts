@@ -29,7 +29,7 @@ import { TrackHistory } from './lib/track-history.js';
 import { THEMES, applyTheme, isTheme, readTheme, type Theme } from './lib/theme.js';
 import { COMMAND_EVENT, tileStyles, type CommandEvent } from './components/shared.js';
 import { briefingText, loadScenarioList, loadingLabel, type ScenarioSummary } from './lib/scenario.js';
-import { endExerciseCommand, getAssessmentCommand, loadScenarioCommand, loadScenarioInlineCommand } from './lib/instructor-command.js';
+import { CORE_MAX_MESSAGE_BYTES, commandByteLength, endExerciseCommand, formatBytes, getAssessmentCommand, loadScenarioCommand, loadScenarioInlineCommand } from './lib/instructor-command.js';
 import type { BerthingRehearsalResult } from './lib/berthing-rehearsal.js';
 import type { ScenarioEditorResult } from './components/instructor/scenario-editor.js';
 import { simpleCommand } from './lib/command.js';
@@ -1239,6 +1239,20 @@ export class InstructorApp extends LitElement {
    * 被拒時核心仍在跑原練習,onScenarioLoadRejected 只還原情境、組題結果與簡化模式階段並顯示問題清單(不得停在「已載入」)。
    */
   private loadScenarioSummary(s: ScenarioSummary, cmd: SimCommand, rehearsal: BerthingRehearsalResult | null): void {
+    // 送出前先看大小(第三十七輪 S1):超過核心單則訊息上限的指令核心會以 1009 關閉連線、不執行;修改前教官站照送,8 s 後逾時當成載入成功
+    // (切到新情境、清掉原練習的資料,核心其實仍在原情境)。這裡在任何狀態變更(commitAbsorb、pendingLoad、凍結、簡報階段)之前擋下:不送、不進載入中,
+    // 原練習的資料、情境與組題結果都不動,只顯示原因(origin 'station',與核心拒絕分開)
+    const bytes = commandByteLength(cmd);
+    if (bytes > CORE_MAX_MESSAGE_BYTES) {
+      this.scenarioRejection = {
+        scenarioId: s.id,
+        origin: 'station',
+        message: `情境太大:序列化後 ${formatBytes(bytes)}(${bytes} bytes),超過核心單則訊息上限 1 MiB(${CORE_MAX_MESSAGE_BYTES} bytes)。`,
+        issues: [{ path: '', message: '減少情境內容後重新載入(例如流場網格 environment.current.field 的格點數、內嵌的長文字)', severity: 'error' }],
+        t: this.shipState.t,
+      };
+      return;
+    }
     // sameId:核心目前的情境就是這個 id(重載同一個情境;核心換好之前的狀態也帶這個 id,成功判定另看 tick,loadSucceededBy)
     const sameId = this.hasReceived && this.shipState.scenario?.id === s.id;
     // 上一次同 id 重載還在等核心換好(loadAbsorb)時又載入:上一次當成已生效(使用者已在載入鈕恢復後再操作)

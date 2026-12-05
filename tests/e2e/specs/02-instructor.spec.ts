@@ -32,6 +32,9 @@
 // 重播檢視載入 E20 夾具,講評引導段收合 / 展開都通過版面判定(1366×768、1920×1080 與完整教官站的「重播檢視」分頁),鍵盤可開合。
 // 審查後補:剛載入就以同 id 載入被拒的草稿(凍結在 tick ≤ 50,走「以第一筆同 id 狀態判定」的路徑)→ 原練習的資料原封不動;
 // 簡化模式結束練習後另一條連線送轉向模式(駕駛台在結束後的操作)→ 事件、紀錄與操作紀錄不變;展開引導段後再載入另一份紀錄 → 預設收合。
+// 自動舵改航向可當必要事件(第三十七輪 S2):教官站載入 E02,開頭先為讓路對象 X2 改向一次(030°;三艘目標的會遇首次行動都在這時記下),
+// 跑到 T+10 min(左舷橫越船不讓路)後在操舵面板把自動舵設定航向再改 5°(030 → 035)→ 核心以 autopilotHeading 記 standOnAction 達成
+// (修改前不算,要等教官按「口頭」或逾時),時間表面板的倒數列顯示達成。
 import fs from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -2673,5 +2676,65 @@ test('重播檢視載入 E20 核心紀錄夾具:講評引導段預設收合(標�
       await expect(guide).not.toHaveAttribute('open', '');
     }
   }
+  errors.expectNone();
+});
+
+test('E02 直航船行動:教官站載入 E02、開頭先為 X2 改向一次,跑到左舷橫越船不讓路(T+10 min)後在操舵面板把自動舵設定航向再改 5°(030 → 035)→ 核心以 autopilotHeading 記 standOnAction 達成,時間表面板的倒數列顯示達成', async ({ page, env, core }) => {
+  // 第三十七輪 S2:修改前自動舵改設定航向不是 expect 可用的名稱,E02 的直航船行動(已有過首次行動之後)只能靠舵令、車令或教官按「口頭」記到。
+  // 開頭先改一次向:練習中第一個 ≥ 5° 的改向會同時記下各會遇的首次行動(encounterFirstAction X1 也在 standOnAction 的 any 裡、而且先發),
+  // 不先改的話 T+10 min 的改向會被記成 event:encounterFirstAction,測不到 autopilotHeading
+  test.setTimeout(180_000);
+  const errors = new PageErrors(page);
+  await page.goto(instructorUrl(env));
+  await waitConnected(page);
+  const e02 = page.locator('brm-scenario-panel .list .item').filter({ hasText: 'E02_coastal_traffic_strait' });
+  await expect(e02).toHaveCount(1);
+  await e02.scrollIntoViewIfNeeded();
+  await e02.click();
+  const switched = core.waitState((s) => s.scenario?.id === 'E02_coastal_traffic_strait', 30_000, 'E02 的狀態幀');
+  await scenarioLoadButton(page).click();
+  await switched;
+  const isEvent = (f: Record<string, unknown>, kind: string, itemId?: string, targetId?: string) => {
+    const e = f['type'] === 'event' ? (f['event'] as Record<string, unknown> | undefined) : undefined;
+    return e?.['kind'] === kind && (itemId === undefined || e['itemId'] === itemId) && (targetId === undefined || e['targetId'] === targetId);
+  };
+  const panel = page.locator('brm-steering-panel').first();
+  const setAutopilotHeading = async (deg: number) => {
+    await panel.locator('input.ap-heading').fill(String(deg));
+    await panel.locator('button.mode-autopilot').click();
+  };
+  // 開頭(交班的自動舵 020° 接上之後)先為讓路對象 X2 向右改向 10°:三艘目標的會遇首次行動都在這時記下
+  await core.waitState((s) => (s['steering'] as { mode?: string } | undefined)?.mode === 'autopilot', 15_000, '自動舵接上(時間表 autopilotOn)');
+  const early = core.waitFor((f) => isEvent(f, 'encounterFirstAction', undefined, 'X1'), 15_000, 'X1 的會遇首次行動');
+  await setAutopilotHeading(30);
+  await early;
+  // 倍率 10 跑到時間表 crossingNoAction(t ≥ 600 s;牆上約 60 s)
+  const cue = core.waitFor((f) => isEvent(f, 'timelineTriggered', 'crossingNoAction'), 150_000, '時間表 crossingNoAction');
+  core.send({ type: 'timeScale', value: 10 });
+  try {
+    await cue;
+  } finally {
+    core.send({ type: 'timeScale', value: 1 });
+  }
+  const before = await core.nextState();
+  const steering = before['steering'] as { mode?: string } | undefined;
+  expect(steering?.mode, '交班狀態:自動舵(時間表 autopilotOn 接上 020°)').toBe('autopilot');
+  const row = page.locator('brm-timeline-panel .countdown[data-rule="standOnAction"]');
+  await expect(row).toHaveClass(/counting/);
+  await expect(row.locator('.exp')).toContainText('自動舵改航向');
+  await expect(row.locator('.exp')).toContainText('確認:口頭');
+  const result = core.waitFor((f) => isEvent(f, 'requiredEventMet', 'standOnAction') || isEvent(f, 'requiredEventMissed', 'standOnAction'), 30_000, 'standOnAction 的結果');
+  // 教官站操舵面板:自動舵航向 035 → 按「自動舵」(steeringMode autopilot + heading;與學員站的自動舵面板同樣是站台送的指令)
+  const again = core.waitFor((f) => isEvent(f, 'encounterFirstAction', undefined, 'X1'), 3_000, '').then(() => true, () => false);
+  await setAutopilotHeading(35);
+  const f = await result;
+  const ev = f['event'] as { kind: string; data?: { by?: string; dt_s?: number; late?: boolean } };
+  expect(ev.kind).toBe('requiredEventMet');
+  expect(ev.data?.by).toBe('autopilotHeading');
+  expect(ev.data?.late).toBe(false);
+  expect(ev.data?.dt_s ?? Infinity).toBeLessThan(60);
+  await expect(row).toHaveClass(/\bmet\b/, { timeout: 10_000 });
+  await expect(row.locator('.rem')).toHaveText('達成(autopilotHeading)');
+  expect(await again, 'X1 的首次行動已在開頭記過,這次改向不再發 encounterFirstAction').toBe(false);
   errors.expectNone();
 });

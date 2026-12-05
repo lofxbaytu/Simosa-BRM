@@ -2,9 +2,11 @@
 import { describe, expect, it } from 'vitest';
 import { serializeCommand, timeScaleCommand } from '../src/lib/command.js';
 import {
+  CORE_MAX_MESSAGE_BYTES,
   DEFAULT_FAULTS,
   TIME_SCALES,
   acknowledgeCommand,
+  commandByteLength,
   endExerciseCommand,
   getAssessmentCommand,
   triggerTimelineCommand,
@@ -12,6 +14,7 @@ import {
   faultCatalogue,
   injectFaultCommand,
   loadScenarioCommand,
+  loadScenarioInlineCommand,
   mergeFaultCatalogue,
   ownShipOverrideCommand,
   parseFaultNamesCs,
@@ -25,6 +28,20 @@ describe('教官站指令', () => {
     const cmd = loadScenarioCommand('E01_baseline', 'data/scenarios/E01_baseline.yaml');
     expect(cmd).toEqual({ type: 'loadScenario', value: 'data/scenarios/E01_baseline.yaml', args: { id: 'E01_baseline', path: 'data/scenarios/E01_baseline.yaml' } });
     expect(serializeCommand(cmd)).toBe('{"type":"loadScenario","value":"data/scenarios/E01_baseline.yaml","args":{"id":"E01_baseline","path":"data/scenarios/E01_baseline.yaml"}}');
+  });
+
+  it('commandByteLength 算的是 UTF-8 位元組數(與核心的 1 MiB 上限同一單位),不是字串長度(第三十七輪審查 R37-REV-2)', () => {
+    // 情境的說明、簡報與訊息大多是中文:一個中文字在 UTF-8 是 3 位元組、在 JS 字串長度只算 1
+    const ascii = loadScenarioInlineCommand('A', { id: 'A', description: 'x'.repeat(100) });
+    expect(commandByteLength(ascii)).toBe(serializeCommand(ascii).length);
+    const zh = loadScenarioInlineCommand('Z', { id: 'Z', description: '航'.repeat(100) });
+    const json = serializeCommand(zh);
+    expect(json).toContain('航'); // JSON.stringify 不把中文轉成 \u 跳脫:字數與位元組數確實不同
+    expect(commandByteLength(zh)).toBe(json.length + 200);
+    // 字數在上限以內、位元組數超過上限:要算超過
+    const big = loadScenarioInlineCommand('Z', { id: 'Z', description: '航'.repeat(400_000) });
+    expect(serializeCommand(big).length).toBeLessThan(CORE_MAX_MESSAGE_BYTES);
+    expect(commandByteLength(big)).toBeGreaterThan(CORE_MAX_MESSAGE_BYTES);
   });
 
   it('setEnvironment:只放有給的欄位並正規化', () => {

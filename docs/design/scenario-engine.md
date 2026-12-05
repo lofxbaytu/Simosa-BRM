@@ -111,6 +111,14 @@ timeline:
 
 不允許的動作:`loadScenario`、`reset`、`restore`、`snapshot`(載入時驗證錯誤)。
 
+**時間表沒有 `steeringMode` 動作(第三十七輪決定不做,只補文件)。** 理由:情境庫沒有一個情境需要由時間表切到 NFU 或應急操舵;
+自動舵與隨動之間的切換已由 `autopilot` 動作涵蓋(`autopilot {enabled: true}` 接上自動舵 → 操舵模式 autopilot;`{enabled: false}` 解除 → 回到 fu;
+兩者都發 `autopilotOverride` 與 `steeringModeChanged`,`source: timeline`)。現有的替代作法:要由時間表製造「操舵系統異常、學員需切換操舵模式」的情況,
+以 `injectFault: steeringGear`(舵機卡住)或 `autopilotFailure`(自動舵脫開且不可啟用)加 `message` 提示,由學員或教官站的操舵面板(`steeringMode` 指令)切換;
+要由教官切 NFU / 應急,用教官站的操舵面板。注意:**由時間表切換(包括 `autopilot` 動作)不會滿足學員的必要事件** —— 核心只把學員站與教官站送的指令當成
+學員行動餵給評估(`SimulationEngine` 的 `fromInstructor`,第 1.3 節 `expect` 表),時間表執行的動作只發 `autopilotOverride` 等事件;日後若真要加 `steeringMode` 動作,
+也必須維持這一點(否則情境自己就能滿足 `steeringModeChange` 之類的必要事件)。
+
 #### 1.1.3 階段 `phase`
 
 情境階段為字串,預設 `normal`;建議值 `normal`、`degraded`、`emergency`(第 8.1 節三步升級),允許自訂。階段只影響:狀態廣播 `scenario.phase`、`phase` 觸發條件、講評時間軸分段、評估規則可依階段啟用(`appliesTo.phase`)。
@@ -233,8 +241,19 @@ assessment:
 | `thrusterOrder` | 指令 `thruster`(\|Δ\| ≥ 0.05) |
 | `steeringModeChange` | 指令 `steeringMode`(fu/nfu/autopilot/emergency 模式變更;D32)、自動舵解除(指令 `autopilot {enabled: false}` 或手動舵令),或備援的 `acknowledge {kind: steeringMode}` |
 | `autopilotOn` / `autopilotOff` | 指令 `autopilot` |
+| `autopilotHeading` *(第三十七輪)* | 指令 `autopilot {heading}` 或 `steeringMode autopilot {heading}`:指令處理後自動舵為啟用,且設定航向比指令前的設定值改變 ≥ 1°(以同一指令接上自動舵並給新航向也算;自動舵未啟用時改設定航向不算)。與 `rudderOrder` 同樣寬鬆:任何方向、任何幅度(≥ 1°)都算,方向與幅度是否恰當仍由教官判斷(幅度與方向條件另案)。時間表的 `autopilot` 動作不算(只發 `autopilotOverride`)。會遇首次行動另以 ≥ 5° 判定(第 4.4 節),與此無關。改變量以 `Units.HeadingChangeDeg`(較短方向的絕對值,四捨五入到 1e-6 度)算:設定航向以度輸入、以弧度保存,來回換算的誤差不可以讓整數度的改變判成不到(第三十七輪審查:修改前 720 組整數 ±1° 有 386 組算成 0.99999…°,例如 020→019、010→011、000→359;±5° 有 492 組 < 5,會遇首次行動也受影響) |
 | `acknowledge: {kind}` | 教官/帶領者指令 `acknowledge`(第 5.2 節);`kind`: verbal \| notifyEcr \| callMaster \| report \| checklist \| steeringMode \| anchorReady \| other |
 | `event: {kind, …}` | 任一核心事件(例如 `faultCleared`、`cpaClear`) |
+
+上表的動作名稱(字串形式)只有一份清單:`src/Contracts/scenario.schema.json` `$defs.expectSpec` 的字串 enum。C# `ExpectSpec.SimpleNames`、Python `scenario.py` 的 `EXPECT_NAMES`、
+網頁情境編輯器的 `EXPECT_ACTIONS` 與教官站時間表面板的中文標籤 `EXPECT_LABEL` 都必須與它相同 —— 三種語言各有一項測試對契約比對(`ExpectNamesContractTests`、
+`test_expect_names_match_contract_enum`、`tests/expect-names.test.ts`;第三十七輪),新增名稱時漏改任何一處都會失敗。
+
+**`requiredEventMet` 的 `by` 歸屬**:同一個指令同時符合幾項 expect 時,`by` 記最先被判定的那一項。`AssessmentEngine.OnAction` 先交給會遇追蹤
+(第 4.4 節),≥ 5° 的改向在每個尚未行動的會遇各發一則 `encounterFirstAction` 事件,這些事件先進必要事件迴圈;所以規則同時寫了
+`event: encounterFirstAction` 與 `autopilotHeading` 時(E02 `standOnAction`),該會遇第一次 ≥ 5° 的自動舵改航向記成
+`by: event:encounterFirstAction`,之後的改航向(或 < 5° 的改航向)才記 `autopilotHeading`。兩者都算達成,分數相同;只有講評顯示的
+達成方式不同(端對端 02 的 E02 案例因此先改一次航向,把會遇首次行動用掉,再驗 `autopilotHeading`)。
 
 ### 1.4 `briefing`
 
@@ -797,7 +816,11 @@ distToWp = |B − P|;brgToWp = atan2(B − P)
 ```
 航段切換(每秒評估):
 - 進入條件:`LegIndex = startLeg`,第一次評估時若 `s < 0`(尚未到起點)仍以航段 0 計算 XTD(延長線)。
-- 前進:當 `s ≥ L`(通過 B 的正橫,即 ECDIS 的 wheel-over 簡化)**或** `|B − P| ≤ arrivalRadius_m`(預設 `max(2·LOA, 150 m)`)→ `LegIndex++`,發 `routeLegChanged`;B 若 `checkpoint` → `checkpointPassed`;`report` → `reportPointPassed`;`passedWaypoints` 記錄 `{name, tick, xtd_m, distanceToWp_m}`(第 8.3 節「通過標誌的距離」)。
+- 前進:當 `s ≥ L`(通過 B 的正橫,即 ECDIS 的 wheel-over 簡化)**或** `|B − P| ≤ arrivalRadius_m`(預設 `max(2·LOA, 150 m)`)→ `LegIndex++`,發 `routeLegChanged`;
+  換段的那一次評估,對外回報的航段欄位(`state.route` 的 `xtd_m`、`xtdLimit_m`、`distanceToWaypoint_nm`、`bearingToWaypoint_deg`、`legCourse_deg`、`speedLimit_kn`,
+  NMEA 與紀錄的 state 行同源)**當場改成新航段的值**(核心 2026.12.37 起;之前要等下一次評估,換段後 1 s 內是「新航段的 legIndex 配舊航段的偏差與半寬」);
+  這一筆的取樣與累計(`meanAbsXtd`、`maxXtd`、走廊外時間、`xtdExceeded` 判定、`minDistanceToCorridorEdge`、航向偏差)照舊算在舊航段,下一筆起才算新航段。
+  時間表的 `xtd` 條件讀的是對外回報的偏差,因此換段那一秒看到的也是新航段的偏差;B 若 `checkpoint` → `checkpointPassed`;`report` → `reportPointPassed`;`passedWaypoints` 記錄 `{name, tick, xtd_m, distanceToWp_m}`(第 8.3 節「通過標誌的距離」)。
 - 不回退;最後一段通過後 `RouteComplete = true`,XTD 停止累計(`routeCompleted` 事件)。
 - 最後一段的「通過」只用 `arrivalRadius_m`(避免 overshoot 判為完成)。
 - 邊界:`L < 1 m` 的航段在載入時為 error;自船離航線極遠(> 5 nm)時仍計算但 `summary.track.offRoute = true`。
@@ -1443,7 +1466,7 @@ assessment:
 
 ## 10. 開放問題
 
-1. ~~**操舵模式(FU/NFU/自動舵/應急)**尚未在契約中~~ 已於 v0.3 加入 `steeringMode` 指令與 `state.steering`(D32);仍開放:泵數對速率的影響只在 particulars 有單/雙泵滿舵時間時生效(FSB1/FSB2 目前無),應急操舵速率無資料時取隨動速率一半(待船上實測 `emergencyHardOverTime35_s`);時間表尚無 `steeringMode` 動作。
+1. ~~**操舵模式(FU/NFU/自動舵/應急)**尚未在契約中~~ 已於 v0.3 加入 `steeringMode` 指令與 `state.steering`(D32);仍開放:泵數對速率的影響只在 particulars 有單/雙泵滿舵時間時生效(FSB1/FSB2 目前無),應急操舵速率無資料時取隨動速率一半(待船上實測 `emergencyHardOverTime35_s`)。時間表沒有 `steeringMode` 動作:第三十七輪決定不做(沒有情境需要;`autopilot` 動作已涵蓋自動舵與隨動的切換;由時間表切換不會滿足學員的必要事件;理由與替代作法見第 1.1.2 節),有情境需要時再議。
 2. **`blackout` 組合故障**:是否由引擎展開為 `mainEngine + steeringGear + 儀器失效`(含應急發電 45 s 後部分恢復的子時間表),或以情境時間表組合表達;建議後者(時間表 `injectFault` 多個 + `delay_s`),引擎不加特例。
 3. **只記錄的故障**在儀器端的反應需各消費端依 `state.faults` 實作;本設計只保證名稱目錄與事件(gyro*、gps*、autopilotFailure、echoSounderFailure、logFailure 已改為 modelled,見上表)。第三十三輪起學員駕駛台頁首不再列出故障名稱(教官站照常顯示);第三十四輪起 ecdisAlarmFlood、ecdisFreeze 由 ECDIS 頁反應(`ecdis-lite.md` 第 6.1 節),aisFailure 由 ECDIS 頁、雷達服務(`radar-arpa.md` 第 3.1 節)與 NMEA 閘道(`sensors-alerts.md` 第 6 節)反應;fireAlarmEngineRoom 與 cargoHeatingFailure 以 BAM 警報表示(`sensors-alerts.md` 第 3.1 節)。仍沒有學員端反應的只記錄故障:vhfFailure、ecrPhoneFailure(通訊故障以情境訊息與教官扮演表示)、blackout(以組合故障與訊息表示)。
 4. **參數集單一檔 vs. 每船覆寫**:schema 預留 `overrides`;何時需要由公司程序決定。

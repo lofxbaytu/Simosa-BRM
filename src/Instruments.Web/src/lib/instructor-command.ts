@@ -7,6 +7,7 @@ import type { SessionInfoCommand, SimCommand } from '../types/command.js';
 import { ACKNOWLEDGE_KINDS, type AcknowledgeKind } from '../types/event.js';
 import { WAVE_SPECTRA, type LoadingCondition, type WaveSpectrum } from '../types/state.js';
 import { clamp, normalizeHeading } from './angles.js';
+import { serializeCommand } from './command.js';
 import { isSessionRole, type SessionInfo } from './session-info.js';
 
 // ------------------------------------------------------------------ 參與者與休息時間確認(規劃書第 5.5 節)
@@ -59,6 +60,22 @@ export function loadScenarioCommand(id: string, path: string): SimCommand {
  */
 export function loadScenarioInlineCommand(id: string, scenario: Record<string, unknown>): SimCommand {
   return { type: 'loadScenario', args: { id, scenario } };
+}
+
+/**
+ * 核心狀態 WebSocket 的單則訊息上限(位元組;C# WebSocketStateServer.MaxMessageBytes,與 VHF、雷達伺服器及 Python 參考伺服器 websockets 的預設 max_size 相同)。
+ * 超過時核心以 1009(message too big)關閉這條連線,指令不會執行;教官站送內嵌情境前以 {@link commandByteLength} 先擋(第三十七輪 S1)。
+ */
+export const CORE_MAX_MESSAGE_BYTES = 1 << 20;
+
+/** 指令序列化後(與 WsClient.send 送出的字串相同)的 UTF-8 位元組數。 */
+export function commandByteLength(cmd: SimCommand): number {
+  return new TextEncoder().encode(serializeCommand(cmd)).length;
+}
+
+/** 位元組數的可讀寫法(MiB 取兩位小數,KB 取整數)。 */
+export function formatBytes(bytes: number): string {
+  return bytes >= 1 << 20 ? `${(bytes / (1 << 20)).toFixed(2)} MiB` : `${Math.round(bytes / 1024)} KB`;
 }
 
 // ------------------------------------------------------------------ 快照/還原

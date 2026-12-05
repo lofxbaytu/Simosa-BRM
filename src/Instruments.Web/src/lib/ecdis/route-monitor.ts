@@ -76,8 +76,10 @@ export interface CoreRouteInfo {
 }
 
 /**
- * 核心航線評估的更新週期(s,模擬時間):SimCore SimulationEngine 每秒(Tick % _stepsPerSecond == 0)才呼叫評估,
- * RouteTracker.Update 先以舊航段算 xtdLimit_m / xtd_m、最後才把 legIndex 加 1 —— 核心換航段後這段時間內的 xtdLimit_m 屬於上一航段。
+ * 核心航線評估的更新週期(s,模擬時間):SimCore SimulationEngine 每秒(Tick % _stepsPerSecond == 0)才呼叫評估。
+ * 2026.12.36 以前的核心(與它們錄的紀錄),RouteTracker.Update 先以舊航段算 xtdLimit_m / xtd_m、最後才把 legIndex 加 1 ——
+ * 核心換航段後這段時間內的 xtdLimit_m 屬於上一航段。核心 2026.12.37(第三十七輪 S4)起換段的那一次 Update 就回報新航段的值,
+ * 這個 1 s 窗對新核心無害(只是多用海圖的值幾筆),為了舊版核心與舊紀錄的重播保留。
  */
 export const CORE_ROUTE_UPDATE_PERIOD_S = 1;
 

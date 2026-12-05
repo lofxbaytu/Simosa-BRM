@@ -1396,11 +1396,14 @@ public sealed class SimulationEngine
     /// <summary>舵令同步到目前舵角(夾在滿舵範圍內):舵停在原處。</summary>
     private void HoldRudder() => _act.RudderOrderDeg = Units.Clamp(_act.RudderDeg, -_act.Parameters.RudderMaxDeg, _act.Parameters.RudderMaxDeg);
 
-    /// <summary>自動舵啟用中且設定航向較 <paramref name="oldHeadingRad"/> 改變 ≥ 1° 時觀察一次 autopilotHeading(會遇首次行動以 ≥ 5° 判定);autopilot 與 steeringMode autopilot 共用。</summary>
+    /// <summary>
+    /// 自動舵啟用中且設定航向較 <paramref name="oldHeadingRad"/> 改變 ≥ 1° 時觀察一次 autopilotHeading(會遇首次行動以 ≥ 5° 判定);autopilot 與 steeringMode autopilot 共用。
+    /// 改變量以 <see cref="Units.HeadingChangeDeg"/> 算(四捨五入到 1e-6 度):度 ↔ 弧度來回換算的誤差不可以讓整數 1° / 5° 的改變判成不到(第三十七輪審查 R37-REV-1)。
+    /// </summary>
     private void ObserveAutopilotHeadingChange(double oldHeadingRad)
     {
         if (!Autopilot.Enabled) return;
-        var dh = Math.Abs(Units.RadToDeg(Units.WrapRadPi(Autopilot.HeadingRad - oldHeadingRad)));
+        var dh = Units.HeadingChangeDeg(oldHeadingRad, Autopilot.HeadingRad);
         if (dh >= 1.0) Observe(ActionKinds.AutopilotHeading, dh);
     }
 

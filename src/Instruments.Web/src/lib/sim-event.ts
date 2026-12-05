@@ -233,7 +233,7 @@ export interface ScenarioLoadIssue {
 export interface ScenarioLoadRejection {
   /** 情境 id(檔名、內嵌物件 id 或 args.id;核心辨認不出時 '') */
   scenarioId: string;
-  /** file | inline | command(指令本身不完整)| ack(Python 參考伺服器的 ack 回覆) */
+  /** file | inline | command(指令本身不完整)| ack(Python 參考伺服器的 ack 回覆)| station(教官站送出前擋下:情境超過核心單則訊息上限,沒有送到核心) */
   origin: string;
   /** 核心給的摘要訊息 */
   message: string;

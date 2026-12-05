@@ -258,15 +258,17 @@ export function breakableId(text: string, separator: RegExp = /(_)/) {
 
 /** 核心拒絕載入的說明區塊(情境面板與靠離泊預演面板共用):摘要訊息與問題清單(path:message),核心狀態不變。 */
 export function renderRejection(r: ScenarioLoadRejection) {
-  return html`<div class="rejected" role="alert">
-    <div class="title">核心拒絕載入${r.scenarioId ? ` ${r.scenarioId}` : ''}(狀態不變,仍為原情境)</div>
+  // origin 'station':教官站送出前自己擋下(情境超過核心單則訊息上限;第三十七輪 S1),指令沒有送到核心
+  const station = r.origin === 'station';
+  return html`<div class="rejected" role="alert" data-origin=${r.origin}>
+    <div class="title">${station ? `教官站未送出${r.scenarioId ? ` ${r.scenarioId}` : ''}(情境太大;核心仍為原情境)` : `核心拒絕載入${r.scenarioId ? ` ${r.scenarioId}` : ''}(狀態不變,仍為原情境)`}</div>
     <div>${r.message}</div>
     ${r.issues.length > 0
       ? html`<ul>
           ${r.issues.map((i) => html`<li>${i.severity === 'warning' ? '[警告] ' : ''}${i.path ? `${i.path}:` : ''}${i.message}</li>`)}
         </ul>`
       : nothing}
-    <div class="muted">修正後重新載入;${r.origin === 'ack' ? 'Python 參考伺服器 ack' : r.origin === 'file' ? '情境檔' : r.origin === 'inline' ? '內嵌情境' : '指令'} · t=${r.t.toFixed(0)} s</div>
+    <div class="muted">修正後重新載入;${station ? '教官站送出前檢查' : r.origin === 'ack' ? 'Python 參考伺服器 ack' : r.origin === 'file' ? '情境檔' : r.origin === 'inline' ? '內嵌情境' : '指令'} · t=${r.t.toFixed(0)} s</div>
   </div>`;
 }
 
