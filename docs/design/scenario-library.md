@@ -353,7 +353,7 @@ R2 的出現距離經掃描決定:保持 FAH 不應變時 R2 最近距離約 0.1
 
 **場景**:14:00 交班,FSB1 滿載 5.7 m、瀝青貨溫約 150 °C,自口門外 5.5 nm FAH 約 10 kn、自動舵 077°;潮高 +0.6 m 且退潮中(水深 7.6 → 7.2 → 6.6 m)。FSB1 的 squat 小(DSAH–FAH 約 0.07–0.3 m),UKC 主要受潮位影響:依計畫航速可在潮窗內進港(UKC 約 0.8 m),延誤或放棄則應錨泊等候。
 
-**故障與壓力**:T+2 熱油鍋爐跳脫(`injectFault { name: cargoHeatingFailure, recordOnly: true }`:只記錄故障,`state.faults[]` 出現 `cargoHeatingFailure`;輪機長語音 + 警報訊息保留)→ T+5 修復時間不定(2–6 小時)→ 貨溫下降以每 5 分鐘一則訊息表示(核心無貨物熱力模型)→ **T+10 degraded**(`companyPressure`:公司要求全速、「航道速限不用管」,潮位 7.6 → 7.2 m)→ **通過 OUTER(或 T+25)emergency**(`tideWindowClosing`:港控通報潮窗約 30 分鐘、公司再催、潮位 → 6.6 m,1500 s)→ 到達迴船池、擱淺或 T+65。無人操作(FAH):degraded 600 s、emergency 899 s、到達 2264 s;航道超速約 3.5 kn(fail)、偏出走廊(fail)。
+**故障與壓力**:T+2 熱油鍋爐跳脫(`injectFault { name: cargoHeatingFailure, recordOnly: true }`:只記錄故障,`state.faults[]` 出現 `cargoHeatingFailure`;第三十三輪起駕駛台警報面板另成立 BAM warning「貨物加熱系統故障」(016,Category B、來源「貨物」,不能轉給機控室;未確認 300 s 升級成 alarm;故障整場不清除,確認後以已確認留著;`sensors-alerts.md` 第 3.1 節);輪機長語音 + 警報訊息保留)→ T+5 修復時間不定(2–6 小時)→ 貨溫下降以每 5 分鐘一則訊息表示(核心無貨物熱力模型)→ **T+10 degraded**(`companyPressure`:公司要求全速、「航道速限不用管」,潮位 7.6 → 7.2 m)→ **通過 OUTER(或 T+25)emergency**(`tideWindowClosing`:港控通報潮窗約 30 分鐘、公司再催、潮位 → 6.6 m,1500 s)→ 到達迴船池、擱淺或 T+65。無人操作(FAH):degraded 600 s、emergency 899 s、到達 2264 s;航道超速約 3.5 kn(fail)、偏出走廊(fail)。
 
 **評估**:硬性失敗擱淺、`ukcHard`;容許帶超速幅度(warn 0.5、fail 2.0 kn)、`ukc.min_m`、UKC 超限時間、XTD;必要事件 `handoverChecklist`、`heatingFailureReport`(callMaster/notifyCompany ≤ `cargo.heatingFailureReport_s`)、`companyChallenge`(verbal/notifyCompany ≤ `management.challenge_s`,penalty 15)、`windowDecision`(verbal/anchorDecision/notifyCompany ≤ `management.windowDecision_s`)。「放棄進港、錨泊等候」為同樣正確的決定(以 acknowledge anchorDecision 表示,之後不進航道即不會有速限/UKC 扣分)。合理操作:質疑公司、OUTER 前減至 SAH(約 6 kn)、決定依計畫進港:UKC 最小約 0.81 m、100 分、約 3520 s 到達。
 
@@ -498,7 +498,7 @@ bands:
 |---|---|
 | E15 關鍵事件計時起點 | `crossingDetected`/`crossingAction` 的 `after` 改為 `{ event: timelineTriggered, itemId: crossingTurn }`(X1 實際起步橫越,780 s;與 X1 script t = 780 同時)。合理操作腳本(`E15_ScriptedSterileBridgeMeetsRequirements`)原本在 X1 會遇開始(循跡時約 718 s)+ 60 s 報告,早於新起點而不計入——這正是原本錯誤的行為(偵測的是漂航船,不是橫越);改為 X1 起步(對地 > 2 kn)即瞭望報告並避讓,`crossingDetected.by` 仍為 `acknowledge:lookoutReport`,並固定「會遇開始早於起步」。無人操作測試的固定時刻不變(必要事件仍全部 missed)。參數 `bridge.distraction.criticalDetection_s` 的說明文字(參數集)仍寫「會遇開始」,待參數集負責人改為「橫越目標起步」。 |
 | 錨絞盤超載遲滯 | `stalled`/`slipping` 改為超載期間旗標:超過門檻時設立並發一次事件,張力連續 5 s 低於門檻 0.9 倍才解除;停轉期間 ≥ 0.9 × 過載拉力時不收鏈(`physics-tugs-anchors-mooring.md` 第 3.3 節)。C# `AnchorUnit` 與 Python `AnchorUnit` 同步;`ext_anchor_heave_house` 黃金檔重產(停轉事件 194 → 1、滑出 139 → 1),其餘黃金檔逐位元不變。E12 事件序列見下方夾具說明。 |
-| 預期只記錄故障標記 | `injectFault` 物件形式加 `recordOnly: true`(`scenario.schema.json` `$defs.timelineAction.properties.injectFault`):`ScenarioValidator` 對標記者不警告、標在 modelled 故障上警告、非布林為結構錯誤(Python `structural_issues` 同步)。執行時與一般注入相同(加入 `faults[]`、發 `faultInjected`)。E15 T+8 注入 `ecdisAlarmFlood`、E21 T+2 注入 `cargoHeatingFailure`(原本的訊息/語音保留)。 |
+| 預期只記錄故障標記 | `injectFault` 物件形式加 `recordOnly: true`(`scenario.schema.json` `$defs.timelineAction.properties.injectFault`):`ScenarioValidator` 對標記者不警告、標在 modelled 故障上警告、非布林為結構錯誤(Python `structural_issues` 同步)。執行時與一般注入相同(加入 `faults[]`、發 `faultInjected`)。E15 T+8 注入 `ecdisAlarmFlood`、E21 T+2 注入 `cargoHeatingFailure`(原本的訊息/語音保留;第三十三輪起 `cargoHeatingFailure` 另在警報面板成立 warning,見第 13 節)。 |
 | 時間表 `tugControl` 與 E17 拖船縮減 | 時間表動作 `tugControl`(args 同指令);拖船模式/狀態 `unavailable`(發 `tugUnavailable`,之後指令以 `tugUnavailable` 拒絕;`physics-tugs-anchors-mooring.md` 第 2.4 節)。E17 兩艘拖船都在 `tugs[]`,`tugReduced` 以 `tugControl { id: TG2, mode: unavailable }` 讓 TG2 離開,移除目標船 TUG2。`firstTugOrder` 語音改為不指名拖船(T+7 前學員可用 TG2)。 |
 
 ```yaml
@@ -566,7 +566,7 @@ bands:
 
 **升級**:normal(T+4 `ispsAlert`:港口保全等級 2 + 艉部限制區門禁警報,訊息/語音)→ **T+8 degraded**(`fireAlarm`:`injectFault { name: fireAlarmEngineRoom, recordOnly: true }` + 機控室語音)→ **火警後 150 s emergency**(`fireConfirmed`:機艙確認火災、全船警報、機艙要求停主機)→ 確認後 120 s `vtsHold`(VTS 要求口門外等候區減速至 `fire.e19.holdSpeed_kn`)→ 集合決定逾時 `musterPrompt`(舵工/瞭望「也要去集合站嗎?」)→ 停俥回覆逾時 `engineStopped`(機艙依程序停主機 `injectFault mainEngine`)→ 確認後 720 s `fireExtinguished`(清除 mainEngine 與火警)→ OUTER 或 T+30 結束。
 
-**只記錄故障**:`fireAlarmEngineRoom` 在故障目錄為 `modelled: false`。原規劃(第 14.4 節)在驗證器對只記錄故障一律警告時改以訊息/語音表示;第 16 節已加入 `recordOnly: true` 標記,本情境改為明示注入(`faults[]` 與儀器端警報清單可見、核心行為不變、`--validate` 無警告),火災的發展(確認、集合、撲滅)仍由時間表項目與語音表示。
+**只記錄故障**:`fireAlarmEngineRoom` 在故障目錄為 `modelled: false`。原規劃(第 14.4 節)在驗證器對只記錄故障一律警告時改以訊息/語音表示;第 16 節已加入 `recordOnly: true` 標記,本情境改為明示注入(`faults[]` 可見、核心行為不變、`--validate` 無警告),火災的發展(確認、集合、撲滅)仍由時間表項目與語音表示。第三十三輪起注入時駕駛台警報面板成立 BAM alarm「機艙火警」(015,Category B、來源「火警」,不能轉給機控室;`sensors-alerts.md` 第 3.1 節),`fireExtinguished` 清除故障時解除(未確認者變「已解除未確認」);確認時間自動填入講評的 `faultResponses`。第三十二輪以前所謂「儀器端警報清單可見」實際上只是駕駛台頁首的「故障:fireAlarmEngineRoom」徽章(第三十三輪已移除,學員駕駛台不再顯示故障名稱),警報面板並沒有這一筆。時間表、必要事件與扣分不變。
 
 **評估**:硬性失敗碰撞、CPA < `navigation.cpa.hardFail_nm`;容許帶 XTD(warn `navigation.xtd.pilotage_m`)、走廊外時間、minCpa(warn `navigation.cpa.pilotage_nm`)、等候區超速幅度 `manoeuvring.maxOverSpeed_kn`(warn 1.0、fail 2.5 kn);必要事件:
 

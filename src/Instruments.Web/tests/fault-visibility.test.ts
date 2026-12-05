@@ -119,12 +119,17 @@ describe('機艙火警與貨物加熱系統故障進中央警報面板(第三十
     const el = await mount('brm-alert-panel', { alerts: [FIRE, CARGO], simTime: 500 });
     const rows = [...el.shadowRoot!.querySelectorAll<HTMLElement>('.alert')];
     expect(rows.map((r) => r.dataset['alert'])).toEqual(['fireAlarmEngineRoom', 'cargoHeatingFailure']); // alarm 在 warning 之前
-    expect(norm(rows[0]!.textContent)).toContain('機艙火警');
-    expect(norm(rows[0]!.textContent)).toContain('火警');
-    expect(norm(rows[0]!.textContent)).toContain('015');
-    expect(norm(rows[1]!.textContent)).toContain('貨物加熱系統故障');
-    expect(norm(rows[1]!.textContent)).toContain('貨物');
-    expect(norm(rows[1]!.textContent)).toContain('016');
+    // 標題(.text)與 meta 的來源段分開比:標題「機艙火警」「貨物加熱系統故障」本身就含有「火警」「貨物」,
+    // 對整列文字 toContain 擋不住來源標籤沒用到(審查 R33-REV-1:拿掉 ALERT_SOURCE_LABEL 的兩筆時,meta 顯示原始的 fire / cargo 照樣通過)。
+    // meta 的各段(alert-panel.ts):狀態 · 優先序 類別 · 來源 · 編號 · 成立時間
+    const segs = (r: HTMLElement) => [...r.querySelectorAll('.meta .seg')].map((s) => norm(s.textContent).trim());
+    expect(norm(rows[0]!.querySelector('.text')!.textContent).trim()).toBe('機艙火警');
+    expect(norm(rows[1]!.querySelector('.text')!.textContent).trim()).toBe('貨物加熱系統故障');
+    expect(segs(rows[0]!).slice(1)).toEqual(['警報 B', '火警', '015', '00:08:00']);
+    expect(segs(rows[1]!).slice(1)).toEqual(['警告 B', '貨物', '016', '00:02:00']);
+    expect(norm(rows[0]!.querySelector('.meta')!.textContent)).toMatch(/·\s*火警\s*·/);
+    expect(norm(rows[1]!.querySelector('.meta')!.textContent)).toMatch(/·\s*貨物\s*·/);
+    for (const r of rows) expect(norm(r.querySelector('.meta')!.textContent)).not.toMatch(/fire|cargo/i);
     for (const r of rows) {
       expect(r.querySelector('button.ack')).not.toBeNull();
       const options = [...r.querySelectorAll('select.transfer option')].map((o) => norm(o.textContent));

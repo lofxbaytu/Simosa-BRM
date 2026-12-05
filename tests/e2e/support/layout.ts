@@ -426,7 +426,8 @@ export const BRIDGE_LAYOUT: LayoutSpec = {
     { name: 'BNWAS 重設', host: 'brm-bnwas', inner: 'button.reset' },
     { name: 'VHF 頻道鈕', host: 'brm-vhf', inner: '.channels button', min: 14 },
     { name: 'VHF PTT', host: 'brm-vhf', inner: 'button.ptt' },
-    // 第二十九輪 L3:失電等緊急情況下要用的文字通訊與 DSC(header 因故障徽章折成兩行時也必須不捲動就點得到)
+    // 第二十九輪 L3:失電等緊急情況下要用的文字通訊與 DSC(header 折成兩行時也必須不捲動就點得到;第三十三輪起頁首沒有故障徽章,
+    // 兩行的情況見 01-bridge「最壞的頁首」)
     { name: 'VHF 文字欄', host: 'brm-vhf', inner: '.text-row input' },
     { name: 'VHF 送出', host: 'brm-vhf', inner: 'button.send' },
     { name: 'VHF DSC DISTRESS', host: 'brm-vhf', inner: 'button.distress' },

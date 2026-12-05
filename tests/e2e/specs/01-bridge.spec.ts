@@ -1,5 +1,6 @@
 // 操船台(index.html):載入後 5 s 內收到核心狀態幀,HDG/SOG 顯示數值(不是 --- / --.-),連線藥丸為「已連線」,無頁面錯誤;
-// 文書筆電的視窗大小(1280×720、1366×768、1536×864;失電後 header 折成兩行)下每個控制項都點得到、VHF 文字欄 / DSC 不必捲動(版面;判定在 support/layout.ts);
+// 文書筆電的視窗大小(1280×720、1366×768、1536×864;E09 失電後,頁首沒有任何「故障」字樣)下每個控制項都點得到、VHF 文字欄 / DSC 不必捲動
+// (版面;判定在 support/layout.ts);
 // 麥克風被拒時(1280×720、1366×768 失電後)PTT 鈕上寫「無麥克風」、DSC 仍不必捲動,VHF 訊息紀錄列貼底(看得到最新兩則);
 // 1093×614(1366×768 在 125 % 縮放)的非關鍵判定(車鐘 / 艏側推鈕內文字、浮貼外力讀數不超出航跡圖;E09 失電後警報標題列一行、
 // 2 筆警報完整可見、meta 不截斷);1280×720 的浮貼外力讀數放得下時不攔滑鼠(讀數中央的滾輪縮放、拖曳平移航跡圖);
@@ -11,6 +12,9 @@
 // 「N 則新訊息 ↓」(含 DSC 時「N 則 · DSC DISTRESS ↓」)、標題列出現 DSC 徽章,面板各部分的外框不變、版面判定照舊通過、控制項點得到;
 // 超過在底部時畫面保留的 60 則時則數照樣對、舊的不移除(未讀的 DSC 讀得到)、使用者在看的那幾則留在原位;點提示(或按 Enter)看到最新一則、
 // 提示消失,回到底部後畫面回到 60 則。觸控(審查後補):在提示上拖曳捲的是紀錄列、放開不算點,拖到底之後下一次輕點照常。
+// 第三十三輪:學員駕駛台不顯示注入中的故障名稱(教官注入 gyroDrift 後駕駛台整頁沒有 gyroDrift / 「故障」,教官站照常看得到);
+// 機艙火警 / 貨物加熱系統故障進中央警報面板(成立、聲響、來源標籤、確認、清除後解除 / 確認後留著);最壞的頁首(擱淺 + 碰撞 + 能見度 + 資料可疑
+// + 兩位數的警報未確認 + BNWAS 第 3 階段 + 核心位址;合成狀態)版面判定照舊通過。
 import type { Locator, Page } from '@playwright/test';
 import { bridgeUrl, instructorUrl } from '../support/env.ts';
 import { ensureRunning, ensureScenario, expect, scenarioPath, test } from '../support/fixtures.ts';
@@ -23,7 +27,10 @@ import { PageErrors, expectConningSingleRow, expectConningTwoRows, expectHeading
 import { VhfPeer, expectBadgeInTitle, expectJumpInsideLog, expectSameBoxes, vhfGeometry, waitFrames } from '../support/vhf.ts';
 import type { CoreClient } from '../support/ws.ts';
 
-/** E09 強制觸發全船失電,等 ≥ 2 筆警報與 ≥ 2 個故障(header 折成兩行、右欄最吃高度的情況) */
+/**
+ * E09 強制觸發全船失電,等 ≥ 2 筆警報與 ≥ 2 個故障(核心狀態有 5 個故障;右欄最吃高度的情況)。第三十二輪以前駕駛台頁首為每個故障畫一個徽章,
+ * header 因此折成兩行;第三十三輪起頁首不畫故障(openBridgeAfterBlackout 斷言頁首沒有「故障」字樣)。
+ */
 async function forceBlackout(core: CoreClient): Promise<void> {
   core.send({ type: 'triggerTimeline', args: { id: 'blackout', force: true } });
   await core.waitState((s) => Array.isArray(s['alerts']) && (s['alerts'] as unknown[]).length >= 2 && Array.isArray(s['faults']) && (s['faults'] as unknown[]).length >= 2, 20_000, '至少 2 筆警報與 2 個故障的狀態幀');
@@ -37,12 +44,14 @@ async function restoreScenario(core: CoreClient, before: string | undefined, fal
   await ensureRunning(core);
 }
 
-/** 操船台載入失電後的畫面:≥ 2 筆警報、header ≥ 2 個故障徽章、VHF 已連線 */
+/** 操船台載入失電後的畫面:≥ 2 筆警報、頁首沒有任何「故障」字樣(第三十三輪:學員駕駛台不顯示故障名稱)、VHF 已連線 */
 async function openBridgeAfterBlackout(page: Page, env: Parameters<typeof bridgeUrl>[0]): Promise<Locator> {
   await page.goto(bridgeUrl(env));
   await waitConnected(page);
   await expect.poll(() => page.locator('brm-alert-panel .alert').count(), { message: '警報面板列出的警報數' }).toBeGreaterThanOrEqual(2);
-  await expect.poll(() => page.locator('header .alarms .alarm', { hasText: '故障' }).count(), { message: 'header 的故障徽章數' }).toBeGreaterThanOrEqual(2);
+  // 警報面板已畫出 ≥ 2 筆警報(核心狀態的 faults 也已到):這時頁首若會畫故障,一定已經畫出來了
+  await expect(page.locator('brm-app header'), '頁首(學員駕駛台不顯示故障名稱)').not.toContainText('故障');
+  await expect(page.locator('brm-app header .alarms')).toContainText('警報未確認');
   const vhf = page.locator('brm-vhf');
   await expect(vhf.locator('.pill')).toHaveText('已連線');
   return vhf;
@@ -67,12 +76,13 @@ test('操船台 1280×720、1366×768 與 1536×864(失電後):控制項不被�
   // VHF 的文字輸入與 DSC 鈕被下排操船台蓋住。現在右欄跨中段與下段兩列;判定與開發時的量測腳本共用 support/layout.ts 的 probeLayout。
   // 第二十九輪 L3:失電後 header 因故障徽章折成兩行,右欄少約 35 px,VHF 的文字欄 / 送出 / DISTRESS / URGENCY 被擠到視窗外(當時的判定清單沒有列它們);
   // 現在這四項是關鍵控制,高度 ≤ 800 px 時 BNWAS 改到航跡圖下方、右欄高度不足時 VHF 只縮訊息紀錄列。
+  // 第三十三輪起頁首不畫故障徽章(這裡的失電後 header 在 1280–1536 寬是一行);header 會折行的最壞情形另見「最壞的頁首」案例。
   // 1366×768 是船上文書筆電;1536×864 是 1920×1080 筆電在 Windows 125% 縮放下的視窗;1280×720 是更小的筆電。
   const errors = new PageErrors(page);
   const before = (await core.nextState()).scenario?.id;
   await ensureScenario(core, 'E09_blackout');
   try {
-    // 強制觸發全船失電:電羅經、舵機、主機等警報成立(每筆警報有「確認」鈕與「轉移」選單,是右欄最吃高度的情況),header 有多個故障徽章
+    // 強制觸發全船失電:電羅經、舵機、主機等警報成立(每筆警報有「確認」鈕與「轉移」選單,是右欄最吃高度的情況)
     await forceBlackout(core);
     for (const size of [{ width: 1280, height: 720 }, { width: 1366, height: 768 }, { width: 1536, height: 864 }]) {
       await test.step(`${size.width}×${size.height}`, async () => {
@@ -885,3 +895,254 @@ test('操船台 1366×768(E08 真實核心):時間表 T+1 接上的自動舵,面
     await restoreScenario(core, before, 'E05_pilot_traffic');
   }
 });
+
+// ------------------------------------------------------------------ 第三十三輪:學員駕駛台不顯示故障名稱;機艙火警 / 貨物加熱進警報面板
+
+/** 頁面內:整頁看得到的文字(各元件 shadow root 的文字節點)與 title / aria-label / placeholder 屬性、document.title */
+function pageVisibleText(): string {
+  const out: string[] = [document.title];
+  const walk = (root: Document | ShadowRoot): void => {
+    for (const el of Array.from(root.querySelectorAll('*'))) {
+      for (const attr of ['title', 'aria-label', 'placeholder']) {
+        const v = el.getAttribute(attr);
+        if (v) out.push(v);
+      }
+      if (el.shadowRoot) walk(el.shadowRoot);
+    }
+    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let n = w.nextNode(); n; n = w.nextNode()) {
+      const p = n.parentElement;
+      if (!p || p.tagName === 'STYLE' || p.tagName === 'SCRIPT') continue;
+      const t = (n.textContent ?? '').trim();
+      if (t) out.push(t);
+    }
+  };
+  walk(document);
+  return out.join(' | ');
+}
+
+/** 注入前:清除所有故障、等核心狀態沒有故障也沒有警報(確認 / 解除後) */
+async function clearAllFaults(core: CoreClient): Promise<void> {
+  core.send({ type: 'clearFault' });
+  core.send({ type: 'alertAcknowledge' });
+  await core.waitState((s) => ((s['faults'] as unknown[] | undefined) ?? []).length === 0 && ((s['alerts'] as unknown[] | undefined) ?? []).length === 0, 10_000, '沒有故障與警報的狀態幀');
+}
+
+type CoreAlert = { id: string; priority: string; state: string; audible: boolean; source: string; number: number };
+const coreAlert = (s: Record<string, unknown>, id: string): CoreAlert | undefined => ((s['alerts'] as CoreAlert[] | undefined) ?? []).find((a) => a.id === id);
+
+test('教官站注入電羅經漂移(gyroDrift,沒有警報):駕駛台頁首沒有「故障」字樣,整頁(文字、title / aria-label)沒有 gyroDrift、「電羅經漂移」與「故障:」徽章,「故障」字樣不比注入前多,重新整理後也一樣;教官站頁首與故障面板看得到', async ({ page, env, core }) => {
+  // 第三十三輪(使用者 2026-12-05 決定「學員駕駛台都不顯示」):第三十二輪以前駕駛台頁首為 state.faults 每一項畫「故障:<id>」徽章,
+  // 像 gyroDrift 這種要學員自己發現的故障等於先把答案告訴學員。教官站照常顯示。
+  const errors = new PageErrors(page);
+  const before = (await core.nextState()).scenario?.id;
+  await ensureScenario(core, 'E05_pilot_traffic');
+  const instructor = await page.context().newPage();
+  try {
+    await clearAllFaults(core);
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.goto(bridgeUrl(env));
+    await waitConnected(page);
+    await page.waitForTimeout(500);
+    const countFault = (t: string): number => t.split('故障').length - 1;
+    const baseline = countFault(await page.evaluate(pageVisibleText)); // 注入前(固定說明文字裡的「故障」)
+    await instructor.setViewportSize({ width: 1536, height: 864 });
+    await instructor.goto(instructorUrl(env));
+    await waitConnected(instructor);
+    // 教官站的故障面板按鈕注入(真實 UI → 核心)
+    await instructor.locator('brm-fault-panel button[data-fault="gyroDrift"]').click();
+    const injected = await core.waitState((s) => ((s['faults'] as string[] | undefined) ?? []).includes('gyroDrift'), 10_000, 'faults 含 gyroDrift');
+    expect(injected['alerts'], 'gyroDrift 沒有警報').toBeUndefined();
+    // 教官站:頁首徽章與故障面板「現行 1」
+    await expect(instructor.locator('brm-instructor-app header')).toContainText('故障:gyroDrift');
+    await expect(instructor.locator('brm-fault-panel .panel-title .zh')).toHaveText('現行 1');
+    await expect(instructor.locator('brm-fault-panel button[data-fault="gyroDrift"]')).toHaveClass(/active/);
+    // 駕駛台:等核心再送 1 s 以上的狀態幀(頁面一定已收到含 faults 的狀態),再查頁首與整頁。
+    // 整頁不能直接斷言沒有「故障」二字:磁羅經的 title「不受電羅經故障影響」是固定說明,主機狀態「故障」是模擬出來的儀器指示
+    // (主機真的停了才出現)。所以整頁比的是:沒有故障 id、沒有目錄名稱「電羅經漂移」、沒有「故障:」徽章樣式,
+    // 而且「故障」出現的次數與注入前相同(注入沒有讓任何地方多出故障字樣)。
+    await core.waitState((s) => s.t > injected.t + 1, 5000, '注入後 1 s 的狀態幀');
+    for (const step of ['注入後', '重新整理後']) {
+      if (step === '重新整理後') {
+        await page.reload();
+        await waitConnected(page);
+        await core.waitState((s) => s.t > injected.t + 2, 5000, '重新整理後的狀態幀');
+        await page.waitForTimeout(500);
+      }
+      await expect(page.locator('brm-app header'), `${step}:頁首`).not.toContainText('故障');
+      const text = await page.evaluate(pageVisibleText);
+      expect(text.includes('gyroDrift'), `${step}:駕駛台整頁出現 gyroDrift`).toBe(false);
+      expect(text.includes('電羅經漂移'), `${step}:駕駛台整頁出現目錄名稱「電羅經漂移」`).toBe(false);
+      expect(/故障\s*[::]/.test(text), `${step}:駕駛台整頁出現「故障:」徽章樣式`).toBe(false);
+      expect(countFault(text), `${step}:駕駛台整頁「故障」字樣比注入前多`).toBe(baseline);
+    }
+    errors.expectNone();
+  } finally {
+    await instructor.close();
+    await clearAllFaults(core).catch(() => undefined);
+    await restoreScenario(core, before, 'E05_pilot_traffic');
+  }
+});
+
+for (const c of [
+  { fault: 'fireAlarmEngineRoom', title: '機艙火警', source: '火警', rawSource: 'fire', number: '015', priority: 'alarm', clearAfterAck: true },
+  { fault: 'cargoHeatingFailure', title: '貨物加熱系統故障', source: '貨物', rawSource: 'cargo', number: '016', priority: 'warning', clearAfterAck: false },
+] as const) {
+  test(`注入 ${c.fault}(1280×720,最窄的右欄之一):駕駛台警報面板出現「${c.title}」(${c.priority}、有聲響)、標題與來源不折行不被切、不能轉給機控室;按確認後變已確認,${c.clearAfterAck ? '清除故障後消失' : '故障不清除就以已確認留著'}`, async ({ page, env, core }) => {
+    // 第三十三輪:這兩種只記錄的故障原本只有 20 s 的橫幅(情境訊息)與頁首徽章,中央警報面板沒有、沒有聲響、不能確認。
+    const errors = new PageErrors(page);
+    const before = (await core.nextState()).scenario?.id;
+    await ensureScenario(core, 'E05_pilot_traffic');
+    try {
+      await clearAllFaults(core);
+      await page.setViewportSize({ width: 1280, height: 720 });
+      await page.goto(bridgeUrl(env));
+      await waitConnected(page);
+      core.send({ type: 'injectFault', value: c.fault });
+      const raised = await core.waitState((s) => coreAlert(s, c.fault) !== undefined, 10_000, `${c.fault} 警報成立`);
+      expect(coreAlert(raised, c.fault)).toMatchObject({ priority: c.priority, state: 'activeUnacknowledged', audible: true, number: Number(c.number) });
+      const row = page.locator(`brm-alert-panel .alert[data-alert="${c.fault}"]`);
+      await expect(row).toBeVisible();
+      await expect(row).toHaveAttribute('data-state', 'activeUnacknowledged');
+      await expect(row.locator('.text')).toHaveText(c.title);
+      // 來源標籤比 meta 的來源段本身(標題「機艙火警」「貨物加熱系統故障」就含有「火警」「貨物」,對整列 toContainText 擋不住
+      // 來源標籤沒用到;審查 R33-REV-1)。meta 的各段:狀態 · 優先序 類別 · 來源 · 編號 · 成立時間(alert-panel.ts)
+      const segs = row.locator('.meta .seg');
+      await expect(segs.nth(2)).toHaveText(c.source);
+      await expect(segs.nth(3)).toHaveText(c.number);
+      await expect(row.locator('.meta')).not.toContainText(c.rawSource);
+      // 有聲響:「靜音 30s」可按(有聲響的警報才可按)、頁首「警報未確認 1」;頁首沒有故障名稱
+      await expect(page.locator('brm-alert-panel .head button.silence')).toBeEnabled();
+      await expect(page.locator('brm-app header .alarms')).toContainText('警報未確認 1');
+      await expect(page.locator('brm-app header')).not.toContainText('故障');
+      await expect(page.locator('brm-app header')).not.toContainText(c.fault);
+      // 標題與來源:不被切(scrollWidth ≤ clientWidth + 1、不用 …)、標題一行(高度 < 1.5 行)
+      const geo = await row.evaluate((r) => {
+        const text = r.querySelector('.text') as HTMLElement;
+        const lh = parseFloat(getComputedStyle(text).lineHeight) || parseFloat(getComputedStyle(text).fontSize) * 1.3;
+        return {
+          textCut: text.scrollWidth > text.clientWidth + 1 || getComputedStyle(text).textOverflow === 'ellipsis' && text.scrollWidth > text.clientWidth,
+          textLines: text.getBoundingClientRect().height / lh,
+          metaCut: [...r.querySelectorAll('.meta')].some((m) => (m as HTMLElement).scrollWidth > (m as HTMLElement).clientWidth + 1),
+          options: [...r.querySelectorAll('select.transfer option')].map((o) => o.textContent ?? ''),
+        };
+      });
+      expect(geo.textCut, '警報標題被切').toBe(false);
+      expect(geo.textLines, '警報標題的行數').toBeLessThan(1.5);
+      expect(geo.metaCut, '警報 meta 被切').toBe(false);
+      expect(geo.options.some((o) => o.includes('左翼')), '轉移選單有左翼').toBe(true);
+      expect(geo.options.some((o) => o.includes('機控室')), '轉移選單沒有機控室').toBe(false);
+      const report = await page.evaluate(probeLayout, BRIDGE_LAYOUT);
+      expect(layoutFailures(report), `操船台 1280×720 ${c.fault} 的版面問題`).toEqual([]);
+      // 確認(真實點擊)→ 已確認、不再發聲
+      await row.locator('button.ack').click();
+      await expect(row).toHaveAttribute('data-state', 'activeAcknowledged');
+      const acked = await core.waitState((s) => coreAlert(s, c.fault)?.state === 'activeAcknowledged', 5000, `${c.fault} 已確認`);
+      expect(coreAlert(acked, c.fault)!.audible).toBe(false);
+      if (c.clearAfterAck) {
+        core.send({ type: 'clearFault', value: c.fault });
+        await core.waitState((s) => coreAlert(s, c.fault) === undefined, 5000, `${c.fault} 解除`);
+        await expect(row).toHaveCount(0);
+      } else {
+        // 故障不清除:3 s 後仍以「已確認」留在面板,不升級、不再響
+        await core.waitState((s) => s.t > acked.t + 3, 8000, '確認後 3 s');
+        await expect(row).toHaveAttribute('data-state', 'activeAcknowledged');
+        expect(coreAlert(await core.nextState(), c.fault)).toMatchObject({ state: 'activeAcknowledged', audible: false, priority: c.priority });
+      }
+      errors.expectNone();
+    } finally {
+      await clearAllFaults(core).catch(() => undefined);
+      await restoreScenario(core, before, 'E05_pilot_traffic');
+    }
+  });
+}
+
+test('最壞的頁首(合成狀態:擱淺 + 碰撞 + 能見度 + 資料可疑 + 兩位數的警報未確認 + BNWAS 第 3 階段 + 長的核心位址):1280×720 與 1093×614 頁首折成兩行、1536×864 顯示位址,版面判定照舊通過', async ({ page, env }) => {
+  // 第三十三輪:頁首不再有故障徽章之後,即時模式的頁首還會折行的最壞情形(web-layout.md 第 2.1 節「最壞的頁首」)。量到(Linux Chromium):
+  // 1093×614 與 1280×720 兩行(兩種字型);1366×768 一行;1536×864 在 DejaVu Sans(CI 字型)下未確認警報到兩位數(≥ 10)時兩行
+  // (右欄 427.4 px)、本機字型一行;1600 寬以上一行。所以合成狀態用 12 筆未確認的警報(「警報未確認 12」;審查 R33-REV-2:
+  // 原本 3 筆時 1536×864 兩種字型都是一行,擋不住兩位數折行的情形)。1536×864 的行數依字型不同,只要求 ≥ 1 行,判定全部照跑。
+  // 判定與其他案例相同(support/layout.ts,一項都不放寬);1093×614 與既有的 1093×614 案例相同,只要求非關鍵項通過(關鍵控制可以要捲動)。
+  // 1536 寬(> 1500 px)時核心位址另外顯示,用一個 26 字元的位址(ws://192.168.100.200:18765)代替測試環境的 127.0.0.1。
+  // 示範模式(?demo=1,頁首多一個選船的 select)在 1366×768 也是兩行,但示範模式沒有 VHF、套不上 BRIDGE_LAYOUT 的關鍵控制,只量過、不在這裡跑。
+  const errors = new PageErrors(page);
+  for (const c of [
+    { width: 1280, height: 720, minLines: 2, keys: true },
+    { width: 1093, height: 614, minLines: 2, keys: false },
+    { width: 1536, height: 864, minLines: 1, keys: true },
+  ]) {
+    await test.step(`${c.width}×${c.height}`, async () => {
+      await page.setViewportSize({ width: c.width, height: c.height });
+      await page.goto(bridgeUrl(env));
+      await waitConnected(page);
+      const lines = await page.evaluate(holdWorstHeader, WORST_HEADER_ALERTS);
+      test.info().annotations.push({ type: '最壞的頁首行數', description: `${c.width}×${c.height}:${lines} 行` });
+      expect(lines, '頁首行數').toBeGreaterThanOrEqual(c.minLines);
+      await expect(page.locator('brm-app header .alarms')).toContainText(`警報未確認 ${WORST_HEADER_ALERTS}`);
+      await expect(page.locator('brm-app header .alarms')).toContainText('BNWAS 第 3 階段');
+      await expect(page.locator('brm-app header .alarms')).toContainText('碰撞');
+      await expect(page.locator('brm-app header')).not.toContainText('故障');
+      if (c.width > 1500) await expect(page.locator('brm-app header .ws-url')).toHaveText('ws://192.168.100.200:18765');
+      const report = await page.evaluate(probeLayout, BRIDGE_LAYOUT);
+      const failures = layoutFailures(report).filter((f) => c.keys || !f.startsWith('關鍵控制:'));
+      expect(failures, `操船台 ${c.width}×${c.height}(最壞的頁首)的版面問題`).toEqual([]);
+      if (!c.keys) expect(report.text, '鈕內文字被切掉或溢出').toEqual([]);
+    });
+  }
+  errors.expectNone();
+});
+
+/** 最壞的頁首的未確認警報筆數:兩位數(「警報未確認 12」比一位數寬,1536×864 在 DejaVu Sans 下因此折成兩行) */
+const WORST_HEADER_ALERTS = 12;
+
+/**
+ * 頁面內:把駕駛台的狀態固定成最壞的頁首(以實例屬性蓋過 Lit 的存取子,之後每一幀的指定都被忽略),回傳排版後頁首的行數
+ * (依各項目的上下範圍分群)。狀態另帶 5 個故障(含兩種只記錄的)與 nAlerts 筆未確認的警報(取下面 Category B 清單的前 nAlerts 筆,最多 13)。
+ */
+function holdWorstHeader(nAlerts: number): Promise<number> {
+  type App = HTMLElement & { shipState: Record<string, unknown>; requestUpdate(): void; updateComplete: Promise<unknown> };
+  const app = document.querySelector('brm-app') as App;
+  const base = app.shipState;
+  const alert = (id: string, number: number, source: string, raisedAt_s: number) => ({ id, number, priority: 'alarm', category: 'B', source, state: 'activeUnacknowledged', text: id, raisedAt_s, escalated: false, count: 1, audible: true, station: 'bridge' });
+  // 警報目錄(src/SimCore/Alerts/AlertCatalogue.cs)的 Category B 各筆:[id, 編號, 來源](合成狀態一律當 alarm、未確認)
+  const catalogue: Array<[string, number, string]> = [
+    ['gyroFailure', 1, 'gyro'], ['gpsFailure', 2, 'gnss'], ['echoSounderFailure', 3, 'echoSounder'], ['logFailure', 4, 'log'],
+    ['autopilotFailure', 5, 'autopilot'], ['steeringGear', 6, 'steering'], ['steeringFuOnly', 7, 'steering'], ['steeringPumpFailure', 8, 'steering'],
+    ['mainEngine', 9, 'engine'], ['bowThruster', 10, 'thruster'], ['fireAlarmEngineRoom', 15, 'fire'], ['cargoHeatingFailure', 16, 'cargo'], ['bnwas', 14, 'bnwas'],
+  ];
+  const held = {
+    ...base,
+    flags: { ...((base['flags'] as object | undefined) ?? {}), aground: true, collision: true },
+    visibility_nm: 0.4,
+    faults: ['mainEngine', 'gyroFailure', 'steeringGear', 'fireAlarmEngineRoom', 'cargoHeatingFailure'],
+    alerts: catalogue.slice(0, nAlerts).map(([id, number, source], i) => alert(id, number, source, 10 + i)),
+    bnwas: { mode: 'on', active: true, stage: 3, dormant_s: 360, remaining_s: 0 },
+  };
+  Object.defineProperty(app, 'shipState', { configurable: true, get: () => held, set: () => undefined });
+  Object.defineProperty(app, 'issues', { configurable: true, get: () => ['heading', 'sog', 'cog'], set: () => undefined });
+  Object.defineProperty(app, 'wsUrl', { configurable: true, get: () => 'ws://192.168.100.200:18765', set: () => undefined });
+  app.requestUpdate();
+  return app.updateComplete.then(
+    () =>
+      new Promise<number>((resolve) =>
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            const header = app.shadowRoot!.querySelector('header')!;
+            const items: Element[] = [];
+            for (const c of Array.from(header.children)) {
+              if (c.classList.contains('alarms')) items.push(...Array.from(c.children));
+              else if (!c.classList.contains('banner') && !c.classList.contains('spacer')) items.push(c);
+            }
+            const rects = items.map((e) => e.getBoundingClientRect()).filter((b) => b.width > 0).sort((a, b) => a.top - b.top);
+            const rows: Array<{ bottom: number }> = [];
+            for (const b of rects) {
+              const last = rows[rows.length - 1];
+              if (last && b.top < last.bottom - 2) last.bottom = Math.max(last.bottom, b.bottom);
+              else rows.push({ bottom: b.bottom });
+            }
+            resolve(rows.length);
+          }),
+        ),
+      ),
+  );
+}

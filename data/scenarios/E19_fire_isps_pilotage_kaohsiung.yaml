@@ -3,8 +3,9 @@
 #   口門外等候區(zones[entranceHold],OUTER 前 1300 m 至後 300 m、航線兩側 600 m)為本情境的示意區域。
 # FSB1 滿載(5.7 m)引水人已在 Charlie 登船(帶領者扮演),HAH 約 7.5 kn、自動舵 074°;漲潮流向西北 0.8 kn、東北風 18 kn。
 # 時間表:T+1 s 交班 → T+4 min ISPS 保全警報(港口保全等級 2 級 + 艉部限制區門禁警報;訊息/語音)
-#   → T+8 min degraded(fireAlarm:機艙煙感火警;fireAlarmEngineRoom 為只記錄故障,以 injectFault recordOnly: true 注入(faults[] 與儀器警報清單可見、
-#     核心行為不變、--validate 不警告),火災的發展與應變以訊息/語音與時間表項目表示)
+#   → T+8 min degraded(fireAlarm:機艙煙感火警;fireAlarmEngineRoom 為只記錄故障,以 injectFault recordOnly: true 注入(faults[] 可見、
+#     核心行為不變、--validate 不警告;第三十三輪起駕駛台警報面板成立 BAM alarm「機艙火警」(015,來源火警,不能轉給機控室),
+#     fireExtinguished 清除故障時解除;學員駕駛台不顯示故障名稱),火災的發展與應變以訊息/語音與時間表項目表示)
 #   → 火警後 150 s emergency(fireConfirmed:機艙確認火災、全船警報集合 vs 駕駛台當值團隊、機艙要求停主機關斷燃油)
 #   → 確認後 120 s VTS 要求在口門外減速等候(口門外等候區速限 fire.e19.holdSpeed_kn)→ 未於期限內回覆機艙(engineDecision 逾時)則機艙依程序停主機(injectFault mainEngine)
 #     (VTS 指示時已在減速 — 車鐘低於 HAH 或對地速度低於 fire.e19.holdSpeed_kn — 由 holdAlreadyReduced 判 holdSpeedReduction 達成,不需再下車令)
@@ -127,7 +128,7 @@ timeline:
     visibility: all
     when: { type: time, atLeast: "${params:fire.e19.alarmAt_s}" }
     actions:
-      - injectFault: { name: fireAlarmEngineRoom, recordOnly: true }   # 只記錄:儀器端顯示火警,火災發展由時間表表示
+      - injectFault: { name: fireAlarmEngineRoom, recordOnly: true }   # 只記錄:警報面板成立「機艙火警」alarm(第三十三輪),火災發展由時間表表示
       - message: { to: all, text: "火警偵測系統:機艙 — 主機區第 3 迴路 煙感警報", severity: alarm }
       - voiceScript: { role: ecr, channel: phone, text: "駕駛台,機控室!機艙主機區煙感警報,我們馬上派人去確認。", lang: zh-TW }
       - message: { to: instructor, text: "機艙火警:期望 60 s 內通知船長(callMaster)、120 s 內與機艙聯繫確認(notifyEcr);保全事件此時應退居次要並授權處理", severity: warning }

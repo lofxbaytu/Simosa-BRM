@@ -97,7 +97,7 @@ public static class AlertCatalogue
         new(AlertIds.HeadingMonitor, 13, AlertPriority.Warning, AlertCategory.A, "gyro", "航向監視:電羅經與磁羅經差異", "HEADING MONITOR DEVIATION"),
         new(AlertIds.Bnwas, 14, AlertPriority.Caution, AlertCategory.B, "bnwas", "BNWAS 值班警報", "BNWAS WATCH ALARM"),
         // 第三十三輪:兩種只記錄的故障在尾端追加(既有 14 筆的順序與編號不動)。id = 故障名稱,條件走 AlertManager 的預設分支(faults[] 含此名稱)。
-        // 機艙火警是火警偵測系統的煙感警報(fire detection alarm):IMO Code on Alerts and Indicators 列為 alarm;
+        // 機艙火警是火警偵測系統的煙感警報(fire detection alarm):依 IMO 的警報分類歸在 alarm(未經船上或課程負責人確認);
         // emergencyAlarm 留給召集全船的火警 / 全船警報訊號(general alarm;本版沒有),見 docs/design/sensors-alerts.md 第 3.1 節。
         new(RecordOnlyFaultNames.FireAlarmEngineRoom, 15, AlertPriority.Alarm, AlertCategory.B, "fire", "機艙火警", "ENGINE ROOM FIRE ALARM"),
         new(RecordOnlyFaultNames.CargoHeatingFailure, 16, AlertPriority.Warning, AlertCategory.B, "cargo", "貨物加熱系統故障", "CARGO HEATING FAILURE"),

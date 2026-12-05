@@ -18,7 +18,7 @@
 | 上排 conning 條 | HDG 大數字 + 航向帶(含自動舵設定航向與 COG 標記)+ 最後一列「設定 029 / MAG 030」(自動舵設定航向與磁羅經 `sensors.magneticHeading`;電羅經無效時航向帶的位置改顯示磁羅經讀數;第三十二輪)、ROT(±30°/min 弧形)、STW/SOG/COG/漂角、舵角指示器(實際舵角指針 + 舵令標記,量程 ±70°(FSB1 Schilling 舵)或 ±35°(FSB2))、主機轉速(倒車負)與車鐘位置、艏側推、UKC/水深/squat/吃水(UKC ≤ 1.0 m 或擱淺為紅色警報)、真風/相對風、流向流速、本地時鐘/模擬時間/緯經度 |
 | 中間 | 鳥瞰航跡圖(本地 ENU、北上):自船外形依 LPP/B 比例、航跡線、航向向量(6 分鐘)、COG/SOG 向量(虛線)、格線與比例尺;滾輪或 +/− 縮放、拖曳平移、「置中」回到跟隨;凍結/擱淺/碰撞/等待資料的提示 |
 | 下排操船台 | 舵輪(拖曳或鍵盤 ←/→,Shift 為 5°,`0` 回正;FU 隨動)、NFU 左右按鈕(按住以舵機速率轉舵,放開即停)、舵角快速鍵、車鐘(EFAS…NAVF 11 段,點選送 `telegraph` 指令)、側推桿(−1 至 1,拖曳或 ↑/↓)、自動舵(開/關、設定航向 ±1/±10、ROT 限制、採用現在航向)、教官用凍結/恢復/重設(第一版暫放同頁,重設需按兩次確認) |
-| 標題列 | 船名、連線狀態(已連線/連線中/未連線/示範模式/資料逾時)、警報(擱淺、碰撞、故障、資料可疑)、資料來源切換、主題切換、全螢幕、「訓練模擬器,非航行設備」標示(規劃書第 5.5 節) |
+| 標題列 | 船名、連線狀態(已連線/連線中/未連線/示範模式/資料逾時)、警報(擱淺、碰撞、資料可疑;**學員駕駛台不顯示故障名稱**,第三十三輪起拿掉「故障:<id>」徽章 —— 故障只透過儀器指示與警報面板讓學員知道,教官站照常顯示現行故障;`docs/design/web-layout.md` 第 2.1 節)、資料來源切換、主題切換、全螢幕、「訓練模擬器,非航行設備」標示(規劃書第 5.5 節) |
 
 畫面以 1920×1080 設計,1366×768 亦可用(conning 條自動折成兩列)。
 
@@ -147,7 +147,7 @@ Python 參考伺服器對每筆指令回 `{"type":"ack","command":…,"ok":…,"
 - **執行控制**:凍結/恢復/重設(重設按兩次確認)、**結束練習**(按兩次確認,送 `endExercise`;`state.scenario.ended` 後停用)、時間倍率 ×0.5 / 1 / 2 / 5 / 10、快照(列出最近 8 份的模擬時間與 tick)與還原。
 - **參與者與休息時間確認**(`src/components/instructor/session-info-panel.ts`;規劃書第 5.5 節「休息時間相容」):練習開始前填參與者(姓名、職務 master|oow|pilot|helmsman|lookout|observer|instructor、職級、證書號選填)與休息時間確認(確認人、是否符合 STCW A-VIII/1 與公司規定、備註;確認時刻取核心 `state.utc`,無則瀏覽器 UTC),按「確認並送出 sessionInfo」以 `{type:"sessionInfo", args:{participants, restHoursConfirmation, course?}}` 送核心(核心寫入紀錄標頭)並存入本站紀錄(`sessionInfo`)。未送出時標題列、執行控制與簡化教官模式的「開始練習」旁顯示警示但**不阻擋**(是否照常開始由訓練負責人決策)。草稿存 `localStorage`(重新整理不必重填)。
 - **環境**:真風速/向、陣風、流向/流速、水深、能見度,分組「套用」或「全部套用」(只送有改的欄位);**漸變 s** 欄位附在每次套用上(`ramp_s`,0 = 立即);「帶入目前值」把核心現況(含能見度)填回表單。只有 C# 核心支援的欄位(陣風、能見度、漸變)標示「僅 C# 核心」但仍送出。
-- **故障**:目錄按鈕(舵機失效、主機失效、側推失效、電羅經漂移、GPS 跳點、雷達失效、全船失電,名稱優先取自 `src/SimCore/Engine/FaultNames.cs`,讀不到時用內建預設;核心不改變行為者標「僅記錄」)、自訂名稱、現行故障清單(由狀態 `faults` 欄位)逐項或全部清除。
+- **故障**:目錄按鈕(舵機失效、主機失效、側推失效、電羅經漂移、GPS 跳點、雷達失效、全船失電,名稱優先取自 `src/SimCore/Engine/FaultNames.cs`,讀不到時用內建預設;核心不改變行為者標「僅記錄」;「其他」選單裡會觸發警報的只記錄故障另標「· 警報 / · 警告」,情境編輯器的故障選單標「(只記錄 · 觸發警報)」)、自訂名稱、現行故障清單(由狀態 `faults` 欄位)逐項或全部清除。
 - **自船覆寫**:位置 x/y、航向、速度、裝載、拖船數,按兩次確認後以 `reset` 附 `args` 送出(支援情形見上表)。
 - **版面**:中欄航跡圖下方的環境 / 故障 / 自船覆寫 / 操舵模式四個面板,寬度 ≤ 1440px(1366×768 筆電)時改為兩列兩欄,列高依面板內容、放不下時整列捲動;左欄(情境 / 時間表 / 執行控制)在同寬度下依內容高度排列並整欄捲動;conning 條單列 11 格時風 / 流 / 時間格加寬。以 Playwright 在 1366×768 與 1920×1080 檢查過無水平捲動、面板不重疊、文字不截斷、console 無錯誤(教官站進入點 `instructor-main.ts` 內嵌 favicon,避免瀏覽器抓 `/favicon.ico` 的 404)。
 - **操舵模式**(`src/components/instructor/steering-panel.ts`、`src/lib/steering.ts`;規劃書第 7.2 節,設計文件 D32/D35):顯示 `state.steering`(模式、泵、NFU 推舵中;C# SimCore 產生,Python 參考伺服器不輸出時標「核心未回報」。`state-parser.ts` 不認得此欄位,由 `ws-client.ts` 以原始框補上);按鈕 **FU / NFU / 自動舵 / 應急操舵** 送 `steeringMode`(`value` 為模式);NFU 的 **左 / 右推桿按住**送 `args.direction: port|starboard`、**放開**(含指標離開)送 `stop`,「NFU 停」送 `stop`;舵機泵選擇(No.1 / No.2 / 1 + 2)附在每筆指令的 `args.pump`,已在某模式時改選泵即送同模式 + 新泵;自動舵可帶設定航向與 ROT 限制(`args.heading` / `rotLimit`,只在 `autopilot` 時送)。應急操舵中自動舵鈕停用並提示需先切回 FU;核心仍拒絕時(`commandRejected` 事件,C# 不回 ack 框)把最近一筆同類型的教官指令標為「核心拒絕:應急操舵中不可自動舵」。`compact` 屬性為簡化教官模式用的精簡版(見下)。
@@ -340,6 +340,7 @@ C# SimCore 的感測器故障層、警報管理(MSC.302(87))與 BNWAS(MSC.128(75
 - 警報清單依優先序與時間排序;圖示依 IEC 62288 / MSC.302 的概念自繪(`src/components/alert-icon.ts`,非型式認可圖形):**alarm 紅色三角形、warning 黃橙圓形、caution 黃色方形**,緊急警報加外框;**未確認閃爍、caution 不閃**;靜音中加「喇叭 + 斜線」並顯示剩餘秒數;已解除未確認加打勾;已確認不閃。每列「確認」送 `alertAcknowledge {id}`(caution 不需確認、無按鈕),標題列「靜音 30s」送 `alertSilence`、「全部確認」送 `alertAcknowledge`。
 - **聲響**(`src/lib/alert-sound.ts`):依 `audible` 警報的最高優先序以 Web Audio 發短嗶聲(緊急警報連續、alarm 三短聲每 2 s、warning 兩短聲每 6 s、caution 無聲);核心靜音後 `audible` 變 false 即停。瀏覽器要求互動後才可發聲,第一次點擊/按鍵才建立 AudioContext。面板的「聲響 開/關」是本頁設定(預設開,存 localStorage `simosa-brm.instruments.alertSound`),不送核心。
 - 標題列顯示「警報未確認 n」與「BNWAS 第 n 階段」(第 2 階段以上)。
+- 只記錄、但有警報的故障(第三十三輪):教官注入 `fireAlarmEngineRoom`(E19)時警報面板出現 alarm「機艙火警」(015,來源「火警」)、`cargoHeatingFailure`(E21)時出現 warning「貨物加熱系統故障」(016,來源「貨物」);兩者的轉移選單沒有「機控室」。目錄在 `src/lib/alerts.ts` 的 `ALERT_CATALOGUE`(與 `src/SimCore/Alerts/AlertCatalogue.cs` 同順序,vitest 比對),示範模式注入時同樣成立。
 - conning 條依 `sensors.*Valid` 標「無效」並淡化保持的最後值:HDG(電羅經)、STW / SOG / COG(計程儀 / GNSS)、UKC(測深儀,無效時不觸發 UKC 警報)、LAT/LON(GNSS 無效)。
 - 自動舵面板(第三十二輪起跟著核心):開 / 關、設定航向、ROT 限制顯示核心 `state.autopilot` 的值 —— 情境時間表或教官站接上的自動舵在面板上就是「開」與核心的設定航向,核心脫開(`autopilotTripped`)或教官站關閉時面板跟著關;本頁按下開關、±1/±10、ROT 限制後送出指令,核心在 2 s 內回報前面板先顯示送出的值(避免來回跳動),2 s 內沒有回報就回到核心的值;核心在這期間脫開(`available = false`,電羅經 / 自動舵失效)或拒絕指令(`commandRejected`,例如應急操舵中要求接上)時立即以核心為準(舵輪不被鎖住)。未開啟時可先調 ROT 限制,按「開」時一起送出;按「開」時設定航向一律取現在的電羅經航向(避免瞬間大轉向;未開啟時調的設定航向不會送出),接上後再調。`autopilot.available = false` 時「自動舵 不可用」並停用開啟。conning 條「設定」也依 `state.autopilot`(核心沒有 `autopilot` 欄位時,例如 Python 參考伺服器,沿用本頁送出的值)。
 

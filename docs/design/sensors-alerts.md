@@ -101,8 +101,27 @@
 | 012 | offHeading | alarm | A | autopilot | 自動舵啟用且 |設定 − 指示航向| > `alerts.offHeading_deg` 持續 `offHeadingDelay_s` |
 | 013 | headingMonitor | warning | A | gyro | |電羅經指示 − 磁羅經| > `alerts.headingMonitor_deg`(解除 −1°;電羅經無效時不成立) |
 | 014 | bnwas | caution → alarm | B | bnwas | BNWAS 階段 ≥ 1(第 1 階段 caution,第 2 階段起 alarm) |
+| 015 | fireAlarmEngineRoom | alarm | B | fire | 故障(只記錄的故障;第三十三輪) |
+| 016 | cargoHeatingFailure | warning | B | cargo | 故障(只記錄的故障;第三十三輪) |
 
 門檻類(011–013)未在情境設定即關閉;故障類一律啟用。
+
+**只記錄、但有警報的故障(第三十三輪)**:機艙火警(`fireAlarmEngineRoom`,E19)與貨物加熱系統故障(`cargoHeatingFailure`,E21)在
+`fault-catalogue.json` 仍是 `modelled: false`(核心不改變任何物理或感測器行為,情境照舊以 `recordOnly: true` 注入),但目錄有 `alert` 欄位:
+警報 id = 故障名稱(常數在 `RecordOnlyFaultNames`,不在 `FaultNames` —— 教官站以 `?raw` 讀 `FaultNames.cs`,檔內每個常數都會被標成 modelled),
+`AlertManager` 的預設分支(`faults[]` 含此名稱)成立、清除故障時解除。兩筆在目錄尾端追加,既有 001–014 的順序與編號不動
+(沒有注入這兩種故障的練習,事件序列與狀態雜湊逐位元不變)。
+- **優先序的選擇**:E19 的是火警偵測系統的煙感警報(fire detection alarm),依 IMO 的警報分類(《Code on Alerts and Indicators》;主控程序的判斷,本輪沒有逐條查證原文)歸在 alarm;
+  `emergencyAlarm` 留給召集全船的火警 / 全船警報訊號(general alarm;E19 在 fireConfirmed 之後仍以情境訊息表示,本版沒有這一筆警報)。
+  貨物加熱系統故障不是航行安全的緊急警報,用 warning:未確認 `alerts.escalate_s`(預設 300 s)後照既有規則升級成 alarm;
+  E21 的故障整場不清除,所以確認後以「已確認」(activeAcknowledged)整場留在面板(不響、不再升級)。
+  **這兩個優先序與類別(B)是依 IMO 文件的歸類所做的選擇,未經船上或課程負責人確認。**
+- **來源與轉移**:來源 `fire`(網頁標籤「火警」)、`cargo`(「貨物」);兩者都**不能轉移給機控室**(不在 `EcrSources`;火警與貨物警報要留在駕駛台處理),
+  只能在駕駛台三站之間轉移(第 3.6 節)。
+- **講評**:警報確認時間照既有機制自動填入 `summary.faultResponses[].alertAckAt_s / alertAckDt_s`(第 8.3 節第 5 類),所以 E19 / E21 的講評報告
+  多了這兩個故障的警報確認時間;`summary.alerts` 的成立 / 確認 / 升級次數也把它們算進去。情境的時間表、必要事件與扣分不變。
+- **確定性**:狀態雜湊從注入那一刻(下一步,+1 tick)起與第三十二輪以前不同 —— 只影響有注入它們的練習(E19 480 s 起、E21 120 s 起,以及教官手動注入);
+  舊版錄的、含這兩種故障的完整紀錄,用新版 `--replay` 會在注入的下一步雜湊不符(CHANGELOG 2026.12.33)。
 
 ### 3.2 狀態機
 
@@ -189,7 +208,7 @@
 - 確認規則(`AlertRecord.CanAcknowledgeAt`):已轉移者只能在接收站確認;Category A(需在相關工作站以圖形資訊判斷:淺水、偏航、航向監視)只能在負責站確認;
   Category B 未轉移時任一站(中央警報面板)皆可。未帶 `station` 的 `alertAcknowledge` = bridge → 既有情境/測試行為不變。
 - 轉移規則(`AlertCatalogue.TransferTargets`):BNWAS 不可轉移(MSC.128 要求在駕駛台);機艙類來源(engine/thruster/steering)可轉到任一站含 ecr;
-  其他(導航感測器、門檻類 Category A)只在駕駛台三站之間。轉回原負責站即解除轉移。靜音不受站別限制。
+  其他(導航感測器、門檻類 Category A、第三十三輪的火警 fire 與貨物 cargo)只在駕駛台三站之間。轉回原負責站即解除轉移。靜音不受站別限制。
 - 快照:`AlertRecord` 的兩個欄位隨 `AlertManagerState` 序列化(舊快照無欄位 → bridge/未轉移)。雜湊:只在任一警報站別非 bridge 或已轉移時,
   在警報區塊後追加標記 `ALRTSTNS` + 每筆(站索引、轉移站索引);未使用站別的情境雜湊不變,轉回後區塊消失(`AlertStationTests.HashOnlyChangesWhileStationsAreInUse`)。
 - 網頁:操船台 `?station=bridge|portWing|stbdWing|ecr`(預設 bridge)決定警報面板的站別(標題顯示站名);確認與靜音指令帶 `station`(bridge 省略;ecr 的確認/靜音不重設 BNWAS,第 4 節);
@@ -288,7 +307,11 @@ $HETHS,274.1,A*hh        $HETHS,,V*hh(電羅經失效)
 ALR/ALF 文字取警報目錄的 ASCII `NmeaText`(中文不進 NMEA)。ALF 的狀態字元:V 成立未確認、S 已靜音、A 已確認、O 責任已轉移(`transferredTo`)、
 U 已解除未確認、N 正常;「最近一次狀態改變時刻」首次出現用 `raisedAt_s`、確認用 `acknowledgedAt_s`(核心精確值),靜音/解除用閘道偵測到的整秒;
 修訂計數每次狀態改變 +1(99 後回 1);升級計數 = `escalated`;製造商代碼 SIM(非 IEC 62923-2 標準識別碼);`loadScenario` 後警報追蹤與序號重設。
-ALC 每句最多 4 項(14 個警報 → 4 句),序號 00–99 每次清單 +1。THS 的 E/M/S 模式本版不用(模擬器對外扮演真實電羅經)。
+ALC 只列現行(非 normal)的警報,每句最多 4 項:目錄 16 個警報(第三十三輪起;原本 14 個)全部同時成立時仍是 4 句、每句 4 項,
+最後一句 `$IIALC,04,04,..,4,SIM,013,…,SIM,016,…*hh` ≤ 82 字(`NmeaTests`)。實測(E05 注入兩個新故障,`--nmea-file`):
+`$IIALR,…,015,A,V,ENGINE ROOM FIRE ALARM`、`$IIALF,1,1,0,…,B,A,V,SIM,015,1,1,0,ENGINE ROOM FIRE ALARM`、`$IIALF,…,B,W,V,SIM,016,…,CARGO HEATING FAILURE`、
+`$IIALC,01,01,01,2,SIM,015,1,1,SIM,016,1,1`;確認火警後 ALF 狀態 A、修訂 2,清除後 015 不再送出、ALC 只剩 016。
+序號 00–99 每次清單 +1。THS 的 E/M/S 模式本版不用(模擬器對外扮演真實電羅經)。
 自船 VDO 的船名/呼號/IMO 取 particulars,船型 80(油輪;FSB1/FSB2 為瀝青船),天線視為船舯、吃水取 `state.draft` 最大者;OpenCPN 須把該 MMSI 標為 Own ship
 (`config/opencpn/README.md`)。ROT(TI)不受電羅經故障影響。
 
@@ -339,7 +362,9 @@ bnwas:
 ## 9. 偏離與限制
 
 1. responsibility transferred 與 Category A 站別已實作(第 3.6 節);所有警報的原始負責站皆為 bridge(目錄無每警報的相關工作站欄位),翼站只能經轉移取得責任。Category C 未使用。
-2. BNWAS 第 3 階段仍為 alarm 優先序(以 `bnwasStage {stage: 3}` 區分),不使用 emergencyAlarm(BAM 的 emergency alarm 保留給人命危急,如火災)。
+2. BNWAS 第 3 階段仍為 alarm 優先序(以 `bnwasStage {stage: 3}` 區分),不使用 emergencyAlarm。emergencyAlarm 保留給召集全船的火警 / 全船警報訊號
+   (general alarm,人命危急;本版沒有這一筆)。機艙火警偵測系統的煙感警報(`fireAlarmEngineRoom`,第 3.1 節)是 alarm,不是 emergencyAlarm:
+   前者是偵測到火警的設備警報,後者是船長決定召集全船後發出的訊號(E19 在 fireConfirmed 之後仍以情境訊息表示)。
 3. `state.route`(XTD)以真值計算;`gpsJump/gpsOffset` 時 ECDIS 的指示 XTD 由儀器端以 `pos` 自算。
 4. ROT 與 `u/v/r` 為真值;`gpsJump` 不產生 COG/SOG 尖峰。
 5. 偏航/航向監視/淺水警報預設關閉,以維持舊情境(E01/E05/E07/E09)的事件序列;故障類警報一律啟用,故 E07/E09 的事件序列多了 `alertRaised/alertRectified`
