@@ -34,7 +34,7 @@ import { parseState } from './state-parser.js';
 import { isSessionRecord, type SessionRecord } from './session-record.js';
 import { parseSessionInfo, type SessionInfo } from './session-info.js';
 import { parseRecordings, type RecordingSummary } from './screen-recording.js';
-import { EventStore, mergeEventRows, parseSimEvent } from './sim-event.js';
+import { EventStore, mergeEventRows, parseSimEvent, restartBranchEvents } from './sim-event.js';
 import type { TrackPoint } from './track-history.js';
 import { BrmMarkerStore } from './brm-markers.js';
 import type { OperationEvent } from './operation-log.js';
@@ -434,11 +434,10 @@ export class JsonLinesReplayBuilder<S extends ReplayStateBase = OwnShipState> {
         const last = store.last();
         if (fresh && last && wentBack(last, s)) {
           // 重設生效:舊分支的狀態與事件全部作廢(倒帶點照舊記在重設後第一筆狀態),重設之後才發的事件放回
-          const droppedEvents = this.eventStore.dropAfter(Number.NEGATIVE_INFINITY);
+          const droppedEvents = restartBranchEvents(this.eventStore, fresh);
           data.rewinds.push({ t: s.t, tick: s.tick, from: last.t, droppedStates: store.length, droppedEvents });
           store.clear();
           store.push(s);
-          for (const ev of fresh) this.eventStore.push(ev);
         } else {
           if (fresh) for (const ev of fresh) this.eventStore.push(ev);
           pushState(data, store, s, this.pendingRewindTick, this.dropEvents);

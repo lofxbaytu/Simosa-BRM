@@ -21,7 +21,8 @@ import {
   type ScheduleQuarter,
 } from './admin-records.js';
 import { ANCHORS, allElements, scaleLabel, type BehaviouralAnchors } from './anchors.js';
-import { type BriefingGuide, DATA_QUALITY_LABEL, participantRoleLabel, stcwMapping, stcwText, type BehaviouralResult, type DebriefReport, type ManoeuvreRow } from './debrief-report.js';
+import type { BriefingGuide } from '../lib/briefing-guide.js';
+import { DATA_QUALITY_LABEL, participantRoleLabel, stcwMapping, stcwText, type BehaviouralResult, type DebriefReport, type ManoeuvreRow } from './debrief-report.js';
 import { summarizeForm, validateMarkerForm, type AgreementResult, type MarkerForm } from './marker-form.js';
 import { INTERNAL_TRAINING_STATEMENT, sessionHours, trainingFormLabel, validateCourseSession, VERDICT_LABEL, type CourseSession, type IndividualTrainingRecord, type SessionExercise, type TraineeResult } from './training-record.js';
 

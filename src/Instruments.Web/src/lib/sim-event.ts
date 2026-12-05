@@ -687,6 +687,18 @@ export class EventStore {
   }
 }
 
+/**
+ * 重設生效(核心 reset、核心重啟、別的站載入情境:練習從 tick 0 重新開始):舊分支的事件全部作廢,再放回重設之後才發的事件(新分支)。
+ * 回傳 dropAfter 丟棄的事件數(合併列算它合併的次數)。核心紀錄的讀取(record-replay.ts 的 JsonLinesReplayBuilder:reset 輸入行之後、
+ * 下一筆狀態之前的事件)與教官站即時事件流(instructor-app.ts:別的站按重設,上一筆狀態之後才到、tick 不晚於重設後第一筆狀態的事件;
+ * 第三十六輪)共用:兩邊的列相同。
+ */
+export function restartBranchEvents(store: EventStore, fresh: readonly SimEvent[]): number {
+  const dropped = store.dropAfter(Number.NEGATIVE_INFINITY);
+  for (const ev of fresh) store.push(ev);
+  return dropped;
+}
+
 /** 把一串事件(依發生順序)合併成教官站事件流的列(重播 / 報告讀教官站紀錄時用;已合併的列原樣保留)。 */
 export function mergeEventRows(events: readonly SimEvent[], merge: EventMergeOptions = {}): SimEvent[] {
   const store = new EventStore(Number.POSITIVE_INFINITY, merge);

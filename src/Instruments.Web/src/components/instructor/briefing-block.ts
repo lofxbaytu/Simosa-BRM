@@ -1,7 +1,8 @@
 // 簡報結構區塊(規劃書第 9.1 節簡報內容:規劃時間、同儕評估提示;第 8.4 節講評引導問題;R7):
 // 情境面板詳細區(完整教官站)與簡化教官模式的簡報頁共用。規劃時間為教官站本地倒數計時器(開始/暫停/重設;剩 1 分鐘變色;
 // 到時顯示「規劃時間結束」並發 planning-time-ended 事件,教官站記入學員操作紀錄),不送核心指令、不影響紀錄雜湊。
-// mode="debrief" 時只列講評引導問題與同儕評估提示(練習結束頁的講評摘要旁),兩者預設展開。
+// mode="debrief" 時只列講評引導問題與同儕評估提示(練習結束頁的講評摘要旁),兩者預設展開;另設 planning 時再列一行規劃時間
+//(重播檢視右欄「講評摘要」面板裡的講評引導段,第三十六輪;練習結束頁不設,畫面不變)。
 // 簡報模式下講評引導問題預設收合並標示「練習後使用」:題目寫明故障、時刻與他船行為,練習前對學員展開等於劇透
 //(船上簡化教官模式常與學員共用螢幕;同儕評估提示則是簡報時就要給學員看的,寫法上不透露未告知的事件)。
 // 情境沒有這三個欄位時整個區塊不顯示(既有情境畫面不變)。
@@ -122,6 +123,9 @@ export class BriefingBlock extends LitElement {
         margin: 1px 0;
         white-space: pre-wrap;
       }
+      .planning {
+        color: var(--ob-text-secondary);
+      }
     `,
   ];
 
@@ -135,6 +139,10 @@ export class BriefingBlock extends LitElement {
   @property({ attribute: false }) now: () => number = () => Date.now();
   /** 簡報所屬的情境 id(帶進 planning-time-ended 事件;空字串 = 未給) */
   @property({ attribute: false }) scenarioId = '';
+  /** debrief 模式另列規劃時間(靜態一行,不是計時器;重播檢視的講評引導段用,第三十六輪);練習結束頁不設 */
+  @property({ type: Boolean }) planning = false;
+  /** 與 planning 併用:紀錄顯示教官站的規劃時間倒數已計時結束(教官站紀錄的學員操作有「規劃時間結束」;與講評報告頁同一行字) */
+  @property({ type: Boolean }) planningEnded = false;
 
   @state() private timer: PlanningTimer | null = null;
   /** 每次 tick 遞增以觸發重繪 */
@@ -216,6 +224,7 @@ export class BriefingBlock extends LitElement {
       return html`<div class="block debrief">
         ${this.renderList('questions', '講評引導問題', b!.debriefQuestions, true)}
         ${this.renderList('prompts', '同儕評估提示', b!.peerAssessmentPrompts, true)}
+        ${this.planning && (b!.planningTimeMin ?? 0) > 0 ? html`<div class="planning">簡報後規劃時間 ${b!.planningTimeMin} 分鐘${this.planningEnded ? '(教官站倒數已計時結束)' : ''}</div>` : nothing}
       </div>`;
     }
     return html`<div class="block">

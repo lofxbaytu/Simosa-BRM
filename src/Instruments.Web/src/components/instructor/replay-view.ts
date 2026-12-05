@@ -35,11 +35,14 @@ import { eventLabel, eventSeverity } from '../../lib/sim-event.js';
 import { rawEventCount } from '../../lib/event-merge.js';
 import { eventMarksAt, overlayFromHeaderScenario, overlayHasContent, type PlotOverlay } from '../../lib/plot-overlay.js';
 import { cpaAlarmTargets } from '../../lib/targets.js';
+import { briefingGuideTitle, guideFromBriefing, scenarioBriefingOf, withPlanningEnded, type BriefingGuide } from '../../lib/briefing-guide.js';
+import type { ScenarioBriefing } from '../../lib/timeline.js';
 import type { SimEvent } from '../../types/event.js';
 import type { OwnShipState } from '../../types/state.js';
 import '../conning-bar.js';
 import '../track-plot.js';
 import './debrief-summary.js';
+import './briefing-block.js';
 import { rowTime } from './event-stream.js';
 
 const PLAY_RATES = [0.25, 1, 4, 16];
@@ -216,6 +219,32 @@ export class ReplayView extends LitElement {
         overflow-y: auto;
         scrollbar-width: thin;
       }
+      /* 講評引導(情境簡報;第三十六輪):講評摘要之前預設收合的一段,收合時只多標題一行;展開後最多占面板內容高度的六成、
+         在自己裡面捲動(標題列黏在上緣),講評摘要取其餘高度、照舊在自己裡面捲動(面板與右欄各列的下限不變:1366×768 等右欄已在下限的視窗,
+         面板 110 px 時展開的引導段約 55 px、講評摘要約 9 px,收合即恢復) */
+      .side .summary > details.guide {
+        flex: 0 0 auto;
+        border-top: 1px solid var(--ob-border);
+      }
+      .side .summary > details.guide[open] {
+        max-height: 60%;
+        overflow-y: auto;
+        scrollbar-width: thin;
+      }
+      details.guide > summary {
+        position: sticky;
+        top: 0;
+        background: var(--ob-bg-surface);
+        cursor: pointer;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--ob-text);
+        user-select: none;
+        padding: 3px 0 2px;
+      }
+      details.guide > .guide-body {
+        padding: 2px 0 4px;
+      }
       .item.current {
         background: var(--ob-accent-soft);
       }
@@ -254,6 +283,11 @@ export class ReplayView extends LitElement {
   /** 最近一次讀取失敗的說明(讀取中不顯示;成功載入時清掉,再失敗時換成新的) */
   @state() private loadError = '';
   @state() private overlay: PlotOverlay | null = null;
+  /**
+   * 紀錄標頭情境簡報的講評引導(引導問題、同儕評估提示、規劃時間;R7,第三十六輪):講評摘要面板裡預設收合的一段,教官邊播邊問。
+   * 與講評報告頁同源(lib/briefing-guide.ts);紀錄沒有這些內容時 null,整段不出現(畫面與加入前相同)。
+   */
+  @state() private guide: { briefing: ScenarioBriefing; guide: BriefingGuide } | null = null;
 
   /**
    * 載入序號:每開始一次載入(loadText / loadBlob)加一。分段讀取期間頁面仍可操作,使用者可能在大檔還沒讀完時又選了別的檔案 ——
@@ -382,6 +416,8 @@ export class ReplayView extends LitElement {
     this.summary = data.debrief;
     const base = overlayFromHeaderScenario(data.header.scenario, data.header.parameterSet ?? null);
     this.overlay = overlayHasContent(base) || data.events.length > 0 ? base : null;
+    const briefing = scenarioBriefingOf(data.header.scenario);
+    this.guide = briefing ? { briefing, guide: withPlanningEnded(guideFromBriefing(briefing), data.operations)! } : null;
     this.stopPlay();
     this.seek(data.tStart);
   }
@@ -630,6 +666,14 @@ export class ReplayView extends LitElement {
               </div>
               <div class="panel summary">
                 <div class="panel-title"><span>講評摘要 DEBRIEF</span><span class="zh">${d.summary ? `核心 summary${d.summary.final ? '(定稿)' : ''}` : '本地推導(紀錄無核心 summary)'}</span></div>
+                ${this.guide
+                  ? html`<details class="guide">
+                      <summary>${briefingGuideTitle(this.guide.guide)}</summary>
+                      <div class="guide-body">
+                        <brm-briefing-block mode="debrief" planning ?planningEnded=${this.guide.guide.planningEnded === true} .briefing=${this.guide.briefing}></brm-briefing-block>
+                      </div>
+                    </details>`
+                  : nothing}
                 <brm-debrief-summary .summary=${this.summary} .coreSummary=${d.summary}></brm-debrief-summary>
                 ${d.errors.length > 0 ? html`<div class="errors">略過 ${d.errors.length} 行:${d.errors.slice(0, 5).join(';')}${d.errors.length > 5 ? '…' : ''}</div>` : nothing}
                 ${Object.keys(d.unknownKinds).length > 0 ? html`<div class="hint">未知的行種類:${Object.entries(d.unknownKinds).map(([k, n]) => `${k} ×${n}`).join('、')}</div>` : nothing}

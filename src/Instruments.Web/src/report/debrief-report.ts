@@ -2,7 +2,7 @@
 // 第 8.3 節「講評報告顯示參數集版次與來源程序文件編號」):由核心 JSON Lines 紀錄或教官站紀錄(record-replay.parseReplay)
 // 加上行為標記評估表組成。本檔只產生資料模型(純函式,供 vitest 檢查),畫面在 report-app.ts。
 
-import { parseBriefing } from '../lib/timeline.js';
+import { briefingGuideOf, withPlanningEnded, type BriefingGuide } from '../lib/briefing-guide.js';
 import type { SimEvent } from '../types/event.js';
 import type { AssessmentSummary } from '../lib/assessment.js';
 import type { BrmMarker } from '../lib/brm-markers.js';
@@ -590,38 +590,7 @@ export interface ExerciseInfo {
   rewinds: number;
 }
 
-/** 情境簡報中的講評引導結構(規劃書第 9.1 節同儕評估提示、第 8.4 節講評引導問題;R7):來源為紀錄標頭 header.scenario.briefing。 */
-export interface BriefingGuide {
-  debriefQuestions: string[];
-  peerAssessmentPrompts: string[];
-  /** 簡報後的規劃時間(分鐘;有設定時列在練習資訊) */
-  planningTimeMin?: number;
-  /** 教官站紀錄的學員操作紀錄有「規劃時間結束」那筆(教官站本地倒數已計時結束);核心 JSON Lines 紀錄沒有這筆,恆為 undefined */
-  planningEnded?: boolean;
-}
-
-/**
- * 由紀錄標頭的情境物件取出講評引導結構;沒有 briefing 或三個欄位皆空時 null(舊紀錄/未補的情境不顯示該段)。
- * 兩種來源:核心 JSON Lines 標頭的 header.scenario.briefing 是物件;教官站紀錄(SessionRecord,教官站「講評報告」鈕交接的那份)
- * 的 header.scenario 是 ScenarioSummary,briefing 為純文字、結構欄位在 briefingDoc(鍵名與 YAML 相同;審查第二十六輪)。
- */
-export function briefingGuideOf(scenario: unknown): BriefingGuide | null {
-  if (!isRecord(scenario)) return null;
-  const raw = isRecord(scenario['briefing']) ? scenario['briefing'] : isRecord(scenario['briefingDoc']) ? scenario['briefingDoc'] : scenario['briefing'];
-  const b = parseBriefing(raw);
-  if (b.debriefQuestions.length === 0 && b.peerAssessmentPrompts.length === 0 && (b.planningTimeMin ?? 0) <= 0) return null;
-  const guide: BriefingGuide = { debriefQuestions: b.debriefQuestions, peerAssessmentPrompts: b.peerAssessmentPrompts };
-  const planning = b.planningTimeMin;
-  if (planning !== undefined && planning > 0) guide.planningTimeMin = planning;
-  return guide;
-}
-
-/** 教官站紀錄的 operations[] 有 kind = planningTime 的項目時,在引導結構標記規劃時間已計時結束。 */
-function withPlanningEnded(guide: BriefingGuide | null, operations: readonly unknown[]): BriefingGuide | null {
-  if (!guide || guide.planningTimeMin === undefined) return guide;
-  const ended = operations.some((o) => isRecord(o) && o['kind'] === 'planningTime');
-  return ended ? { ...guide, planningEnded: true } : guide;
-}
+// 講評引導結構(BriefingGuide、briefingGuideOf、withPlanningEnded)在 lib/briefing-guide.ts(第三十六輪搬移:重播檢視與本報告同源)
 
 export interface DebriefReport {
   headerLabel: string;
