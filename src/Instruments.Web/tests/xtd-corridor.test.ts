@@ -2,7 +2,7 @@
 // 各呼叫端(教官站航跡圖、ECDIS 底圖、情境編輯器內嵌圖、重播檢視的兩種紀錄)、ECDIS 真的「航跡偏差」警報(建置時匯入的真實 E15)、
 // 核心值優先(X3-3)、警報氾濫與真的 XTD 同時存在、重播的標頭值優先(X3-1)、教官站「參數集不一致」徽章(X4)。
 // @vitest-environment happy-dom
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -161,6 +161,36 @@ describe('各呼叫端都拿到走廊半寬(漏傳參數來源就會失敗)', ()
     expect(limits(overlayFromHeaderScenario(raw, null).route)).toEqual([450, 450, 777]);
     // 標頭的 path 指到不存在的參數集、情境也沒宣告 → 查不到
     expect(limits(overlayFromHeaderScenario({ ...raw, assessment: {} }, { path: 'data/parameters/none.yaml', resolved: [] }).route)).toEqual([null, null, 777]);
+  });
+});
+
+describe('與核心的載入結果逐段相符(38 份核心紀錄夾具)', () => {
+  it('附航線的情境:網頁以建置時匯入的參數集解析的各航段半寬 = 核心寫進紀錄標頭的(已解析)情境;紀錄裡每筆 state.route.xtdLimit_m = 網頁同一航段的值', () => {
+    const list = loadScenarioList();
+    const dir = path.join(here, 'fixtures');
+    const files = readdirSync(dir).filter((f) => /^record-.*-core\.jsonl$/.test(f));
+    expect(files.length).toBe(38);
+    let withRoute = 0;
+    let states = 0;
+    for (const f of files) {
+      const rec = parseReplay(readFileSync(path.join(dir, f), 'utf-8'));
+      const header = overlayFromHeaderScenario(rec.header.scenario, rec.header.parameterSet ?? null).route;
+      const summary = list.find((s) => s.id === rec.header.scenarioId);
+      expect(summary, f).toBeDefined();
+      const web = overlayFromScenario(summary!).route;
+      expect(limits(web), f).toEqual(limits(header));
+      if (!web) continue;
+      withRoute++;
+      expect(web.waypoints.slice(1).every((w) => typeof w.xtdLimit_m === 'number' && w.xtdLimit_m > 0), f).toBe(true);
+      for (const st of rec.states) {
+        const r = st.route;
+        if (typeof r?.xtdLimit_m !== 'number' || typeof r.legIndex !== 'number') continue;
+        states++;
+        expect(web.waypoints[r.legIndex + 1]?.xtdLimit_m, `${f} t=${st.t} leg ${r.legIndex}`).toBe(r.xtdLimit_m);
+      }
+    }
+    expect(withRoute).toBe(19);
+    expect(states).toBeGreaterThan(100);
   });
 });
 
