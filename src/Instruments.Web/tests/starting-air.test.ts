@@ -24,7 +24,7 @@ function coreState(ship: 'FSB1' | 'FSB2', starts: number | undefined, truth = tr
   if (starts === undefined) delete (engine as { startsRemaining?: number }).startsRemaining;
   else (engine as { startsRemaining?: number }).startsRemaining = starts;
   const out: OwnShipState = { ...s, engine };
-  if (truth) out.truth = { heading: 0, pos: { lat: 0, lon: 0, x: 0, y: 0 }, cog: 0, sog: 0, stw: 0, depthBelowKeel: 10, headingError_deg: 0, positionError_m: 0 } as OwnShipState['truth'];
+  if (truth) out.truth = { heading: 0, pos: { lat: 0, lon: 0, x: 0, y: 0 }, cog: 0, sog: 0, stw: 0, depthBelowKeel: 10, headingError_deg: 0, positionError_m: 0 } as NonNullable<OwnShipState['truth']>;
   else delete out.truth;
   return out;
 }

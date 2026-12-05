@@ -417,7 +417,7 @@ public class StartingAirTests
         Assert.Equal(AlertState.ActiveAcknowledged, Alert(e, AlertIds.StartAirLow)!.State);
         // 補回到 8(高於門檻)→ 解除(已確認 → normal,從清單移除)
         var ticksToRefill = (RefillFull + Fsb1Capacity - 1) / Fsb1Capacity;
-        while (Starts(e) <= threshold) e.Step();
+        while (Starts(e) <= threshold && e.Tick <= ticksToRefill) e.Step();   // 有上限:補氣壞掉時失敗而不是卡住
         Assert.Equal(ticksToRefill, e.Tick);
         Assert.Null(Alert(e, AlertIds.StartAirLow));
         Assert.Contains(events, x => x.Kind == SimEventKinds.AlertRectified && x.ItemId == AlertIds.StartAirLow);
@@ -429,6 +429,30 @@ public class StartingAirTests
     }
 
     // ------------------------------------------------------------------ 確定性
+
+    /// <summary>
+    /// 雜湊(第三十八輪 A6):起動空氣只在剩 0(或擋下)時才進狀態雜湊。同一 tick 內扣次數(不推進時間,物理相同)再跑 100 步:
+    /// 剩 2 與剩 1 的雜湊相同(兩者低壓警報都在同一 tick 成立,警報狀態一樣),剩 0 的不同(STARTAIR 區塊附加)。
+    /// </summary>
+    [Fact]
+    public void StateHashCarriesStartAirOnlyWhenEmpty()
+    {
+        SimulationEngine Run(int spent)
+        {
+            var e = Mmg();
+            SpendStarts(e, spent);
+            e.Run(100);
+            return e;
+        }
+        var two = Run(Fsb1Capacity - 2);
+        var one = Run(Fsb1Capacity - 1);
+        var zero = Run(Fsb1Capacity);
+        Assert.Equal((2, 1, 0), (Starts(two), Starts(one), Starts(zero)));
+        Assert.NotNull(Alert(two, AlertIds.StartAirLow));
+        Assert.Equal(two.StateHash, one.StateHash);
+        Assert.NotEqual(one.StateHash, zero.StateHash);
+        Assert.NotEqual(two.StateHash, zero.StateHash);
+    }
 
     [Theory]
     [InlineData(true, 30.0)]    // 剛用完、補氣累加中
