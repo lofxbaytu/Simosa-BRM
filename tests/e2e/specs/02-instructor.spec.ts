@@ -30,6 +30,8 @@
 // → 匯出紀錄的倒帶 0、沒有「時間倒退」;情境編輯器以同 id 載入被核心拒絕的草稿 → 原練習的航跡與事件還在;E14 由另一條連線重設(模擬駕駛台)
 // → 事件串流與核心實際送出的新分支事件一致、沒有重複;簡化模式結束練習後另一條連線重設 → 結束頁與交給講評報告的事件不變;
 // 重播檢視載入 E20 夾具,講評引導段收合 / 展開都通過版面判定(1366×768、1920×1080 與完整教官站的「重播檢視」分頁),鍵盤可開合。
+// 審查後補:剛載入就以同 id 載入被拒的草稿(凍結在 tick ≤ 50,走「以第一筆同 id 狀態判定」的路徑)→ 原練習的資料原封不動;
+// 簡化模式結束練習後另一條連線送轉向模式(駕駛台在結束後的操作)→ 事件、紀錄與操作紀錄不變;展開引導段後再載入另一份紀錄 → 預設收合。
 import fs from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -2246,26 +2248,29 @@ test('航跡圖的走廊(E15,半寬引用 navigation.xtd.pilotage_m = 450 m):完
 // ---------------------------------------------------------------------------------------------------------------------------------
 // 第三十六輪:教官站三項正確性
 
-type RecordFacts = { rewinds: number; timeReset: number; ops: number; states: number; firstT: number | null; events: number; duration: number | null; loadPending: boolean; active: string | null; history: number; rejected: string | null };
+type RecordFacts = { rewinds: number; timeReset: number; ops: number; opKinds: string[]; states: number; firstT: number | null; events: number; duration: number | null; started: string | null; loadPending: boolean; active: string | null; history: number; rejected: string | null; tick: number };
 
 /** 頁面上教官站的紀錄(與「下載紀錄 JSON」/「講評報告」交接的內容同一份 sessionRecord())與狀態 */
 function recordFacts(page: import('@playwright/test').Page): Promise<RecordFacts> {
   return page.evaluate(() => {
     type Rec = { rewinds?: unknown[]; operations: Array<{ kind: string }>; states: Array<{ t: number }>; events?: unknown[]; summary: { duration_s?: number } | null };
-    const app = document.querySelector('brm-instructor-app') as unknown as { sessionRecord(): Rec; loadPending: boolean; activeScenario: { id: string } | null; history: { length: number }; scenarioRejection: { scenarioId: string } | null };
+    const app = document.querySelector('brm-instructor-app') as unknown as { sessionRecord(): Rec; loadPending: boolean; activeScenario: { id: string } | null; history: { length: number }; scenarioRejection: { scenarioId: string } | null; exerciseStartedUtc: string | null; shipState: { tick: number } };
     const r = app.sessionRecord();
     return {
       rewinds: (r.rewinds ?? []).length,
       timeReset: r.operations.filter((o) => o.kind === 'timeReset').length,
       ops: r.operations.length,
+      opKinds: r.operations.map((o) => o.kind),
       states: r.states.length,
       firstT: r.states[0]?.t ?? null,
       events: (r.events ?? []).length,
       duration: r.summary?.duration_s ?? null,
+      started: app.exerciseStartedUtc,
       loadPending: app.loadPending,
       active: app.activeScenario?.id ?? null,
       history: app.history.length,
       rejected: app.scenarioRejection?.scenarioId ?? null,
+      tick: app.shipState.tick,
     };
   });
 }
@@ -2412,6 +2417,70 @@ test('情境編輯器以同 id 載入被核心拒絕的草稿(載入指令延後
   }
 });
 
+test('剛載入就以同 id 載入被核心拒絕的草稿(凍結在 tick ≤ 50、載入指令延後 600 ms、船改成 NOPE):原練習的抽樣、事件、操作與開始時刻原封不動', async ({ page, env, core }) => {
+  // 審查後修正 R1-3-small-tick-reject:送出時的 tick 不超過 1 s(RESET_TICK_MAX)時,第一筆同 id 的狀態(這裡是凍結中的原練習)就判定載入已回應;
+  // 修正前在那一刻清掉本地資料,之後的拒絕已沒有東西可還原(審查 early-300:操作 3 → 0、抽樣第一筆 0.04 → 0.4、開始時刻換新)。
+  // 凍結讓 tick 停在送出時的值,這條路徑每次都會走到(核心凍結時仍每 200 ms 左右送一筆狀態);測試端一看到新練習就凍結,tick 不受頁面落後影響。
+  const errors = new PageErrors(page);
+  await ensureRunning(core);
+  const ctl: { delayMs: number; mutate?: (cmd: { args?: Record<string, unknown> }) => void } = { delayMs: 0 };
+  const delayed = await delayLoadScenario(page, env, ctl);
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto(instructorUrl(env, { vhf: false }));
+  await waitConnected(page);
+  await page.locator('header button.view-editor').click();
+  const editor = page.locator('brm-scenario-editor');
+  await editor.locator('select.template').selectOption('E05_pilot_traffic');
+  await editor.locator('button.apply-template').click();
+  const id = await editor.locator('input.id').inputValue();
+  await expect(editor.locator('button.load')).toBeEnabled();
+  const loaded = core.waitState((s) => s.scenario?.id === id, 30_000, `草稿 ${id} 的狀態幀`);
+  await editor.locator('button.load').click();
+  // 測試端一看到新練習的第一筆狀態就凍結:tick 停在幾個 tick 內,與頁面或機器的負載無關(凍結中核心仍約每 200 ms 送一筆狀態)
+  const frozen = core.waitEvent('frozen', 10_000);
+  await loaded;
+  core.send({ type: 'freeze' });
+  await frozen;
+  try {
+    // 頁面記下新練習的第一筆狀態(操作紀錄以它為基準)之後才下舵令;凍結中舵令照樣改變、頁面照樣記成操作
+    await expect.poll(async () => { const f = await recordFacts(page); return !f.loadPending && f.states >= 1; }, { message: '頁面已判定載入並記下第一筆狀態', intervals: [20] }).toBe(true);
+    core.send({ type: 'rudder', value: 10 });
+    await core.waitState((s) => s.flags?.frozen === true && s.rudderOrder > 5, 10_000, '凍結後帶舵令的狀態幀');
+    await expect.poll(async () => (await recordFacts(page)).opKinds.includes('rudder'), { message: '頁面記到舵令' }).toBe(true);
+    await expect.poll(async () => (await recordFacts(page)).events, { message: '頁面收到凍結事件' }).toBeGreaterThanOrEqual(1);
+    const before = await recordFacts(page);
+    // 前提:送出時的 tick 在門檻內(否則走的是 tick 倒退的路徑,這個案例就沒有意義;不重試)
+    expect(before.tick, `送出時的 tick(凍結在 ${before.tick})必須 ≤ 50`).toBeLessThanOrEqual(50);
+    expect(before.firstT!).toBeLessThan(0.5);
+    ctl.delayMs = 600;
+    ctl.mutate = (cmd) => {
+      const sc = cmd.args?.['scenario'] as { ship?: Record<string, unknown> } | undefined;
+      if (sc) sc.ship = { ...sc.ship, id: 'NOPE' };
+    };
+    const rejected = core.waitEvent('scenarioLoadRejected', 15_000);
+    await editor.locator('button.load').click();
+    const ev = await rejected;
+    expect(ev['itemId']).toBe(id);
+    await expect.poll(async () => (await recordFacts(page)).rejected, { message: '頁面顯示核心拒絕' }).toBe(id);
+    expect(delayed.at(-1), '載入指令延後期間頁面先收到原練習(凍結中)的狀態幀').toBeGreaterThan(0);
+    const after = await recordFacts(page);
+    expect(core.last!.scenario?.id, '核心仍是原練習').toBe(id);
+    expect(after.active).toBe(id);
+    expect(after.loadPending).toBe(false);
+    expect(after.opKinds.slice(0, before.opKinds.length), `原練習的學員操作還在(拒絕前 ${JSON.stringify(before.opKinds)})`).toEqual(before.opKinds);
+    expect(after.events, '原練習的事件還在').toBeGreaterThanOrEqual(before.events);
+    expect(after.firstT, '抽樣第一筆不變').toBe(before.firstT);
+    expect(after.states).toBeGreaterThanOrEqual(before.states);
+    expect(after.started, '練習開始時刻不變').toBe(before.started);
+    expect(after.rewinds).toBe(0);
+    expect(after.timeReset).toBe(0);
+    errors.expectNone();
+  } finally {
+    core.send({ type: 'rudder', value: 0 });
+    await ensureRunning(core);
+  }
+});
+
 test('E14 由另一條連線送重設(模擬駕駛台):教官站事件串流的列與重設後核心實際送出的新分支事件一致、沒有重複;紀錄記一筆倒帶', async ({ page, env, core }) => {
   // 第三十六輪 R2:修改前,重設型的 tick 倒退照「倒帶」只截掉 t 大於新狀態的事件 —— 舊分支 t = 0.04 的四筆碰墊接觸留著,
   // 新分支 tick 2 的四筆再進來,事件串流每個碰墊兩份(第一次接觸 + 被併成 ×2)。
@@ -2505,6 +2574,17 @@ test('簡化模式「結束練習」後由另一條連線重設:結束頁、事�
     const endRec = await recEvents();
     const endText = await page.locator('.stage.ended').innerText();
     const endFacts = await recordFacts(page);
+    // 審查後修正 R2-3-same-branch-events-after-end:結束後駕駛台(另一條連線)的操作 —— 核心已結束、凍結,仍發 steeringModeChanged
+    //(修正前:事件串流與交給講評報告的紀錄多兩列、操作紀錄多兩筆)
+    const steering = core.collectEvents('steeringModeChanged');
+    core.send({ type: 'steeringMode', value: 'nfu' });
+    await expect.poll(() => steering.events.length, { message: '核心在結束後仍發轉向模式事件', timeout: 10_000 }).toBeGreaterThanOrEqual(1);
+    await core.nextState();
+    await core.nextState();
+    steering.stop();
+    expect(await rows(), '結束後的轉向模式事件不加進已結束的那一場').toBe(endRows);
+    expect(await recEvents(), '紀錄的事件不變').toBe(endRec);
+    expect((await recordFacts(page)).opKinds, '操作紀錄不變').toEqual(endFacts.opKinds);
     const last = core.last!;
     const newContacts = core.collectEvents('fenderContact');
     core.send({ type: 'reset' });
@@ -2518,6 +2598,7 @@ test('簡化模式「結束練習」後由另一條連線重設:結束頁、事�
     const after = await recordFacts(page);
     expect(after.states).toBe(endFacts.states);
     expect(after.rewinds).toBe(0);
+    expect(after.opKinds).toEqual(endFacts.opKinds);
     // 講評報告交接的事件數與結束當下相同
     const n = (JSON.parse(endRec) as unknown[]).length;
     const [popup] = await Promise.all([page.context().waitForEvent('page'), page.locator('.stage.ended button.open-report').click()]);
@@ -2527,6 +2608,8 @@ test('簡化模式「結束練習」後由另一條連線重設:結束頁、事�
     await popup.close();
     errors.expectNone();
   } finally {
+    // 斷言在重設之前失敗時核心仍是「已結束」(resume 無效):先重設,後面的案例才能照常開始(也不會讓這裡的錯誤蓋掉原本的斷言訊息)
+    core.send({ type: 'reset' });
     core.send({ type: 'timeScale', value: 1 });
     core.send({ type: 'resume' });
     await ensureRunning(core);
@@ -2581,6 +2664,14 @@ test('重播檢視載入 E20 核心紀錄夾具:講評引導段預設收合(標�
     await expect(guide).toHaveAttribute('open', '');
     await page.keyboard.press('Enter');
     await expect(guide).not.toHaveAttribute('open', '');
+    if (entry === 'replay' && w === 1366) {
+      // 審查後修正 R3-guide-open-carries-over:展開後再載入另一份有引導內容的紀錄 → 新的一段預設收合(修正前沿用前一份的展開狀態)
+      await summary.click();
+      await expect(guide).toHaveAttribute('open', '');
+      await view.locator('input.file-input').setInputFiles(path.join(ROOT, 'src/Instruments.Web/tests/fixtures/record-E22a_handover_conflict-core.jsonl'));
+      await expect(summary).toHaveText('講評引導(情境簡報)4 題 · 提示 3 條', { timeout: 15_000 });
+      await expect(guide).not.toHaveAttribute('open', '');
+    }
   }
   errors.expectNone();
 });

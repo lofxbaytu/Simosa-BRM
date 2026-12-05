@@ -2,7 +2,8 @@
 //  - 「講評摘要」面板裡、摘要之前預設收合的一段,標題「講評引導(情境簡報)N 題 · 提示 M 條」;展開後列引導問題、同儕評估提示與規劃時間;
 //  - 與講評報告頁同源(lib/briefing-guide.ts 的 briefingGuideOf;報告頁 buildDebriefReport 的 briefingGuide):E20 / E22 核心夾具的題數、條數、規劃時間兩邊相同;
 //  - 教官站紀錄(SessionRecord,結構欄位在 header.scenario.briefingDoc)同樣顯示,有「規劃時間結束」操作紀錄時註明倒數已結束;
-//  - 沒有引導內容的紀錄:整段不出現,面板內容與加入前相同(標題列之後直接是講評摘要)。
+//  - 沒有引導內容的紀錄:整段不出現,面板內容與加入前相同(標題列之後直接是講評摘要);
+//  - 展開後再載入另一份有引導內容的紀錄:新的一段照樣預設收合(審查後修正 R3-guide-open-carries-over;修正前沿用前一份的展開狀態)。
 // @vitest-environment happy-dom
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -105,6 +106,33 @@ describe('重播檢視的講評引導(第三十六輪 R3)', () => {
     el.loadText(lines.join('\n'));
     await el.updateComplete;
     expect(guideOf(el)).toBeNull();
+  });
+
+  it('展開後再載入另一份有引導內容的紀錄(E20 → E22a → E20,連續兩份都有):新的一段預設收合,標題換成新紀錄的', async () => {
+    const e20 = fixtureText('record-E20_comprehensive_assessment_default-core.jsonl');
+    const e22 = fixtureText('record-E22a_handover_conflict-core.jsonl');
+    const el = await mountWith(e20);
+    const first = guideOf(el)!;
+    first.querySelector('summary')!.click(); // 使用者點標題展開(不經 Lit)
+    expect(first.open).toBe(true);
+    await el.updateComplete;
+    el.loadText(e22);
+    await el.updateComplete;
+    const second = guideOf(el)!;
+    expect(second.open).toBe(false); // 修正前:同一個 <details> 元素被沿用,仍是展開
+    expect(second.querySelector('summary')!.textContent!.trim()).toBe(briefingGuideTitle(briefingGuideOf(parseReplay(e22).header.scenario)!));
+    second.open = true;
+    await el.updateComplete;
+    el.loadText(e20);
+    await el.updateComplete;
+    expect(guideOf(el)!.open).toBe(false);
+    // 同一份紀錄播放中(重新繪製)不會把使用者展開的一段收回去
+    const third = guideOf(el)!;
+    third.open = true;
+    el.seekTo(parseReplay(e20).tStart + 5);
+    await el.updateComplete;
+    expect(guideOf(el)).toBe(third);
+    expect(third.open).toBe(true);
   });
 
   it('只有規劃時間的紀錄:標題寫規劃時間', async () => {

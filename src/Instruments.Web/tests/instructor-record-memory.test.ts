@@ -5,6 +5,8 @@
 // 第三十六輪 R1(live 來源、假 WebSocket):重載同一個情境 id —— 核心換好之前的原練習狀態也帶這個 id,要看到 tick 比送出時小才算成功;
 //  送出時的 tick 不超過 1 s(RESET_TICK_MAX)時以第一筆同 id 狀態判定成功,之後真正換好時的倒退併入這次載入。不論哪一種到達順序,
 //  紀錄的倒帶次數 0、操作紀錄沒有「時間倒退」、抽樣與講評累計從新練習開始;凍結中重載、連按兩次也一樣。
+//  審查後修正:以小 tick 判定之後,本地資料等核心真正換好(倒退)才清,等待上限是牆鐘 3 s(LOAD_ABSORB_MS)—— 頁面或連線落後、
+//  原練習的狀態送到超過 1 s 才換好也不記倒帶(R1-absorb-window-lag);上限到了仍沒有倒退就在那時清(之後的倒退照重設處理)。
 // @vitest-environment happy-dom
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { FakeWebSocket } from './support/fake-websocket.js';
@@ -299,6 +301,104 @@ describe('重載同一個情境 id(第三十六輪 R1;live 來源)', () => {
     expect(app.sessionRecord().operations.filter((o) => o.kind === 'rudder')).toEqual([]); // 原練習的舵令不留
     expect(app.events.map((e) => e.itemId)).toEqual(['S05']);
     expect(app.sessionRecord().states.map((x) => x.t)).toEqual([0.04, 1.5, 2.5]);
+  });
+
+  it('送出時的 tick 很小、頁面或連線落後:換好之前原練習的狀態又送到 37 筆(超過 1 s、tick 到 86)才倒退 → 仍併入這次載入,倒帶 0、沒有時間倒退', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { app, ws, sc } = await mountLive();
+    load(app, sc);
+    ws.push(frame(0.04, sc.id));
+    for (const t of [0.08, 0.12, 0.16, 0.2, 0.24]) ws.push(frame(t, sc.id));
+    load(app, sc); // tick 12 時重載(審查 earlySlow:送出時 tick 14、指令延後 1.5 s)
+    for (let k = 1; k <= 37; k++) {
+      ws.push(frame(0.24 + k * 0.04, sc.id, 20)); // 原練習 tick 14..86(帶舵令)
+      vi.advanceTimersByTime(40);
+    }
+    expect(app.loadPending).toBe(false);
+    expect(app.sessionRecord().states[0]?.t).toBe(0.04); // 還在等核心換好:原練習的資料沒有先清
+    ws.push(eventFrame(0.04, 'S05'));
+    ws.push(frame(0.04, sc.id)); // 核心換好:tick 2(修改前:以 tick 計的窗口 12 + 50 已過,記成倒帶與「時間倒退」)
+    for (let t = 0.5; t <= 3; t += 0.5) ws.push(frame(t, sc.id));
+    const f = recordFacts(app);
+    expect(f).toMatchObject({ rewinds: 0, timeReset: 0, firstT: 0.04 });
+    expect(f.duration).toBeCloseTo(2.96, 6);
+    expect(app.sessionRecord().operations.filter((o) => o.kind === 'rudder')).toEqual([]);
+    expect(app.events.map((e) => e.itemId)).toEqual(['S05']);
+  });
+
+  it('送出時的 tick 很小、等待上限 3 s 到了仍沒有倒退:到期之前不清;到期時新練習從判定那一筆算起(之前的清掉、等待期間的狀態與事件放回);之後的倒退照別的站重設處理、記一筆倒帶', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { app, ws, sc } = await mountLive();
+    load(app, sc);
+    ws.push(frame(0.04, sc.id));
+    for (const t of [0.08, 0.12]) ws.push(frame(t, sc.id));
+    ws.push(frame(0.16, sc.id, 20)); // 判定之前的舵令
+    load(app, sc); // tick 8
+    ws.push(frame(0.2, sc.id, 20)); // 第一筆同 id 狀態:載入鈕恢復
+    expect(app.loadPending).toBe(false);
+    for (let t = 0.5; t <= 2.5; t += 0.5) {
+      ws.push(frame(t, sc.id, t >= 2 ? 0 : 20)); // t = 2 回正舵(等待期間的操作)
+      if (t === 1) ws.push(eventFrame(1, 'S05')); // 等待期間的事件
+    }
+    vi.advanceTimersByTime(2999);
+    expect(app.sessionRecord().states[0]?.t).toBe(0.04); // 上限之前不清
+    expect(app.sessionRecord().operations.filter((o) => o.kind === 'rudder').map((o) => o.t)).toEqual([0.16, 2]);
+    vi.advanceTimersByTime(1);
+    // 到期:判定之前的(t ≤ 0.16 的抽樣、t = 0.16 的舵令)清掉;判定那一筆起的狀態、操作與事件留著(與判定時就清相同)
+    expect(recordFacts(app)).toMatchObject({ rewinds: 0, timeReset: 0, firstT: 0.2 });
+    expect(app.sessionRecord().operations.filter((o) => o.kind === 'rudder').map((o) => o.t)).toEqual([2]);
+    expect(app.events.map((e) => e.itemId)).toEqual(['S05']);
+    expect(app.history.length).toBeGreaterThanOrEqual(2);
+    for (let t = 3; t <= 5; t += 0.5) ws.push(frame(t, sc.id));
+    expect(recordFacts(app)).toMatchObject({ rewinds: 0, timeReset: 0, firstT: 0.2 });
+    ws.push(frame(0.04, sc.id)); // 之後的倒退不再併入載入:照別的站重設處理
+    expect(recordFacts(app).rewinds).toBe(1);
+  });
+
+  it('凍結在 tick 2 時重載、新練習第一筆也是 tick 2(看不到倒退;真實核心實測 10 次中 3 次):到期時新練習從判定那一筆算起,頭 3 s 的抽樣與 t = 1 的事件都在、開始時刻是判定時刻', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    vi.setSystemTime(new Date('2026-12-05T08:00:00.000Z'));
+    const { app, ws, sc } = await mountLive();
+    load(app, sc);
+    ws.push(frame(0.04, sc.id));
+    ws.push(frame(0.04, sc.id)); // 凍結中(tick 停在 2)
+    load(app, sc); // 送出時 tick 2
+    ws.push(frame(0.04, sc.id)); // 新練習第一筆,tick 也是 2:判定成功
+    expect(app.loadPending).toBe(false);
+    for (let t = 0.08; t <= 2.8 + 1e-9; t += 0.04) {
+      ws.push(frame(+t.toFixed(2), sc.id));
+      if (Math.abs(t - 1) < 1e-9) ws.push(eventFrame(1, 'S05'));
+      vi.advanceTimersByTime(40);
+    }
+    vi.advanceTimersByTime(3000);
+    const f = recordFacts(app);
+    expect(f).toMatchObject({ rewinds: 0, timeReset: 0, firstT: 0.04 }); // 修正前(到期只清不放回):firstT 3、事件 0
+    expect(app.events.map((e) => e.itemId)).toEqual(['S05']);
+    expect(app.sessionRecord().startedUtc).toBe('2026-12-05T08:00:00.000Z'); // 判定時刻,不是到期時刻
+  });
+
+  it('送出時的 tick 很小、等待期間別的站還原到 1 s 以後的快照(門檻以外的倒退):這次載入先從判定那一筆算起生效,再照倒帶處理(記一筆倒帶,抽樣不倒退)', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { app, ws, sc } = await mountLive();
+    load(app, sc);
+    ws.push(frame(0.04, sc.id));
+    for (const t of [0.08, 0.12, 0.16]) ws.push(frame(t, sc.id));
+    load(app, sc); // tick 8
+    ws.push(frame(0.2, sc.id)); // 第一筆同 id 狀態:判定
+    for (let t = 0.5; t <= 2.5; t += 0.5) {
+      ws.push(frame(t, sc.id));
+      if (t === 1) ws.push(eventFrame(1, 'S04'));
+      if (t === 2) ws.push(eventFrame(2, 'S05')); // 還原點之後的事件:倒帶時截掉
+    }
+    ws.push(frame(1.2, sc.id)); // 別的站還原到 tick 60 的快照
+    for (let t = 1.5; t <= 2.5; t += 0.5) ws.push(frame(t, sc.id));
+    vi.advanceTimersByTime(3000);
+    const r = app.sessionRecord();
+    expect(r.rewinds?.map((x) => x.tick)).toEqual([60]);
+    expect(r.states[0]?.t).toBe(0.2);
+    const ts = r.states.map((x) => x.t);
+    expect(ts).toEqual([...ts].sort((a, b) => a - b)); // 抽樣沒有時間倒退
+    expect(app.events.map((e) => e.itemId)).toEqual(['S04']); // 沒有先生效時,到期放回會把已截掉的 t = 2 事件又放回來
   });
 
   it('送出時的 tick 很小、第一筆就是新練習的(tick 比送出時小):照舊判定成功,之後沒有要併入的倒退', async () => {

@@ -8,6 +8,8 @@
 //  - 別的站按重設(第三十六輪 R2;真實核心的框順序):舊分支的事件全部清掉、新分支在第一筆狀態之前送到的事件放回,結果與核心紀錄的重播
 //    (record-replay.ts 的 parseJsonLines)相同;tick 超過門檻的倒退(一般倒帶)照舊截到倒帶點;核心 summary 清掉;
 //    簡化模式「結束練習」之後事件流凍結(結束頁、匯出紀錄、講評報告交接都是結束當下的),開始下一場才恢復。
+//    審查後修正 R2-3-same-branch-events-after-end:核心處理結束指令之後(收到 exerciseEnded;Python 參考伺服器的 endExercise ack;
+//    按下之前核心已自行結束)同一場還在送的事件(駕駛台在結束後的操作)也不收、不推導操作紀錄;核心定稿的評估框照收。
 // @vitest-environment happy-dom
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { EventStream } from '../src/components/instructor/event-stream.js';
@@ -592,6 +594,21 @@ describe('別的站按重設(第三十六輪 R2;live 來源)', () => {
     }
   });
 
+  it('核心重啟後頁面較晚才重連(第一筆狀態 tick 232,超過門檻;審查 core-restart-not-reset-type):照一般倒帶處理,舊分支 t ≤ 4.64 s 的事件留著(已知限制,文件寫明)', async () => {
+    const { app, ws } = await mountLive2();
+    ws.push(stateFrame(0.04));
+    ws.push(frame(contact(0.04, 'S03')));
+    ws.push(frame(alert(2)));
+    ws.push(frame(alert(5.5)));
+    ws.push(stateFrame(6));
+    ws.push(assessmentFrame(false));
+    ws.push(stateFrame(4.64)); // 核心停 10 s 後重啟,頁面的重連退避最長 5 s:重連後第一筆已是 tick 232
+    await app.updateComplete;
+    expect(app.events.map((e) => e.t)).toEqual([0.04, 2]);
+    expect(app.coreSummary).not.toBeNull();
+    expect(app.sessionRecord().rewinds?.[0]).toMatchObject({ tick: 232, droppedEvents: 1 });
+  });
+
   it('本站還原快照(restore)到很早的 tick:照舊截到倒帶點,不當成重設', async () => {
     const { app, ws } = await mountLive2();
     ws.push(stateFrame(0.04));
@@ -664,5 +681,69 @@ describe('別的站按重設(第三十六輪 R2;live 來源)', () => {
     ws.push(stateFrame(4, id));
     ws.push(frame(contact(4.5, 'S05')));
     expect(app.events.map((e) => e.itemId)).toContain('S05');
+  });
+  describe('簡化模式「結束練習」之後同一場還在送的事件(審查後修正 R2-3)', () => {
+    const steering = (t: number, from: string, to: string): SimEvent => ({ kind: 'steeringModeChanged', tick: Math.round(t / DT), t, source: 'instructor', visible: true, seq: seq++, data: { from, to, pump: 'both' } } as SimEvent);
+    /** E07 簡化模式:開始練習、跑到 20.5 s(onEnd 在按「結束練習」兩下之前呼叫,模擬核心在那之前已自行結束等) */
+    async function endedE07(onEnd?: (ws: FakeWebSocket) => void): Promise<{ app: Live; ws: FakeWebSocket; id: string }> {
+      const { app, ws } = await mountLive2('&mode=simple');
+      const sc = app.scenarios.find((s) => s.id === 'E07_steering_failure')!;
+      app.dispatchEvent(new CustomEvent('scenario-load', { detail: sc }));
+      ws.push(stateFrame(0.04, sc.id));
+      app.simpleStart();
+      for (let t = 0.5; t <= 20; t += 0.5) ws.push(stateFrame(t, sc.id));
+      ws.push(frame(alert(10)));
+      ws.push(stateFrame(20.5, sc.id));
+      onEnd?.(ws);
+      app.simpleEnd();
+      app.simpleEnd();
+      expect(app.simplePhase).toBe('ended');
+      return { app, ws, id: sc.id };
+    }
+    const facts = (app: Live) => ({ rows: app.events.map(brief), rec: JSON.stringify(app.sessionRecord().events), ops: JSON.stringify(app.sessionRecord().operations) });
+
+    it('C# 核心:結束指令之前已發生、還在路上的事件與 exerciseEnded 照收;之後駕駛台的操作(轉向模式)引發的事件不收、不記操作;定稿的評估框照收', async () => {
+      const { app, ws, id } = await endedE07();
+      ws.push(frame({ ...alert(20.52), itemId: 'late' })); // 核心處理結束指令之前那一 tick 的事件(在路上)
+      ws.push(frame({ kind: 'exerciseEnded', tick: 1027, t: 20.54, source: 'instructor', seq: seq++ } as SimEvent));
+      ws.push(stateFrame(20.54, id));
+      await app.updateComplete;
+      expect(app.events.map(brief)).toEqual(expect.arrayContaining(['faultInjected:late@20.52', 'exerciseEnded:@20.54']));
+      const end = facts(app);
+      const endText = app.shadowRoot!.querySelector('.stage.ended')!.textContent;
+      // 審查 r23 的步驟:另一條連線在結束後送 steeringMode nfu(核心已 Ended、凍結,仍發兩筆 steeringModeChanged,tick 與結束時相同)
+      ws.push(frame(steering(20.54, 'fu', 'nfu')));
+      ws.push(frame(steering(20.54, 'nfu', 'fu')));
+      ws.push(stateFrame(20.54, id));
+      await app.updateComplete;
+      expect(facts(app)).toEqual(end); // 修改前:事件串流與交給講評報告的紀錄多兩列、操作紀錄多兩筆 steeringMode
+      expect(app.shadowRoot!.querySelector('.stage.ended')!.textContent).toBe(endText);
+      ws.push(assessmentFrame(true)); // 定稿(getAssessment 的後備或核心推送)晚於這些事件:照收
+      await app.updateComplete;
+      expect(app.coreSummary).not.toBeNull();
+      expect(facts(app)).toEqual(end);
+    });
+
+    it('Python 參考伺服器:endExercise 以 ack ok=false 回覆(不發 exerciseEnded)→ 之後的事件不收', async () => {
+      const { app, ws, id } = await endedE07();
+      ws.push({ type: 'ack', command: 'endExercise', ok: false, detail: '未實作:Python 參考實作無情境結束/講評摘要' });
+      ws.push(stateFrame(20.5, id));
+      const end = facts(app);
+      ws.push(frame(steering(20.5, 'fu', 'nfu')));
+      await app.updateComplete;
+      expect(facts(app)).toEqual(end);
+    });
+
+    it('核心在按下之前已自行結束(hardFail 等,exerciseEnded 已收到;不會再發):按下後的事件不收', async () => {
+      const { app, ws, id } = await endedE07((w) => {
+        w.push(frame({ kind: 'exerciseEnded', tick: 1025, t: 20.5, source: 'engine', seq: seq++ } as SimEvent));
+      });
+      ws.push(stateFrame(20.5, id));
+      const end = facts(app);
+      expect(end.rows).toContain('exerciseEnded:@20.5');
+      ws.push(frame(steering(20.5, 'fu', 'nfu')));
+      await app.updateComplete;
+      expect(facts(app)).toEqual(end);
+    });
   });
 });

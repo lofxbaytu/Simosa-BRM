@@ -20,6 +20,7 @@
 
 import { LitElement, html, css, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
+import { keyed } from 'lit/directives/keyed.js';
 import { tileStyles } from '../shared.js';
 import { instructorStyles, shortTime } from './instructor-shared.js';
 import { stateIndexAt, type ReplayRewind } from '../../lib/record-replay.js';
@@ -221,7 +222,7 @@ export class ReplayView extends LitElement {
       }
       /* 講評引導(情境簡報;第三十六輪):講評摘要之前預設收合的一段,收合時只多標題一行;展開後最多占面板內容高度的六成、
          在自己裡面捲動(標題列黏在上緣),講評摘要取其餘高度、照舊在自己裡面捲動(面板與右欄各列的下限不變:1366×768 等右欄已在下限的視窗,
-         面板 110 px 時展開的引導段約 55 px、講評摘要約 9 px,收合即恢復) */
+         面板 110 px 時展開的引導段約 55 px、講評摘要約 5 px,收合即恢復) */
       .side .summary > details.guide {
         flex: 0 0 auto;
         border-top: 1px solid var(--ob-border);
@@ -672,12 +673,16 @@ export class ReplayView extends LitElement {
               <div class="panel summary">
                 <div class="panel-title"><span>講評摘要 DEBRIEF</span><span class="zh">${d.summary ? `核心 summary${d.summary.final ? '(定稿)' : ''}` : '本地推導(紀錄無核心 summary)'}</span></div>
                 ${this.guide
-                  ? html`<details class="guide">
-                      <summary>${briefingGuideTitle(this.guide.guide)}</summary>
-                      <div class="guide-body">
-                        <brm-briefing-block mode="debrief" planning ?planningEnded=${this.guide.guide.planningEnded === true} .briefing=${this.guide.briefing}></brm-briefing-block>
-                      </div>
-                    </details>`
+                  ? // 以載入序號為 key:每載入一份紀錄換一個新的 <details>,預設收合(不沿用前一份紀錄的展開狀態;審查後修正 R3-guide-open-carries-over)
+                    keyed(
+                      this.loadSeq,
+                      html`<details class="guide">
+                        <summary>${briefingGuideTitle(this.guide.guide)}</summary>
+                        <div class="guide-body">
+                          <brm-briefing-block mode="debrief" planning ?planningEnded=${this.guide.guide.planningEnded === true} .briefing=${this.guide.briefing}></brm-briefing-block>
+                        </div>
+                      </details>`,
+                    )
                   : nothing}
                 <brm-debrief-summary .summary=${this.summary} .coreSummary=${d.summary}></brm-debrief-summary>
                 ${d.errors.length > 0 ? html`<div class="errors">略過 ${d.errors.length} 行:${d.errors.slice(0, 5).join(';')}${d.errors.length > 5 ? '…' : ''}</div>` : nothing}

@@ -2,7 +2,9 @@
 // 帶外事件、狀態不變;Python 參考伺服器以 ack ok=false 回報。教官站要顯示可讀的拒絕原因(含問題清單)、還原載入前的情境與
 // 簡化模式階段、載入鈕回復,不得顯示為「已載入」。以假 WebSocket 餵事件框 / ack 框 / 狀態幀。
 // 第三十六輪 R1-3:重載同一個情境 id、核心換好之前的原練習狀態(同 id)先於拒絕事件到達 —— 不得因帶到同 id 就判定成功、清掉原練習的資料;
-// 送出時 tick 很小、已以第一筆同 id 狀態判定成功之後才收到拒絕,情境與簡化模式階段照樣還原(與拒絕先到時結果相同)。
+// 送出時 tick 很小、已以第一筆同 id 狀態判定成功之後才收到拒絕,情境與簡化模式階段照樣還原(與拒絕先到時結果相同),
+// 原練習的航跡、事件、抽樣、操作紀錄與開始時刻也都還在、之後照常累積,自動錄影沒有開始(審查後修正 R1-3-small-tick-reject:
+// 原本判定成功時就清掉,被拒後無從還原)。
 // @vitest-environment happy-dom
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { defaultState } from '../src/lib/state-parser.js';
@@ -348,13 +350,71 @@ describe('重載同一個情境 id 被核心拒絕(第三十六輪 R1-3)', () =>
     expect(app.sessionRecord().operations.filter((o) => o.kind === 'timeReset')).toEqual([]);
   });
 
-  it('簡化模式簡報階段剛載入就重載(送出時 tick 很小、第一筆同 id 狀態已判定成功)之後才被拒:情境與階段的還原與拒絕先到時相同', async () => {
+  it('完整模式剛載入就重載(送出時 tick 16 ≤ 50)、原練習的狀態先以小 tick 判定成功、之後才被拒:原練習的資料原封不動、之後照常累積,自動錄影沒有開始', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const { app, ws, sc } = await mountLive('?ws=ws://test:1/&vhf=0');
+      load(app, sc);
+      ws.push(frame(0.04, sc.id));
+      ws.push({ type: 'event', event: { kind: 'frozen', tick: 4, t: 0.08, source: 'instructor', seq: 1 } });
+      for (const t of [0.12, 0.2, 0.28]) ws.push({ ...frame(t, sc.id), rudderOrder: 10, rudder: 10 });
+      ws.push(frame(0.32, sc.id));
+      await app.updateComplete;
+      const snap = () => ({
+        history: app.history.length,
+        events: app.events.map((e) => e.kind),
+        states: app.sessionRecord().states.map((x) => (x as { t: number }).t),
+        ops: app.sessionRecord().operations.map((o) => o.kind),
+        started: app.exerciseStartedUtc,
+      });
+      const before = snap();
+      expect(before.ops).toContain('rudder');
+      expect(before.events).toEqual(['frozen']);
+      expect(before.states[0]).toBe(0.04);
+      expect(before.started).not.toBeNull();
+      const rec = vi.spyOn(app as unknown as { startRecording(): Promise<void> }, 'startRecording');
+
+      load(app, sc); // tick 16 時重載(情境編輯器的同 id 草稿)
+      ws.push(frame(0.36, sc.id)); // 原練習 tick 18:送出時 tick ≤ 50,以小 tick 判定已回應
+      expect(app.loadPending).toBe(false);
+      ws.push(frame(0.4, sc.id));
+      ws.push(reject(sc.id));
+      await app.updateComplete;
+      expect(app.scenarioRejection?.scenarioId).toBe(sc.id);
+      const after = snap();
+      // 修改前(審查 early-300):操作 [] 、抽樣第一筆變成拒絕之後的、開始時刻換新、事件流換成拒絕後才到的
+      expect(after.ops).toEqual(before.ops);
+      expect(after.events).toEqual(before.events);
+      expect(after.states[0]).toBe(0.04);
+      expect(after.states.slice(0, before.states.length)).toEqual(before.states);
+      expect(after.started).toBe(before.started);
+      expect(after.history).toBeGreaterThanOrEqual(before.history);
+      expect(rec).not.toHaveBeenCalled();
+      // 核心照舊跑原練習:接著記,沒有倒帶;等待的上限到了也不會再清
+      for (let t = 0.5; t <= 3; t += 0.5) ws.push({ ...frame(t, sc.id), rudderOrder: t >= 2 ? -10 : 10, rudder: t >= 2 ? -10 : 10 });
+      vi.advanceTimersByTime(10_000);
+      const r = app.sessionRecord();
+      expect(r.states.map((x) => (x as { t: number }).t).slice(0, before.states.length)).toEqual(before.states);
+      expect(r.operations.filter((o) => o.kind === 'rudder').length).toBe(before.ops.filter((k) => k === 'rudder').length + 1);
+      expect(r.rewinds).toEqual([]);
+      expect(r.operations.filter((o) => o.kind === 'timeReset')).toEqual([]);
+      expect(app.exerciseStartedUtc).toBe(before.started);
+      expect(rec).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('簡化模式簡報階段剛載入就重載(送出時 tick 很小、第一筆同 id 狀態已判定成功)之後才被拒:情境與階段的還原與拒絕先到時相同,簡報階段的航跡與事件也都還在', async () => {
     const outcome = async (rejectFirst: boolean) => {
       const { app, ws, sc } = await mountLive('?mode=simple&ws=ws://test:1/&vhf=0');
       load(app, sc);
       ws.push(frame(0.04, sc.id));
+      ws.push({ type: 'event', event: { kind: 'fenderContact', tick: 3, t: 0.06, source: 'engine', itemId: 'S03', seq: 1, data: { fenderId: 'S03' } } });
       for (const t of [0.08, 0.12, 0.16]) ws.push(frame(t, sc.id));
       expect(app.simplePhase).toBe('briefing');
+      const kept = { events: app.events.map((e) => e.kind), history: app.history.length };
+      expect(kept.events).toEqual(['fenderContact']);
       load(app, sc); // tick 8 時重載
       if (rejectFirst) {
         ws.push(reject(sc.id));
@@ -365,6 +425,9 @@ describe('重載同一個情境 id 被核心拒絕(第三十六輪 R1-3)', () =>
         ws.push(reject(sc.id));
       }
       for (const t of [0.24, 0.28]) ws.push(frame(t, sc.id));
+      // 原練習簡報階段的事件與航跡還在(修改前:以小 tick 判定成功時已清掉)
+      expect(app.events.map((e) => e.kind)).toEqual(kept.events);
+      expect(app.history.length).toBeGreaterThanOrEqual(kept.history);
       ws.push(frame(0.04, sc.id)); // 之後別的站按重設:照一般的重設處理(不再當成這次載入)
       await app.updateComplete;
       const res = { phase: app.simplePhase, active: app.activeScenario?.id ?? null, rejected: app.scenarioRejection?.scenarioId ?? null, pending: app.loadPending };
