@@ -4,7 +4,8 @@
 //
 // 狀態抽樣(第三十輪 W1;一次訓練約 2 小時、規劃書第 14 章「記憶體不持續成長」):
 //  - 每筆只存重播檢視、講評報告與即時疊圖實際讀取的欄位(sampleState 精簡投影,欄位清單見 SAMPLED_STATE_KEYS 與下方說明);
-//    真值、感測器全量、自動舵、警報、BNWAS、操舵模式、情境執行狀態、utc、u/v/r、裝載、收錨中的錨與目標船的 AIS 報告等不存。
+//    真值、自動舵、警報、BNWAS、操舵模式、情境執行狀態、utc、u/v/r、裝載、收錨中的錨與目標船的 AIS 報告等不存;感測器只存四個有效旗標與
+//    磁羅經指示(版本 7 起;重播檢視航向方塊的「MAG」,第三十二輪)。
 //  - 倒帶(restore;t 倒退)時截掉 t > 倒帶點的舊分支樣本(與 record-replay.pushState 相同),倒帶點另記在 rewinds[]。
 //  - 安全上限:超過 MAX_STATE_SAMPLES(1 Hz 時即 2 小時,含兩端)筆時降採樣為一半(保留第一筆與最後一筆,之後的抽樣間隔加倍),
 //    記憶體因此有上限;2 小時內(1 Hz)不會觸發。
@@ -13,6 +14,8 @@
 // 事件(版本 6;第三十輪 ENG-C9):events 是教官站事件流的列 — 同一個碰墊連續的低速接觸合併成一列,帶 merged
 // (次數 count、第一次與最近一次的時刻 firstT / lastT、各次的最大法向速度 / 能量 / 壓縮 / 反力;型別 FenderContactMerge,規則見 event-merge.ts)。
 // 逐筆的接觸仍在核心的 JSON Lines 紀錄裡;版本 5 以前的紀錄(逐筆)讀入時由 record-replay 以同樣的規則合併。
+// 版本 7(第三十二輪):抽樣的 sensors 多存磁羅經指示 magneticHeading(原值,不捨入;1 Hz、2 小時約多 0.27 MB,量法見
+// docs/design/web-layout.md 第 2.5 節)。版本 6 以前的紀錄沒有這個欄位,照樣讀得進來,重播的航向方塊顯示「MAG ---」。
 
 import type { SimCommand } from '../types/command.js';
 import type { SimEvent } from '../types/event.js';
@@ -30,7 +33,7 @@ import type { RecordingSummary } from './screen-recording.js';
 
 export const SESSION_RECORD_FORMAT = 'simosa-brm-instructor-record';
 /** 目前寫出的紀錄版本(SessionRecord.version) */
-export const SESSION_RECORD_VERSION = 6;
+export const SESSION_RECORD_VERSION = 7;
 
 export interface CommandLogEntry {
   seq: number;
@@ -87,8 +90,11 @@ export const SAMPLED_STATE_KEYS = [
 /** 抽樣保留的目標船欄位:航跡圖的三角形/標籤/COG-SOG 向量(track-plot drawTargets)與 CPA/TCPA 小表(targets.ts targetTableRows)。 */
 export const SAMPLED_TARGET_KEYS = ['id', 'name', 'heading', 'cog', 'sog', 'loa', 'aisOn', 'range_nm', 'bearing_deg', 'cpa_nm', 'tcpa_min'] as const satisfies readonly (keyof TargetState)[];
 
-/** 抽樣保留的感測器有效性(conning 列各方塊的「無效」標示);磁羅經指示不存。 */
-export const SAMPLED_SENSOR_KEYS = ['headingValid', 'positionValid', 'depthValid', 'stwValid'] as const satisfies readonly (keyof SensorStatus)[];
+/**
+ * 抽樣保留的感測器欄位:有效性(conning 列各方塊的「無效」標示)與磁羅經指示(航向方塊的「MAG」;版本 7 起,
+ * 第三十二輪;版本 6 以前沒有 → 重播顯示「MAG ---」)。
+ */
+export const SAMPLED_SENSOR_KEYS = ['headingValid', 'positionValid', 'depthValid', 'stwValid', 'magneticHeading'] as const satisfies readonly (keyof SensorStatus)[];
 
 export type SampledTarget = Pick<TargetState, (typeof SAMPLED_TARGET_KEYS)[number]> & { pos: Pick<Position, 'x' | 'y'> };
 
@@ -114,7 +120,7 @@ export function sampleState(s: OwnShipState): SampledState {
   });
   if (s.sensors) {
     const sen: Record<string, unknown> = {};
-    for (const k of SAMPLED_SENSOR_KEYS) sen[k] = s.sensors[k];
+    for (const k of SAMPLED_SENSOR_KEYS) if (s.sensors[k] !== undefined) sen[k] = s.sensors[k];
     out['sensors'] = sen;
   }
   const deployed = (s.anchors ?? []).filter((a) => a.position !== undefined);
@@ -140,9 +146,10 @@ export interface SessionRecord {
   /**
    * 1:第一版;2:新增 events(核心事件)與 coreSummary(核心 summary);3:新增 sessionInfo(參與者與休息時間確認);4:新增 recordings(畫面錄影);
    * 5:states 改為精簡投影(SampledState)、倒帶的舊分支已截掉並新增 rewinds、超過上限時降採樣(sampleInterval_s 為降採樣後的間隔);
-   * 6:events 中同一個碰墊連續的低速接觸合併成一列(帶 merged;其餘欄位與版本 5 相同)
+   * 6:events 中同一個碰墊連續的低速接觸合併成一列(帶 merged;其餘欄位與版本 5 相同);
+   * 7:states 的 sensors 多存磁羅經指示 magneticHeading(其餘與版本 6 相同;版本 6 以前沒有,重播顯示「MAG ---」)
    */
-  version: 1 | 2 | 3 | 4 | 5 | 6;
+  version: 1 | 2 | 3 | 4 | 5 | 6 | 7;
   /** 匯出時刻(每次下載或按「講評報告」都不同;不可作為練習識別) */
   createdUtc: string;
   /**

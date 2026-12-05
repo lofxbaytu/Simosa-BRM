@@ -247,7 +247,10 @@ export function parseSensors(raw: Record<string, unknown>, issues: string[]): Se
   };
   const mag = finite(raw['magneticHeading']);
   if (mag === undefined) issues.push('sensors.magneticHeading');
-  return { headingValid: flag('headingValid'), positionValid: flag('positionValid'), depthValid: flag('depthValid'), stwValid: flag('stwValid'), magneticHeading: normalizeHeading(mag ?? 0) };
+  // 缺磁羅經指示時省略(不補 0:舊的教官站存檔沒有這個欄位,補 0 會顯示成「MAG 000」;第三十二輪)
+  const out: SensorStatus = { headingValid: flag('headingValid'), positionValid: flag('positionValid'), depthValid: flag('depthValid'), stwValid: flag('stwValid') };
+  if (mag !== undefined) out.magneticHeading = normalizeHeading(mag);
+  return out;
 }
 
 export function parseAutopilotStatus(raw: Record<string, unknown>, issues: string[]): AutopilotStatus {
@@ -740,7 +743,7 @@ export function sensorComparison(s: OwnShipState): SensorComparisonRow[] {
     faulty: has('heading') || headingInvalid || Math.abs(hdgErr) > SENSOR_ERROR_LIMITS.heading_deg,
     invalid: headingInvalid,
   });
-  if (sen) {
+  if (sen && sen.magneticHeading !== undefined) {
     const magErr = headingDifference(tr.heading, sen.magneticHeading);
     rows.push({ key: 'magnetic', label: '磁羅經', indicated: hdg(sen.magneticHeading), truth: hdg(tr.heading), error: `${signed(magErr, 1)}°`, faulty: false, invalid: false });
   }

@@ -96,8 +96,11 @@ export interface SensorStatus {
   positionValid: boolean;
   depthValid: boolean;
   stwValid: boolean;
-  /** 磁羅經指示(度,真航向 + 剩餘誤差;不受電羅經故障影響) */
-  magneticHeading: number;
+  /**
+   * 磁羅經指示(度,真航向 + 剩餘誤差;不受電羅經故障影響)。C# 核心每一筆狀態都有(契約必填);
+   * 沒有這個欄位的只有舊的教官站存檔(版本 6 以前的抽樣不存)—— 讀入時省略,駕駛台 / 重播的航向方塊顯示「MAG ---」
+   */
+  magneticHeading?: number;
 }
 
 /** 核心的自動舵狀態(state.autopilot)。 */

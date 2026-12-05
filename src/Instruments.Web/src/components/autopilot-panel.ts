@@ -1,13 +1,26 @@
-// 自動舵面板:開/關、設定航向(±1/±10 與輸入框、採用現在航向)、ROT 限制;送 autopilot 指令。
-// 開關狀態由本面板保存並以 autopilot-changed 事件通知 <brm-app>;C# 核心另有 state.autopilot(sensors-alerts.md 第 2.3 節):
-// available = false(電羅經或自動舵失效)時停用「開」並標「不可用」,核心脫開自動舵時 <brm-app> 呼叫 disable() 同步。
+// 自動舵面板:開/關、設定航向(±1/±10 與輸入框、採用現在航向)、ROT 限制;送 autopilot 指令。開關狀態以 autopilot-changed 事件通知 <brm-app>
+// (舵輪的自動舵鎖定、航向方塊的「設定」)。
+// 以核心回報的自動舵狀態為準(第三十二輪,E08;docs/design/web-layout.md 第 2.1 節、sensors-alerts.md 第 2.3 節):<brm-app> 把 state.autopilot
+// 傳進 core。核心有回報時,面板的開關、設定航向與 ROT 限制跟著核心 —— 時間表、教官站、另一個站接上自動舵、核心脫開(電羅經 / 自動舵失效)、
+// 重設、重載情境、倒帶都一樣;所以時間表接上之後學員第一次按開關就是「關」。本站送出指令後等核心回報一致(或逾時 AUTOPILOT_PENDING_MS)
+// 之前顯示本地值,畫面不會跳回舊值再跳到新值;輸入框打字中(還沒送出)不被核心的值蓋掉。自動舵未接上時設定航向與 ROT 限制是本地的預設值
+// (核心未接上時的設定航向沒有作用;接上時以現在航向為設定值)。核心沒有回報(Python 參考伺服器)時維持本地狀態(原本的行為);
+// available = false(電羅經或自動舵失效)時停用「開」並標「不可用」。
 
-import { LitElement, html, css } from 'lit';
+import { LitElement, html, css, type PropertyValues } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { dispatchCommand, tileStyles } from './shared.js';
 import { autopilotCommand } from '../lib/command.js';
 import { formatHeading } from '../lib/format.js';
 import { clamp, normalizeHeading } from '../lib/angles.js';
+import type { AutopilotStatus } from '../types/alerts.js';
+
+/**
+ * 送出指令後等核心回報一致的上限(ms)。核心以每秒約 10 至 20 筆廣播狀態、指令在下一步(20 ms)生效,區網上通常 0.1 s 內就一致;
+ * 2 s 與「資料逾時」的門檻(app.ts 的 STALE_MS)相同:比偶發的延遲(GC、WebView 忙碌)長,又短到被核心拒絕的指令
+ * (例如自動舵不可用時要求接上)或另一個站同時改的值很快就看得出來。逾時後以核心為準。
+ */
+export const AUTOPILOT_PENDING_MS = 2000;
 
 export interface AutopilotChangedDetail {
   enabled: boolean;
@@ -131,16 +144,61 @@ export class AutopilotPanel extends LitElement {
   @property({ type: Number }) rotLimitMax = 60;
   /** 核心回報的自動舵可用性(state.autopilot.available;核心未回報時 true) */
   @property({ type: Boolean }) available = true;
+  /** 核心回報的自動舵狀態(state.autopilot);undefined = 核心沒有回報(Python 參考伺服器),面板維持本地狀態 */
+  @property({ attribute: false }) core: AutopilotStatus | undefined = undefined;
 
   @state() private enabled = false;
   @state() private setHeading = 0;
   @state() private rotLimit = 15;
 
-  /** 由外部(例如重設)關閉自動舵 */
+  /** 本站送出、核心還沒回報一致的指令(until 之後以核心為準) */
+  private pending: { enabled: boolean; heading: number; rotLimit: number; until: number } | null = null;
+  /** 輸入框打字中(input 之後、change / blur 之前):核心的值不蓋掉 */
+  private headingDraft = false;
+  private rotDraft = false;
+  /** 時鐘(ms;測試可換) */
+  now: () => number = () => performance.now();
+
+  /** 由外部(重設、切換資料來源、手動舵令)關閉自動舵;核心有回報時下一筆狀態再以核心為準 */
   disable(): void {
+    this.pending = null;
     if (!this.enabled) return;
     this.enabled = false;
     this.notify();
+  }
+
+  protected override willUpdate(changed: PropertyValues<this>): void {
+    if (changed.has('core')) this.syncFromCore();
+  }
+
+  /** 以核心回報的狀態更新面板(本站有未確認的指令、或輸入框打字中時,那些值先不動) */
+  private syncFromCore(): void {
+    const c = this.core;
+    if (!c) return;
+    const coreHeading = Math.round(normalizeHeading(c.setHeading)) % 360;
+    const coreRot = Math.round(c.rotLimit_degPerMin);
+    const p = this.pending;
+    if (p) {
+      const confirmed = c.enabled === p.enabled && (!p.enabled || (coreHeading === p.heading && coreRot === p.rotLimit));
+      if (!confirmed && this.now() < p.until) return;
+      this.pending = null;
+    }
+    let changed = false;
+    if (this.enabled !== c.enabled) {
+      this.enabled = c.enabled;
+      changed = true;
+    }
+    if (c.enabled) {
+      if (!this.headingDraft && this.setHeading !== coreHeading) {
+        this.setHeading = coreHeading;
+        changed = true;
+      }
+      if (!this.rotDraft && this.rotLimit !== coreRot) {
+        this.rotLimit = coreRot;
+        changed = true;
+      }
+    }
+    if (changed) this.notify();
   }
 
   private notify(): void {
@@ -149,6 +207,7 @@ export class AutopilotPanel extends LitElement {
   }
 
   private send(): void {
+    this.pending = { enabled: this.enabled, heading: this.setHeading, rotLimit: this.rotLimit, until: this.now() + AUTOPILOT_PENDING_MS };
     dispatchCommand(this, autopilotCommand({ enabled: this.enabled, heading: this.setHeading, rotLimit: this.rotLimit }));
     this.notify();
   }
@@ -169,6 +228,7 @@ export class AutopilotPanel extends LitElement {
   }
 
   private onHeadingInput(ev: Event): void {
+    this.headingDraft = false;
     const v = Number((ev.target as HTMLInputElement).value);
     if (!Number.isFinite(v)) return;
     this.setHeading = Math.round(normalizeHeading(v));
@@ -177,6 +237,7 @@ export class AutopilotPanel extends LitElement {
   }
 
   private onRotInput(ev: Event): void {
+    this.rotDraft = false;
     const v = Number((ev.target as HTMLInputElement).value);
     if (!Number.isFinite(v)) return;
     this.rotLimit = Math.round(clamp(v, 1, this.rotLimitMax));
@@ -200,14 +261,34 @@ export class AutopilotPanel extends LitElement {
         <div class="set">
           <button class="m10" title="−10°" @click=${() => this.adjust(-10)}>−10</button>
           <button class="m1" title="−1°" @click=${() => this.adjust(-1)}>−1</button>
-          <input type="number" min="0" max="359" step="1" aria-label="設定航向" .value=${String(this.setHeading)} @change=${this.onHeadingInput} />
+          <input
+            type="number"
+            min="0"
+            max="359"
+            step="1"
+            aria-label="設定航向"
+            .value=${String(this.setHeading)}
+            @input=${() => (this.headingDraft = true)}
+            @blur=${() => (this.headingDraft = false)}
+            @change=${this.onHeadingInput}
+          />
           <button class="p1" title="+1°" @click=${() => this.adjust(1)}>+1</button>
           <button class="p10" title="+10°" @click=${() => this.adjust(10)}>+10</button>
         </div>
         <div class="rot">
           <span class="label">ROT 限制</span>
           <span class="value">
-            <input type="number" min="1" max=${this.rotLimitMax} step="1" aria-label="ROT 限制" .value=${String(this.rotLimit)} @change=${this.onRotInput} />
+            <input
+              type="number"
+              min="1"
+              max=${this.rotLimitMax}
+              step="1"
+              aria-label="ROT 限制"
+              .value=${String(this.rotLimit)}
+              @input=${() => (this.rotDraft = true)}
+              @blur=${() => (this.rotDraft = false)}
+              @change=${this.onRotInput}
+            />
             <span class="label">°/min</span>
           </span>
         </div>

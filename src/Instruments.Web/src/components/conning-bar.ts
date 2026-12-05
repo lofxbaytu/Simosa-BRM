@@ -4,6 +4,9 @@
 // 有浪一階運動(state.waveMotion;情境 ship.seakeeping.enabled 且有浪,需求 R2)時 SEA 方塊多一列縱搖/升沉(契約上必與 state.waves 同時出現,
 // 單獨出現時也放 SEA 方塊以免資料被吞掉);無 waveMotion 時版面與原本相同;
 // 有橫搖(state.roll;情境 ship.roll.enabled)時再加一格傾斜儀 HEEL 方塊(inclinometer.ts),無 roll 時版面與原本相同。
+// 航向方塊另收磁羅經指示(state.sensors.magneticHeading;沒有 sensors 時「MAG ---」)與自動舵設定航向:頁面沒有給 setHeading 時
+// (完整教官站、重播檢視)依核心回報的 state.autopilot(接上時是設定航向,未接上時不顯示);駕駛台給的是本頁自動舵面板的值
+// (面板跟著核心,送出修改後本地值先行;autopilot-panel.ts)。第三十二輪,docs/design/web-layout.md 第 2.1、2.5 節。
 
 import { LitElement, html, css } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
@@ -209,7 +212,11 @@ export class ConningBar extends LitElement {
 
   @property({ attribute: false }) state!: OwnShipState;
   @property({ attribute: false }) config!: ShipDisplayConfig;
-  @property({ type: Number }) setHeading: number | undefined = undefined;
+  /**
+   * 自動舵設定航向(航向方塊的「設定」與航向帶上的標記):undefined(預設)= 依 state.autopilot(核心回報;接上時是設定航向,
+   * 未接上或核心沒有回報時不顯示);null = 未接上;數字 = 頁面給的值(駕駛台:本頁自動舵面板)
+   */
+  @property({ attribute: false }) setHeading: number | null | undefined = undefined;
   @property({ attribute: false }) issues: string[] = [];
   /** 尚未收到任何狀態(即時模式未連線時) */
   @property({ type: Boolean }) noData = false;
@@ -224,9 +231,11 @@ export class ConningBar extends LitElement {
     const withRoll = s.roll !== undefined;
     // 感測器有效性(sensors-alerts.md 第 2.1 節):無效時各方塊標「無效」並淡化保持的最後值
     const sen = s.sensors;
+    const ap = s.autopilot;
+    const setHeading = this.setHeading === undefined ? (ap?.enabled ? ap.setHeading : undefined) : (this.setHeading ?? undefined);
     return html`
       <div class="bar ${withRoute ? 'with-route' : ''} ${withSea ? 'with-sea' : ''} ${withRoll ? 'with-roll' : ''}">
-        <brm-heading .heading=${s.heading} .setHeading=${this.setHeading} .cog=${s.cog} .suspect=${headingSuspect} .invalid=${sen ? !sen.headingValid : false}></brm-heading>
+        <brm-heading .heading=${s.heading} .setHeading=${setHeading} .cog=${s.cog} .magHeading=${sen?.magneticHeading} .suspect=${headingSuspect} .invalid=${sen ? !sen.headingValid : false}></brm-heading>
         <brm-rot .rot=${s.rot} .range=${30}></brm-rot>
         <brm-speed .stw=${s.stw} .sog=${s.sog} .cog=${s.cog} .drift=${s.drift} .stwInvalid=${sen ? !sen.stwValid : false} .gnssInvalid=${sen ? !sen.positionValid : false}></brm-speed>
         <brm-rudder .rudder=${s.rudder} .order=${s.rudderOrder} .max=${cfg.rudderMax_deg} .normalMax=${cfg.rudderNormalMax_deg}></brm-rudder>
