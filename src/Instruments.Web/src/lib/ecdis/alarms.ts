@@ -2,11 +2,12 @@
 // 條件由每筆狀態重新評估(evaluate 在 ecdis-store),本管理器維護清單與確認狀態:
 //  - 新條件 → 未確認(有聲響,caution 除外);條件消失且已確認 → 移除;條件消失但未確認 → 保留為「已解除、未確認」直到確認(MSC.302 rectified-unacknowledged 概念);
 //  - 已確認的條件再次成立(先消失再出現)→ 重新成為未確認並累計次數;
+//  - 條件來源:本筆狀態的真實條件,加上只記錄故障的本頁表現(fault-effects.ts:警報氾濫的假條件與 AIS 無資料;兩者混在同一清單、同一規則);
 //  - 與核心 BAM(state.alerts)無關:不送 alertAcknowledge/acknowledge 指令、不影響核心評估與雜湊,只作顯示與聲響(聲響可關)。
 
 import type { AlertItem } from '../../types/alerts.js';
 
-export type EcdisAlarmKind = 'safetyContour' | 'xtd' | 'cpa' | 'zone' | 'gnss' | 'gyro' | 'log' | 'routeEnd';
+export type EcdisAlarmKind = 'safetyContour' | 'xtd' | 'cpa' | 'zone' | 'gnss' | 'gyro' | 'log' | 'routeEnd' | 'ais';
 
 export type EcdisAlarmPriority = 'alarm' | 'warning' | 'caution';
 
@@ -19,6 +20,7 @@ export const ECDIS_ALARM_KIND_LABEL: Readonly<Record<EcdisAlarmKind, string>> = 
   gyro: '電羅經',
   log: '計程儀',
   routeEnd: '航線終點',
+  ais: 'AIS',
 };
 
 export const ECDIS_ALARM_PRIORITY: Readonly<Record<EcdisAlarmKind, EcdisAlarmPriority>> = {
@@ -30,6 +32,7 @@ export const ECDIS_ALARM_PRIORITY: Readonly<Record<EcdisAlarmKind, EcdisAlarmPri
   gyro: 'warning',
   log: 'caution',
   routeEnd: 'caution',
+  ais: 'warning',
 };
 
 const PRIORITY_RANK: Readonly<Record<EcdisAlarmPriority, number>> = { alarm: 0, warning: 1, caution: 2 };

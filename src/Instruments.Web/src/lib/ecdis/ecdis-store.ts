@@ -2,6 +2,8 @@
 // 依 state.scenario.id 由建置時匯入的情境清單建立底圖(chart-data),維護顯示設定(北上/航向上、量程、平移、航跡間隔、圖層、EBL/VRM ×2)、
 // 航線監控(route-monitor)、頁面本地警報(alarms;evaluateConditions 為純函數)、AIS 目標(state.targets 中 aisOn 者)與游標;
 // 聲響沿用操船台 AlertSounder(可關,設定存 localStorage)。
+// 只記錄故障的本頁表現(fault-effects.ts;docs/design/ecdis-lite.md 第 6.1 節):警報氾濫 → 本地清單混入一段 180 s 的假警報;
+// 畫面凍結 → 停止套用新的狀態(onState);自船 AIS 失效 → 不顯示 AIS 目標(不退回真值)、頂列「AIS 無資料」與一筆本地警報。
 
 import type { OwnShipState } from '../../types/state.js';
 import type { TargetState } from '../../types/target.js';
@@ -14,6 +16,7 @@ import { TrackHistory } from '../track-history.js';
 import { latLonToEnu } from '../timeline.js';
 import type { ScenarioSummary } from '../scenario.js';
 import { EcdisAlarmManager, type EcdisCondition } from './alarms.js';
+import { AIS_FAILURE_FAULT, AIS_NO_DATA_CONDITION, FLOOD_FAULT, FREEZE_FAULT, floodConditions, hasFault } from './fault-effects.js';
 import { buildChart, emptyChart, type EcdisChart } from './chart-data.js';
 import { CHART_RANGES_NM, DEFAULT_RANGE_NM, VECTOR_MINUTES, bearingDistance, chartRotation, enuToLatLon, stepRange, type ChartEbl, type ChartOrientation, type ChartVrm } from './projection.js';
 import { RouteMonitor, type RouteLegStatus } from './route-monitor.js';
@@ -83,6 +86,8 @@ export interface CursorInfo {
 
 export function ecdisTargets(state: OwnShipState, origin: { lat: number; lon: number } | null, minCpa_nm: number, tcpaLimit_min: number): EcdisTarget[] {
   const out: EcdisTarget[] = [];
+  // 自船 AIS 失效:收不到任何 AIS 報告 → 沒有目標(不可退回下面的真值位置)
+  if (hasFault(state.faults, AIS_FAILURE_FAULT)) return out;
   for (const t of state.targets) {
     if (!t.aisOn) continue;
     const ais = t.ais;
@@ -123,9 +128,11 @@ export interface EvaluateInput {
   route: RouteLegStatus | null;
   targets: readonly EcdisTarget[];
   ahead: AheadScan;
+  /** 警報氾濫發作中距起點的秒數(null / 省略 = 不在發作中;EcdisStore 依 state.faults 與 faultInjected 事件決定) */
+  floodTe_s?: number | null;
 }
 
-/** 由本筆狀態評估全部警報條件(純函數,供測試)。 */
+/** 由本筆狀態評估全部警報條件(純函數,供測試)。真實條件在前,警報氾濫的假條件接在後面(同一清單、同一規則)。 */
 export function evaluateConditions(input: EvaluateInput): EcdisCondition[] {
   const { state, chart, route, targets, ahead } = input;
   const out: EcdisCondition[] = [];
@@ -150,6 +157,8 @@ export function evaluateConditions(input: EvaluateInput): EcdisCondition[] {
     if (z.type !== 'noGo') continue;
     if (pointInPolygon(state.pos, z.polygon)) out.push({ id: `zone:${z.id}`, kind: 'zone', text: `進入禁區「${z.name}」` });
   }
+  if (hasFault(state.faults, AIS_FAILURE_FAULT)) out.push({ ...AIS_NO_DATA_CONDITION });
+  if (input.floodTe_s !== undefined && input.floodTe_s !== null) out.push(...floodConditions(input.floodTe_s, { safety_m: chart.contours.safety_m, xtdLimit_m: route?.xtdLimit_m }));
   return out;
 }
 
@@ -196,6 +205,12 @@ export class EcdisStore {
   private readonly areaFiles: Readonly<Record<string, unknown>>;
   private chartKey = '';
   private unsubs: Array<() => void> = [];
+  /** 收到的狀態幀數(含凍結期間未套用者;頁面據以判斷資料逾時,凍結時不顯示逾時) */
+  frames = 0;
+  /** 畫面凍結中(state.faults 含畫面凍結故障;只供程式與測試,畫面不標示) */
+  displayFrozen = false;
+  /** 警報氾濫發作起點(模擬秒;null = 不在故障中) */
+  floodStart_t: number | null = null;
 
   constructor(options: EcdisStoreOptions = {}) {
     this.scenarioProvider = options.scenarios ?? null;
@@ -227,6 +242,8 @@ export class EcdisStore {
     if (f['type'] !== 'event') return;
     const ev = eventFromFrame(f);
     if (ev && (ev.kind === 'cpaAlarm' || ev.kind === 'cpaClear')) this.cpaTracker.apply(ev);
+    // 警報氾濫:注入事件的時間為發作起點(故障已成立時再注入一次,alreadyActive,也重新開始一段發作)
+    if (ev && ev.kind === 'faultInjected' && ev.data?.['fault'] === FLOOD_FAULT && Number.isFinite(ev.t)) this.floodStart_t = ev.t;
   }
 
   attach(source: SimSource): void {
@@ -258,16 +275,34 @@ export class EcdisStore {
     return this.scenarioCache;
   }
 
-  /** 收到一筆狀態:底圖(情境/船/裝載/基底水深變了才重建)、航跡、航線監控、前方掃描、目標、警報、聲響。 */
+  /**
+   * 收到一筆狀態:底圖(情境/船/裝載/基底水深變了才重建)、航跡、航線監控、前方掃描、目標、警報、聲響。
+   * 畫面凍結(state.faults 含畫面凍結故障):已有畫面時不套用(海圖、讀數、時間、航跡、警報評估都停在最後一筆),也不通知重繪;
+   * 頁面開啟時故障已成立 → 套用第一筆後停住;凍結期間時間倒退(重設/倒帶)或情境/船改變 → 套用該筆(照既有清除邏輯)後再停住。
+   */
   onState(state: OwnShipState): void {
+    this.frames++;
     const prev = this.state;
+    const freeze = hasFault(state.faults, FREEZE_FAULT);
+    if (freeze && prev && state.t >= prev.t && (state.scenario?.id ?? '') === (prev.scenario?.id ?? '') && state.shipId === prev.shipId) {
+      this.displayFrozen = true;
+      return;
+    }
+    this.displayFrozen = freeze;
     if (prev && state.t < prev.t) {
-      // 重設/倒帶:清航跡與警報,航線監控重來
+      // 重設/倒帶:清航跡與警報,航線監控重來;警報氾濫的發作起點改由之後第一次看到故障的時間決定
       this.trail.clear();
       this.alarms.clear();
       this.cpaTracker.clear();
       this.routeMonitor = null;
+      this.floodStart_t = null;
     }
+    // 警報氾濫:故障成立而沒有收到注入事件(頁面在故障成立後才開啟/重新整理、倒帶)→ 以第一次看到的 state.t 為起點;
+    // 故障不在 → 結束(清除故障時假條件立刻全部解除);事件比含故障的狀態早到(state.t < 起點)時保留
+    if (hasFault(state.faults, FLOOD_FAULT)) {
+      if (this.floodStart_t === null) this.floodStart_t = state.t;
+    } else if (this.floodStart_t !== null && state.t >= this.floodStart_t) this.floodStart_t = null;
+    const floodTe_s = hasFault(state.faults, FLOOD_FAULT) && this.floodStart_t !== null ? state.t - this.floodStart_t : null;
     this.state = state;
     // 底圖只在情境/船/裝載改變,或狀態首次帶有經緯度(可反推原點)時重建;不逐幀重建
     const hasGeo = Number.isFinite(state.pos.lat) && Number.isFinite(state.pos.lon) && (state.pos.lat !== 0 || state.pos.lon !== 0);
@@ -286,7 +321,7 @@ export class EcdisStore {
     // 即時模式:危險目標 = 核心 cpaAlarm 中者(本地門檻只用於數值顯示;審查第二十三輪 major:E05 引水船跟隨自船會被本地門檻誤判)
     if (this.cpaSource === 'core') this.targets = this.targets.map((t) => (t.dangerous === this.cpaTracker.has(t.id) ? t : { ...t, dangerous: this.cpaTracker.has(t.id) }));
     if (this.selectedTargetId && !this.targets.some((t) => t.id === this.selectedTargetId)) this.selectedTargetId = null;
-    this.alarms.update(evaluateConditions({ state, chart: this.chart, route: this.routeStatus, targets: this.targets, ahead: this.ahead }), state.t);
+    this.alarms.update(evaluateConditions({ state, chart: this.chart, route: this.routeStatus, targets: this.targets, ahead: this.ahead, floodTe_s }), state.t);
     this.sounder.update(this.alarms.toAlertItems());
     this.notify();
   }
@@ -303,6 +338,11 @@ export class EcdisStore {
 
   get stwValid(): boolean {
     return this.state?.sensors?.stwValid ?? true;
+  }
+
+  /** 有 AIS 資料(自船 AIS 失效時 false:頂列「AIS 無資料」) */
+  get aisAvailable(): boolean {
+    return !hasFault(this.state?.faults, AIS_FAILURE_FAULT);
   }
 
   /** 畫面向上的真方位。 */

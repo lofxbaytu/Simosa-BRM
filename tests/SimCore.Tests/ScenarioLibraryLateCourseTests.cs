@@ -255,8 +255,12 @@ public class ScenarioLibraryLateCourseTests
         Assert.Equal(798.0, FirstT(ev, SimEventKinds.EncounterStarted, targetId: "X1"));   // 關鍵事件藏在干擾 5(T+12)與 6(T+14)之間
         Assert.Equal(new[] { 780.0, 780.0 }, ev.Where(x => x.Kind == SimEventKinds.EnvironmentRampDone).Select(x => x.T));
         Assert.Equal(1800.0, T(ev, "timeUp"));
-        // 只記錄故障 ecdisAlarmFlood 於 T+8 注入(recordOnly):faults[] 出現,核心行為不變
-        Assert.Equal(480.0, ev.Single(x => x.Kind == SimEventKinds.FaultInjected).T);
+        // 只記錄故障 ecdisAlarmFlood 於 T+8 注入(recordOnly):faults[] 出現,核心行為不變;T+20 再注入一次(故障仍成立,alreadyActive)
+        // → ECDIS 頁重新開始一段發作(第三十四輪;docs/design/ecdis-lite.md 第 6.1 節)
+        var injected = ev.Where(x => x.Kind == SimEventKinds.FaultInjected).ToList();
+        Assert.Equal(new (double, string?, bool)[] { (480.0, "ecdisAlarmFlood", false), (1200.0, "ecdisAlarmFlood", true) },
+            injected.Select(x => (x.T, x.DataString("fault"), x.DataBool("alreadyActive") ?? false)).ToArray());
+        Assert.Equal(new[] { "ecdisAlarmFlood", "ecdisAlarmFlood2" }, injected.Select(x => x.ItemId).ToArray());
         Assert.Equal(new[] { "ecdisAlarmFlood" }, e.BuildState().Faults);
         Assert.All(s.Assessment.Required, r => Assert.Equal("missed", r.State));
         Assert.Contains(s.Assessment.HardFails, h => h.Id == "cpaHard");

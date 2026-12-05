@@ -144,6 +144,11 @@ public sealed class RadarConfig
     public List<string> FailureFaults { get; set; } = new();
     /// <summary>使本台靈敏度下降的故障名稱</summary>
     public List<string> DegradedFaults { get; set; } = new();
+    /// <summary>
+    /// 使本台收不到 AIS 報告的故障名稱(state.faults[];只讀;預設含自船 AIS 失效 aisFailure):成立期間 AIS 報告視為空 ——
+    /// 純 AIS 目標立即消失、已融合的追蹤在 Arpa.AisMisses 個追蹤週期後解除關聯;雷達回波與 ARPA 照常(docs/design/radar-arpa.md 第 3.1 節)。清空本清單即關閉。
+    /// </summary>
+    public List<string> AisFailureFaults { get; set; } = new() { "aisFailure" };
     /// <summary>每個影像幀的方位線數</summary>
     public int BatchSpokes { get; set; } = 32;
     /// <summary>追蹤清單輸出間隔(模擬秒)</summary>

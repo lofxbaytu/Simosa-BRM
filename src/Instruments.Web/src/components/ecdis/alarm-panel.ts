@@ -34,7 +34,7 @@ export class EcdisAlarmPanel extends EcdisStoreElement {
           ${a.acknowledged ? nothing : html`<button @click=${() => s.acknowledge(a.id)}>確認</button>`}
         </div>`,
       )}
-      <div class="note">頁面本地警報(安全等深線前方 ${s.settings.vectorMinutes} 分、XTD、CPA &lt; ${s.chart.minCpa_nm} nm 且 TCPA &lt; ${s.chart.tcpaLimit_min} 分、禁區、感測器);不送核心、不影響評估。</div>
+      <div class="note">頁面本地警報(安全等深線前方 ${s.settings.vectorMinutes} 分、XTD、CPA &lt; ${s.chart.minCpa_nm} nm 且 TCPA &lt; ${s.chart.tcpaLimit_min} 分、禁區、感測器、AIS);不送核心、不影響評估。</div>
     `;
   }
 }

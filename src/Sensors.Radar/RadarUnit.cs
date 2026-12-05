@@ -76,6 +76,8 @@ public sealed class RadarUnit
     private IReadOnlyList<SceneAisReport> _lastAisReports = Array.Empty<SceneAisReport>();
     public bool Failed { get; private set; }
     public bool Degraded { get; private set; }
+    /// <summary>自船 AIS 失效中(state.faults 含 <see cref="RadarConfig.AisFailureFaults"/> 之一):AIS 報告視為空</summary>
+    public bool AisFailed { get; private set; }
     public bool Transmitting => Controls.Transmit && !Failed;
     public long SpokeCount => _spokeCount;
     public long Scan => _spokeCount < 0 ? 0 : _spokeCount / Config.Spokes;
@@ -176,6 +178,7 @@ public sealed class RadarUnit
 
         Failed = Config.FailureFaults.Any(f => scene.Faults.Contains(f));
         Degraded = Config.DegradedFaults.Any(f => scene.Faults.Contains(f));
+        AisFailed = Config.AisFailureFaults.Any(f => scene.Faults.Contains(f));
         if (Failed != _lastFailed || Degraded != _lastDegraded || scene.HeadingValid != _lastHeadingValid)
         {
             result.StatusChanged = true;
@@ -207,9 +210,10 @@ public sealed class RadarUnit
         {
             result.TracksDue = true;
             _nextTracksT = Math.Max(_nextTracksT + Config.TrackIntervalS, scene.T + 0.5 * Config.TrackIntervalS);
-            // AIS 融合與追蹤清單同週期(1 Hz);報告順序同 state.targets[](確定性)
-            Arpa.AssociateAis(scene.T, scene.AisReports);
-            _lastAisReports = scene.AisReports;
+            // AIS 融合與追蹤清單同週期(1 Hz);報告順序同 state.targets[](確定性)。自船 AIS 失效(Config.AisFailureFaults)時報告視為空
+            var aisReports = AisFailed ? Array.Empty<SceneAisReport>() : scene.AisReports;
+            Arpa.AssociateAis(scene.T, aisReports);
+            _lastAisReports = aisReports;
         }
         result.Events.AddRange(Arpa.DrainEvents());
         return result;

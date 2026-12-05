@@ -186,6 +186,7 @@ export class BrmEcdisApp extends LitElement {
   private timer: ReturnType<typeof setInterval> | null = null;
   private unsub: (() => void) | null = null;
   private lastStateAt = 0;
+  private lastFrames = 0;
 
   constructor() {
     super();
@@ -207,6 +208,11 @@ export class BrmEcdisApp extends LitElement {
     this.source.start();
     this.timer = setInterval(() => {
       this.tick = (this.tick + 1) % 1e6;
+      // 資料逾時依「收到狀態幀」判斷(畫面凍結期間狀態幀照常到達、但不重繪,不可顯示逾時)
+      if (this.store.frames !== this.lastFrames) {
+        this.lastFrames = this.store.frames;
+        this.lastStateAt = performance.now();
+      }
       const isStale = this.store.conn === 'connected' && this.store.state !== null && performance.now() - this.lastStateAt > STALE_MS;
       if (isStale !== this.stale) this.stale = isStale;
     }, 500);
@@ -292,6 +298,7 @@ export class BrmEcdisApp extends LitElement {
         ${st && s.chart.originSource === 'state' ? html`<span class="chip warn" title="情境不明:原點由狀態經緯度反推,示意幾何位置僅供參考">原點推估</span>` : nothing}
         ${st && !s.positionValid ? html`<span class="chip alarm blink">DR 位置凍結(GNSS 無效)</span>` : nothing}
         ${st && !s.headingValid ? html`<span class="chip warn">航向無效(北上)</span>` : nothing}
+        ${st && !s.aisAvailable ? html`<span class="chip warn">AIS 無資料</span>` : nothing}
         ${st?.flags?.frozen ? html`<span class="chip warn">凍結</span>` : nothing}
         ${st?.flags?.aground ? html`<span class="chip alarm">擱淺</span>` : nothing}
         ${dangerous > 0 ? html`<span class="chip alarm">危險目標 ${dangerous}</span>` : nothing}
