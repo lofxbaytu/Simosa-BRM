@@ -29,7 +29,7 @@ import { TrackHistory } from './lib/track-history.js';
 import { THEMES, applyTheme, isTheme, readTheme, type Theme } from './lib/theme.js';
 import { COMMAND_EVENT, tileStyles, type CommandEvent } from './components/shared.js';
 import { briefingText, loadScenarioList, loadingLabel, type ScenarioSummary } from './lib/scenario.js';
-import { CORE_MAX_MESSAGE_BYTES, commandByteLength, endExerciseCommand, formatBytes, getAssessmentCommand, loadScenarioCommand, loadScenarioInlineCommand } from './lib/instructor-command.js';
+import { CORE_MAX_MESSAGE_BYTES, commandByteLength, endExerciseCommand, faultCatalogue, formatBytes, getAssessmentCommand, loadScenarioCommand, loadScenarioInlineCommand } from './lib/instructor-command.js';
 import type { BerthingRehearsalResult } from './lib/berthing-rehearsal.js';
 import type { ScenarioEditorResult } from './components/instructor/scenario-editor.js';
 import { simpleCommand } from './lib/command.js';
@@ -65,6 +65,7 @@ import { parseSteering } from './lib/steering.js';
 import { PLAYED_BY_LABEL } from './lib/timeline.js';
 import { REJECT_REASON_LABEL, ROLE_LABEL } from './lib/sim-event.js';
 import { alertCounts } from './lib/alerts.js';
+import { fitStripBadges, stripBadgeItems, stripBadges, stripBadgesMinWidth, type StripBadgeItem } from './lib/strip-badges.js';
 import { instructorStyles } from './components/instructor/instructor-shared.js';
 import type { BrmMarkDetail } from './components/instructor/brm-marker-bar.js';
 import type { SnapshotEntry } from './components/instructor/run-control-panel.js';
@@ -492,23 +493,79 @@ export class InstructorApp extends LitElement {
       .simple .stage.running.has-voice {
         grid-template-rows: auto auto minmax(0, 1fr) auto;
       }
+      /* 頂列(第三十九輪):固定一行、高度不隨狀態改變(docs/design/web-layout.md 第 2.3 節)。左邊數值區(模擬時間 … UKC)不換行、不被裁;
+         右邊狀態徽章在同一行的高度內最多排兩小行,放不下的收成「+N」(lib/strip-badges.ts)。原本狀態項接在數值後面、flex-wrap 換行,
+         1093×614 有任何狀態項(DejaVu Sans 連沒有狀態項時)就折成兩行 84 px、航跡圖矮 45 px、VHF PTT 要捲動。
+         字級隨頂列寬度(容器查詢單位 cqi;頂列寬 = 視窗寬 − 34 px):頂列 ≥ 1332 px(視窗 1366 以上)數值 30 px、標籤 13 px、間距 22 px,與原本相同;
+         頂列 1059 px(視窗 1093)數值 22 px、標籤 12 px、間距 12 px,中間線性。高度 = 數值字級 × 1.3(30 px 時 39 px,與原本一行相同),至少 34 px(徽章兩小行)。
+         --strip-tight:數值區加上「永遠顯示」的徽章仍放不下時(只在極端數值 + 較寬的字型)數值字級每級再小 2 px(instructor-app.ts measureStrip) */
       .simple .stage.running .strip {
         grid-column: 1 / -1;
-        display: flex;
-        flex-wrap: wrap;
-        gap: 6px 22px;
-        align-items: baseline;
+        container: strip / inline-size;
         font-size: 16px;
       }
+      .simple .strip .sline {
+        display: flex;
+        flex-wrap: nowrap;
+        gap: 0;
+        align-items: center;
+        height: clamp(34px, calc((2.9304cqi - 9.03px) * 1.3), 39px);
+      }
+      .simple .strip .vals {
+        flex: none;
+        display: flex;
+        flex-wrap: nowrap;
+        white-space: nowrap;
+        gap: 6px clamp(12px, calc(3.663cqi - 26.79px), 22px);
+        align-items: baseline;
+      }
       .simple .strip .v {
-        font-size: 30px;
+        font-size: max(22px, calc(clamp(22px, 2.9304cqi - 9.03px, 30px) - var(--strip-tight, 0) * 2px));
         font-weight: 700;
         font-variant-numeric: tabular-nums;
       }
       .simple .strip .l {
         color: var(--ob-text-secondary);
-        font-size: 13px;
+        font-size: clamp(12px, calc(0.3663cqi + 8.1209px), 13px);
         margin-right: 4px;
+      }
+      /* 徽章區:吃數值區右邊剩下的寬度;內容絕對定位,不影響頂列高度(類別名不用 .row / .list / .badges:共用樣式裡有同名的規則) */
+      .simple .strip .sbadges {
+        flex: 1 1 0;
+        min-width: 0;
+        align-self: stretch;
+        position: relative;
+        margin-left: 10px;
+      }
+      .simple .strip .sbadges .sblist {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: row;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        align-content: center;
+        gap: 2px 4px;
+        overflow: hidden;
+      }
+      .simple .strip .sbadge {
+        font-size: 13px;
+        font-weight: 700;
+        line-height: 14px;
+        padding: 0 5px;
+        border: 1px solid currentColor;
+        border-radius: 4px;
+        white-space: nowrap;
+        background: var(--ob-bg-surface);
+      }
+      .simple .strip .sbadge.alarm {
+        background: var(--ob-alarm);
+        color: var(--ob-alarm-text);
+        border-color: var(--ob-alarm);
+        padding: 0 5px;
+      }
+      .simple .strip .sbadge.more {
+        cursor: help;
       }
       /* 側欄是直向 flex:各面板取自然高度(不被擠壓;VHF 原本落在固定的格列裡被壓到約 88 px、頻道鈕與 PTT 被 overflow: hidden 裁掉),
          學員操作紀錄吃剩餘高度(至少 90 px);放不下時側欄整欄捲動。順序:BRM 標記 → VHF(PTT 不必捲動就點得到)→ 拖船 / 操舵 / 錄影
@@ -691,6 +748,26 @@ export class InstructorApp extends LitElement {
   /** 簡化模式結束頁的模擬時間(必要事件倒數用):結束後同一場的最後一筆狀態的 t;核心換了練習之後不再更新 */
   @state() private endedSimTime: number | null = null;
   private loadTimer: ReturnType<typeof setTimeout> | null = null;
+  /**
+   * 簡化模式執行中頂列的狀態徽章(第三十九輪;lib/strip-badges.ts):徽章區可用的寬度(px;0 = 還沒量到,不收任何徽章)、
+   * 數值區縮小的級數(0–4,每級數值字級小 2 px;只在數值區加上「永遠顯示」的徽章放不下時)。由 measureStrip 依 ResizeObserver 量到的寬度設定
+   */
+  @state() private stripAvail = 0;
+  @state() private stripTight = 0;
+  private stripObserver: ResizeObserver | null = null;
+  private stripObserved: { strip: HTMLElement; vals: HTMLElement } | null = null;
+  /** 這個頂列寬度下看過的數值區最大寬:徽章區只跟著數值變寬而變窄,數值變短時不馬上放寬(「+N」不隨舵角、ROT 的位數跳動) */
+  private stripValsReserve = 0;
+  private stripReserveKey = '';
+  /** 本次渲染的徽章簽名與「永遠顯示的徽章 + +N」最小寬度(measureStrip 用;不是 @state) */
+  private stripBadgeKey = '';
+  private stripMeasuredKey = '';
+  private stripNeed = 0;
+  private stripFont = '';
+  private stripCanvas: OffscreenCanvasRenderingContext2D | null | undefined;
+  private readonly stripWidthCache = new Map<string, number>();
+  /** 故障 id → 中文名稱(src/Contracts/fault-catalogue.json;教官站的故障面板同一份) */
+  private readonly faultLabels = new Map(faultCatalogue().faults.map((f) => [f.name, f.label] as const));
 
   override connectedCallback(): void {
     super.connectedCallback();
@@ -750,6 +827,9 @@ export class InstructorApp extends LitElement {
     if (this.confirmEndTimer) clearTimeout(this.confirmEndTimer);
     if (this.loadTimer) clearTimeout(this.loadTimer);
     if (this.loadAbsorb) clearTimeout(this.loadAbsorb.timer);
+    this.stripObserver?.disconnect();
+    this.stripObserver = null;
+    this.stripObserved = null;
     this.removeEventListener(COMMAND_EVENT, this.onCommand as EventListener);
     this.removeEventListener('sim-reset', this.onReset);
     this.removeEventListener('scenario-load', this.onScenarioLoad as EventListener);
@@ -1518,6 +1598,122 @@ export class InstructorApp extends LitElement {
   };
 
   // ------------------------------------------------------------ 簡化教官模式流程
+  /** 頂列徽章與徽章區的寬度間距(px;CSS .strip .sbadges margin-left 與 .sblist 的 gap) */
+  private static readonly STRIP_BADGE_MARGIN = 10;
+  private static readonly STRIP_BADGE_GAP = 4;
+  /** 數值區縮小的最多級數(每級 2 px:30 → 22 px) */
+  private static readonly STRIP_TIGHT_MAX = 4;
+
+  override updated(): void {
+    if (this.pageMode === 'simple' && this.simplePhase === 'running') this.observeStrip();
+    else if (this.stripObserved) {
+      this.stripObserver?.disconnect();
+      this.stripObserved = null;
+    }
+  }
+
+  /** 執行中頂列出現(或重建)時開始觀察數值區與頂列的寬度;徽章換了(狀態改變、寬度沒變)時也重量一次 */
+  private observeStrip(): void {
+    const strip = this.renderRoot.querySelector<HTMLElement>('.stage.running .strip');
+    const vals = strip?.querySelector<HTMLElement>('.vals');
+    if (!strip || !vals) return;
+    if (this.stripObserved?.strip !== strip || this.stripObserved.vals !== vals) {
+      this.stripObserved = { strip, vals };
+      this.stripFont = '';
+      if (typeof ResizeObserver === 'function') {
+        this.stripObserver ??= new ResizeObserver(() => this.measureStrip());
+        this.stripObserver.disconnect();
+        this.stripObserver.observe(strip);
+        this.stripObserver.observe(vals);
+      }
+      return; // ResizeObserver 開始觀察時會先通知一次
+    }
+    if (this.stripBadgeKey !== this.stripMeasuredKey) this.measureStrip();
+    // 畫出來的徽章以實際寬度更正 canvas 的估計(canvas 與排版的字寬差 1–3 px);有更正時重排一次
+    let learned = false;
+    for (const el of Array.from(strip.querySelectorAll<HTMLElement>('.sbadge'))) {
+      const text = el.textContent ?? '';
+      const w = Math.ceil(el.getBoundingClientRect().width) + 1;
+      if (w > 1 && this.stripWidthCache.get(text) !== w && this.stripFont) {
+        this.stripWidthCache.set(text, w);
+        learned = true;
+      }
+    }
+    if (learned) this.requestUpdate();
+  }
+
+  /**
+   * 量頂列:徽章區可用寬 = 頂列寬 − 數值區寬(這個寬度下看過的最大值)− 間距;數值區加上「永遠顯示」的徽章(擱淺、警報未確認)與「+N」
+   * 放不下時把數值字級縮小一級(--strip-tight),有足夠餘裕(多一級的縮減量)時放回。只在寬度或徽章改變時執行,值沒變不觸發重繪
+   */
+  private measureStrip(): void {
+    const o = this.stripObserved;
+    if (!o || !o.strip.isConnected) return;
+    this.stripMeasuredKey = this.stripBadgeKey;
+    const stripW = o.strip.clientWidth;
+    const valsW = o.vals.getBoundingClientRect().width;
+    if (!(stripW > 0)) return;
+    const key = `${stripW}|${this.stripTight}|${this.activeScenario?.id ?? ''}`;
+    if (key !== this.stripReserveKey) {
+      this.stripReserveKey = key;
+      this.stripValsReserve = 0;
+    }
+    this.stripValsReserve = Math.max(this.stripValsReserve, valsW);
+    const avail = Math.max(1, Math.floor(stripW - this.stripValsReserve - InstructorApp.STRIP_BADGE_MARGIN));
+    if (avail !== this.stripAvail) this.stripAvail = avail;
+    const room = stripW - valsW - InstructorApp.STRIP_BADGE_MARGIN;
+    if (room < this.stripNeed && this.stripTight < InstructorApp.STRIP_TIGHT_MAX) this.stripTight++;
+    else if (this.stripTight > 0) {
+      // 放回一級:放大 2 px 後數值區最多變寬 valsW × 2 / 目前字級(標籤與間距不變,實際更少),放大後仍放得下才放回,免得來回切換
+      const v = o.vals.querySelector('.v');
+      const f = v ? parseFloat(getComputedStyle(v).fontSize) || 22 : 22;
+      if (room - (valsW * 2) / f >= this.stripNeed + 2) this.stripTight--;
+    }
+  }
+
+  /** 頂列徽章的外框寬(px):文字寬(粗體 13 px,與 .sbadge 同字型)+ 左右內距 5 px + 邊框 1 px + 3 px 餘裕(canvas 與排版的字寬差);畫出來之後改用實際寬度(observeStrip) */
+  private stripBadgeWidth = (text: string): number => {
+    const cached = this.stripWidthCache.get(text);
+    if (cached !== undefined) return cached;
+    if (!this.stripFont && this.stripObserved) {
+      this.stripFont = `700 13px ${getComputedStyle(this.stripObserved.strip).fontFamily}`;
+      this.stripWidthCache.clear();
+    }
+    if (this.stripCanvas === undefined) this.stripCanvas = typeof OffscreenCanvas === 'function' ? new OffscreenCanvas(1, 1).getContext('2d') : null;
+    let textW: number;
+    if (this.stripCanvas && this.stripFont) {
+      this.stripCanvas.font = this.stripFont;
+      textW = this.stripCanvas.measureText(text).width;
+    } else {
+      // 沒有 canvas(單元測試的 DOM)或還沒取得字型:粗估(中日韓字 13 px、其他 8 px)
+      textW = [...text].reduce((w, c) => w + (/[\u2E80-\uFFFF]/.test(c) ? 13 : 8), 0);
+    }
+    const w = Math.ceil(textW) + 2 * 5 + 2 * 1 + 3;
+    if (this.stripFont || !this.stripCanvas) this.stripWidthCache.set(text, w);
+    return w;
+  };
+
+  /** 頂列右側這次要畫的徽章與「+N」(依重要性;放不下的收進「+N」) */
+  private stripBadgeLayout(s: OwnShipState): StripBadgeItem[] {
+    const badges = stripBadges(
+      {
+        aground: s.flags?.aground ?? false,
+        unacknowledged: alertCounts(s.alerts).unacknowledged,
+        bnwasStage: s.bnwas?.stage ?? 0,
+        frozen: s.flags?.frozen ?? false,
+        phase: s.scenario?.phase,
+        faults: s.faults ?? [],
+      },
+      (id) => this.faultLabels.get(id) ?? id,
+    );
+    const opts = { rows: 2, gap: InstructorApp.STRIP_BADGE_GAP };
+    this.stripBadgeKey = badges.map((b) => b.text).join('|');
+    this.stripNeed = stripBadgesMinWidth(badges, this.stripBadgeWidth, opts);
+    // 還沒量到寬度時不收(第一幀;ResizeObserver 下一幀就給寬度)
+    const fit = fitStripBadges(badges, this.stripBadgeWidth, this.stripAvail > 0 ? this.stripAvail : Number.POSITIVE_INFINITY, opts);
+    return stripBadgeItems(fit);
+  }
+
   private simpleStart(): void {
     this.commitAbsorb();
     this.restartExercise(); // 清掉簡報階段的推導事件;簡報階段的規劃時間結束紀錄屬於本練習,保留
@@ -1767,22 +1963,31 @@ export class InstructorApp extends LitElement {
         const simpleOverlay = this.liveOverlay();
         // 主機起動空氣(第三十八輪;state.engine.startsRemaining,舊紀錄沒有時不顯示):下方說明的第二行,與完整教官站的真值面板同一句
         const simpleAir = this.hasReceived ? startAirReadout(s, { reference: !s.truth }) : null;
+        // 頂列右側的狀態徽章(第三十九輪):擱淺 → 警報未確認 → BNWAS → 已凍結 → 階段 → 故障,放不下的收成「+N」
+        const stripItems = this.stripBadgeLayout(s);
         return html`<div class="simple">
           <div class="stage running ${this.lastVoice ? 'has-voice' : ''}">
-            <div class="strip">
-              <span><span class="l">模擬時間</span><span class="v ${frozen ? 'caution' : ''}">${formatSimTime(s.t)}</span></span>
-              <span><span class="l">HDG</span><span class="v">${formatHeading(s.heading)}</span></span>
-              <span><span class="l">ROT</span><span class="v">${formatRot(s.rot)}</span></span>
-              <span><span class="l">STW / SOG</span><span class="v">${formatKnots(s.stw)} / ${formatKnots(s.sog)}</span></span>
-              <span><span class="l">舵</span><span class="v">${formatRudder(s.rudder)}</span></span>
-              <span><span class="l">車鐘</span><span class="v">${s.telegraph}</span></span>
-              <span><span class="l">UKC</span><span class="v ${s.depthBelowKeel <= 1 ? 'alarm' : ''}">${formatMeters(s.depthBelowKeel)} m</span></span>
-              ${frozen ? html`<span class="v caution">已凍結</span>` : nothing}
-              ${s.flags?.aground ? html`<span class="v alarm">擱淺</span>` : nothing}
-              ${(s.faults ?? []).map((f) => html`<span class="alarm">故障:${f}</span>`)}
-              ${s.scenario?.phase && s.scenario.phase !== 'normal' ? html`<span class="v warning">階段 ${s.scenario.phase}</span>` : nothing}
-              ${alertCounts(s.alerts).unacknowledged > 0 ? html`<span class="v alarm">警報未確認 ${alertCounts(s.alerts).unacknowledged}</span>` : nothing}
-              ${s.bnwas && s.bnwas.stage >= 1 ? html`<span class="v ${s.bnwas.stage >= 2 ? 'alarm' : 'caution'}">BNWAS ${s.bnwas.stage}</span>` : nothing}
+            <div class="strip" style="--strip-tight: ${this.stripTight}" data-strip-tight=${this.stripTight}>
+              <div class="sline">
+                <div class="vals">
+                  <span><span class="l">模擬時間</span><span class="v ${frozen ? 'caution' : ''}">${formatSimTime(s.t)}</span></span>
+                  <span><span class="l">HDG</span><span class="v">${formatHeading(s.heading)}</span></span>
+                  <span><span class="l">ROT</span><span class="v">${formatRot(s.rot)}</span></span>
+                  <span><span class="l">STW / SOG</span><span class="v">${formatKnots(s.stw)} / ${formatKnots(s.sog)}</span></span>
+                  <span><span class="l">舵</span><span class="v">${formatRudder(s.rudder)}</span></span>
+                  <span><span class="l">車鐘</span><span class="v">${s.telegraph}</span></span>
+                  <span><span class="l">UKC</span><span class="v ${s.depthBelowKeel <= 1 ? 'alarm' : ''}">${formatMeters(s.depthBelowKeel)} m</span></span>
+                </div>
+                <div class="sbadges" data-strip-badges>
+                  <div class="sblist">
+                    ${stripItems.map((it) =>
+                      it.more
+                        ? html`<span class="sbadge more ${it.more.tone}" data-strip-badge="more" title=${it.more.title}>${it.text}</span>`
+                        : html`<span class="sbadge ${it.badge.tone}" data-strip-badge=${it.badge.key} title=${it.badge.detail.join('\n')}>${it.text}</span>`,
+                    )}
+                  </div>
+                </div>
+              </div>
             </div>
             ${this.lastVoice ? html`<div class="voice-banner">${this.voicePlaying ? '▶ ' : ''}${this.lastVoice}</div>` : nothing}
             <brm-track-plot .state=${s} .config=${cfg} .history=${this.history} .noData=${!this.hasReceived} .overlay=${simpleOverlay} .targets=${s.targets} .alarmTargets=${this.alarmTargets}></brm-track-plot>

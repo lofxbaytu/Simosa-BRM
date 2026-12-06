@@ -1,0 +1,197 @@
+// 簡化教官模式執行中頂列右側的狀態徽章(第三十九輪;docs/design/web-layout.md 第 2.3 節):
+// 頂列固定一行、高度不隨狀態改變;狀態項(擱淺、警報未確認、BNWAS、已凍結、階段、故障)改成小徽章,在頂列右側同一行的高度內最多排兩小行,
+// 放不下的徽章收成一個「+N」,title 列出被收起來的每一項。「擱淺」與「警報未確認 N」永遠直接顯示(pinned),不收進「+N」。
+// 這裡只放純函式(組成、順序、放不放得下);寬度由呼叫端量(instructor-app.ts 以 canvas measureText 量徽章文字)。
+// 只用在教官站;學員駕駛台不顯示故障名稱(第三十三輪,使用者決定),不要用到駕駛台。
+
+/** 徽章種類(依重要性排序;也是 data-strip-badge 的值) */
+export type StripBadgeKey = 'aground' | 'alerts' | 'bnwas' | 'frozen' | 'phase' | 'faults';
+/** 顏色沿用既有的 alarm(紅底)/ warning / caution(字色) */
+export type StripBadgeTone = 'alarm' | 'warning' | 'caution';
+
+export interface StripBadge {
+  key: StripBadgeKey;
+  /** 徽章文字 */
+  text: string;
+  /** 放不下時改用的短字(只有一個故障時「故障 1」;名稱放在 title) */
+  shortText?: string;
+  tone: StripBadgeTone;
+  /** 說明(徽章的 title;收進「+N」時這幾行接在「+N」的 title 裡) */
+  detail: string[];
+  /** 永遠直接顯示(擱淺、警報未確認) */
+  pinned: boolean;
+}
+
+/** 頂列要顯示的狀態(由狀態幀取出;instructor-app.ts 的 stripStatusOf) */
+export interface StripStatus {
+  aground: boolean;
+  /** 未確認的警報筆數(alertCounts(...).unacknowledged) */
+  unacknowledged: number;
+  /** BNWAS 階段(0 = 未作動) */
+  bnwasStage: number;
+  frozen: boolean;
+  /** 情境階段(normal 或沒有時不顯示) */
+  phase: string | undefined;
+  /** 現行故障 id(state.faults) */
+  faults: readonly string[];
+}
+
+/** 重要性順序(擱淺 → 警報未確認 → BNWAS → 已凍結 → 階段 → 故障);放不下時由最後面開始收進「+N」 */
+export const STRIP_BADGE_ORDER: readonly StripBadgeKey[] = ['aground', 'alerts', 'bnwas', 'frozen', 'phase', 'faults'];
+
+/** 故障的顯示名稱:中文名稱與 id 不同時寫「名稱(id)」 */
+function faultLine(id: string, label: (id: string) => string): string {
+  const name = label(id).trim();
+  return name && name !== id ? `${name}(${id})` : id;
+}
+
+/**
+ * 狀態 → 依重要性排好的徽章。故障:多個時合成一個「故障 N」;只有一個時「故障:<中文名稱>」(放不下時改用短字「故障 1」),
+ * title 列出各故障(lib/instructor-command.ts faultCatalogue 的中文名稱,沒有就用 id)。
+ */
+export function stripBadges(st: StripStatus, faultLabel: (id: string) => string = (id) => id): StripBadge[] {
+  const out: StripBadge[] = [];
+  if (st.aground) out.push({ key: 'aground', text: '擱淺', tone: 'alarm', detail: ['擱淺(UKC ≤ 0)'], pinned: true });
+  if (st.unacknowledged > 0) out.push({ key: 'alerts', text: `警報未確認 ${st.unacknowledged}`, tone: 'alarm', detail: [`警報未確認 ${st.unacknowledged} 筆`], pinned: true });
+  if (st.bnwasStage >= 1) out.push({ key: 'bnwas', text: `BNWAS ${st.bnwasStage}`, tone: st.bnwasStage >= 2 ? 'alarm' : 'caution', detail: [`BNWAS 第 ${st.bnwasStage} 階段`], pinned: false });
+  if (st.frozen) out.push({ key: 'frozen', text: '已凍結', tone: 'caution', detail: ['已凍結(模擬暫停)'], pinned: false });
+  if (st.phase && st.phase !== 'normal') out.push({ key: 'phase', text: `階段 ${st.phase}`, tone: 'warning', detail: [`情境階段 ${st.phase}`], pinned: false });
+  const faults = [...new Set(st.faults.filter((f) => typeof f === 'string' && f.trim() !== ''))];
+  if (faults.length === 1) {
+    const id = faults[0]!;
+    const name = faultLabel(id).trim() || id;
+    out.push({ key: 'faults', text: `故障:${name}`, shortText: '故障 1', tone: 'alarm', detail: [`故障 1 項:${faultLine(id, faultLabel)}`], pinned: false });
+  } else if (faults.length > 1) {
+    out.push({ key: 'faults', text: `故障 ${faults.length}`, tone: 'alarm', detail: [`故障 ${faults.length} 項:`, ...faults.map((f) => `  ${faultLine(f, faultLabel)}`)], pinned: false });
+  }
+  return out;
+}
+
+export interface StripBadgeFitOptions {
+  /** 最多幾小行(預設 2) */
+  rows?: number;
+  /** 同一小行內徽章的間距(px,預設 4) */
+  gap?: number;
+}
+
+/** 「+N」徽章(N = 收起來的徽章數) */
+export interface StripMoreBadge {
+  text: string;
+  /** title:被收起來的每一項,一項一行 */
+  title: string;
+  /** 被收起來的徽章裡最高的顏色(alarm > warning > caution) */
+  tone: StripBadgeTone;
+}
+
+export interface StripBadgeFit {
+  /** 直接顯示的徽章(依重要性順序)與實際用的文字(可能是短字) */
+  shown: Array<{ badge: StripBadge; text: string }>;
+  /** 收進「+N」的徽章(依重要性順序) */
+  collapsed: StripBadge[];
+  /** 「+N」(沒有收起來的徽章時 null) */
+  more: StripMoreBadge | null;
+  /** 「+N」排在 shown 的第幾項之前(shown.length = 最後;排在最後放不下兩小行時往前移,例:「擱淺 +4 / 警報未確認 12」) */
+  moreIndex: number;
+  /** 連「永遠顯示」的徽章加「+N」都放不下(呼叫端縮小數值區;見 instructor-app.ts stripTight) */
+  overflow: boolean;
+}
+
+/**
+ * 依序把各寬度排進最多 rows 小行(flex-wrap 的排法:一項接一項,放不下就換行),回傳是否放得下。
+ * 單一項比整個寬度寬時放不下。
+ */
+export function packsInRows(widths: readonly number[], available: number, rows = 2, gap = 4): boolean {
+  if (widths.length === 0) return true;
+  if (!(available > 0)) return false;
+  let row = 1;
+  let used = 0;
+  for (const w of widths) {
+    if (w > available) return false;
+    if (used === 0) used = w;
+    else if (used + gap + w <= available) used += gap + w;
+    else {
+      row++;
+      if (row > rows) return false;
+      used = w;
+    }
+  }
+  return true;
+}
+
+/** 「+N」徽章:title 逐項列出收起來的徽章(故障列出每一個故障) */
+export function stripMoreBadge(collapsed: readonly StripBadge[]): StripMoreBadge | null {
+  if (collapsed.length === 0) return null;
+  const rank: Record<StripBadgeTone, number> = { alarm: 3, warning: 2, caution: 1 };
+  const tone = collapsed.reduce<StripBadgeTone>((t, b) => (rank[b.tone] > rank[t] ? b.tone : t), 'caution');
+  return { text: `+${collapsed.length}`, title: collapsed.flatMap((b) => b.detail).join('\n'), tone };
+}
+
+/**
+ * 決定哪些徽章直接顯示、哪些收進「+N」:依重要性保留最多的非固定徽章(放不下時由最不重要的開始收),
+ * 固定的(擱淺、警報未確認)永遠顯示。只有一個故障時先試名稱、再試短字;「+N」先排最後,放不下再往前移。
+ * width(text) 是徽章的外框寬(含內距與邊框)。
+ */
+export function fitStripBadges(badges: readonly StripBadge[], width: (text: string) => number, available: number, opts: StripBadgeFitOptions = {}): StripBadgeFit {
+  const rows = opts.rows ?? 2;
+  const gap = opts.gap ?? 4;
+  const optional = badges.filter((b) => !b.pinned);
+  const tryLayout = (keep: number): StripBadgeFit | null => {
+    const kept = new Set(optional.slice(0, keep));
+    const collapsed = optional.slice(keep);
+    const more = stripMoreBadge(collapsed);
+    const shownBadges = badges.filter((b) => b.pinned || kept.has(b));
+    // 每個徽章的文字選擇:有短字的(單一故障)先試長字、再試短字
+    const variants: Array<Array<{ badge: StripBadge; text: string }>> = [shownBadges.map((b) => ({ badge: b, text: b.text }))];
+    if (shownBadges.some((b) => b.shortText)) variants.push(shownBadges.map((b) => ({ badge: b, text: b.shortText ?? b.text })));
+    for (const shown of variants) {
+      const widths = shown.map((s) => width(s.text));
+      if (!more) {
+        if (packsInRows(widths, available, rows, gap)) return { shown, collapsed, more, moreIndex: shown.length, overflow: false };
+        continue;
+      }
+      const moreW = width(more.text);
+      for (let at = shown.length; at >= 0; at--) {
+        if (packsInRows([...widths.slice(0, at), moreW, ...widths.slice(at)], available, rows, gap)) return { shown, collapsed, more, moreIndex: at, overflow: false };
+      }
+    }
+    return null;
+  };
+  for (let keep = optional.length; keep >= 0; keep--) {
+    const fit = tryLayout(keep);
+    if (fit) return fit;
+  }
+  // 連固定的徽章加「+N」都放不下:仍然全部固定的直接顯示(資訊不丟),由呼叫端縮小數值區
+  const collapsed = [...optional];
+  const shown = badges.filter((b) => b.pinned).map((b) => ({ badge: b, text: b.shortText ?? b.text }));
+  return { shown, collapsed, more: stripMoreBadge(collapsed), moreIndex: shown.length, overflow: true };
+}
+
+/**
+ * 「永遠顯示」的徽章加上「+N」(其他全部收起來)最少要多寬才排得進 rows 小行(整數 px;沒有徽章時 0)。
+ * 呼叫端用來判斷數值區要不要縮小(見 fitStripBadges 的 overflow)。
+ */
+export function stripBadgesMinWidth(badges: readonly StripBadge[], width: (text: string) => number, opts: StripBadgeFitOptions = {}): number {
+  if (badges.length === 0) return 0;
+  let lo = 0;
+  let hi = 1;
+  while (fitStripBadges(badges, width, hi, opts).overflow) {
+    hi *= 2;
+    if (hi > 1 << 16) return hi;
+  }
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (fitStripBadges(badges, width, mid, opts).overflow) lo = mid;
+    else hi = mid;
+  }
+  return hi;
+}
+
+/** 畫面上一項:徽章或「+N」 */
+export type StripBadgeItem = { badge: StripBadge; more: null; text: string } | { badge: null; more: StripMoreBadge; text: string };
+
+/** 排法 → 畫面上的順序(「+N」插在 moreIndex) */
+export function stripBadgeItems(fit: StripBadgeFit): StripBadgeItem[] {
+  const items: StripBadgeItem[] = fit.shown.map((s) => ({ badge: s.badge, more: null, text: s.text }));
+  if (fit.more) items.splice(Math.min(Math.max(fit.moreIndex, 0), items.length), 0, { badge: null, more: fit.more, text: fit.more.text });
+  return items;
+}
