@@ -42,7 +42,7 @@
   `SimCore.Host --self-check`(開始功能表「確定性自我檢查」),確定性代碼相同 = 在檢查涵蓋的範圍內同一份紀錄重新模擬會得到相同的狀態雜湊
   (使用者的說明見 `docs/ops/確定性自我檢查.md`)。代碼相同不是絕對保證(取樣以外的引數仍可能不同),代碼不同也不影響使用。
 - Windows 錄的 MMG 紀錄拿到 Linux 用 `--replay` 重新模擬(或反過來),狀態雜湊不同。第四十輪起紀錄標頭帶數學函式指紋,`--replay` 看得出「錄製的電腦與本機的數學函式不同」,
-  完整性與事件序列一致時判定為「預期」(結束碼 0;判定表見下)。事件序列與評估摘要預期相同:逐份的跨作業系統實測由 CI 的 Windows 工作補(下面「重播的實際資料」)。
+  完整性與事件序列一致時判定為「預期」(結束碼 0;判定表見下)。事件序列與評估摘要預期相同:Linux 錄的 38 份夾具在 Windows CI 重播,事件序列與評估摘要 38 份全部一致(2.1.5 的實測)。
   目前只有開發時會遇到(開發容器是 Linux)。
 - 測試在哪裡跑:CI 的 `dotnet test` 只在 Windows 跑;紀錄夾具(`src/Instruments.Web/tests/fixtures/`)由 Linux 開發容器產生,
   `rerecord-core-fixtures.py --check` 也只在 Linux 開發容器跑(CI 不跑)。
@@ -104,14 +104,35 @@ stderr 一行「自我檢查失敗(InvalidDataException):情境檔 data/scenario
 CI 的「Windows 實機端到端」(`tools/ci/windows-e2e.ps1` 的 install 階段)在安裝後以 Windows PowerShell 5.1 執行 `app\launch\self-check.ps1 -NoWait` 兩次(與開始功能表捷徑相同的呼叫方式):
 結束碼 0、`DETERMINISM-CODE` 一行完整(不得有 `INCOMPLETE`)且兩次相同、方塊字與一般大小的代碼、`build\records\self-check\` 的報告檔(`version` = 安裝的版本、`determinism-code` 與畫面相同、
 有 `fingerprint m1-…`),開始功能表要有「確定性自我檢查」;Windows 執行器的指紋、代碼與幾行環境記成 INFO(之後與 Linux 的值比對,腳本不比對)。中文輸出是否正確先列為待確認(WARN)。
-這一段是第四十輪之二加上的,**還沒有在 Windows 上跑過,結果待這次提交的 CI**(本機只以 pwsh 7 對 Linux 的真實輸出試過各項判定的正例與反例)。
+這一段是第四十輪之二加上的;第一次在 Windows 上執行是提交 `7d45a19` 的 CI,全部通過(含列為待確認的中文輸出;結果見 2.1.5)。
 
 #### 2.1.4 重播的實際資料(第四十輪;`CrossPlatformReplayDiagnosticsTests`)
 
 對每一份核心紀錄夾具(38 份,Linux 錄的)呼叫 `Replayer.Replay`,每份一行寫到 `build/test-records/platform-diagnostics-replay.log`
 (ASCII、LF、內容不隨執行而變;CI 的「.NET 核心(Windows)」工作以 `platform-diagnostics*.log` 一起印出)。夾具是縮短過的,footer 的檔案雜湊對不上,
 所以測試先把夾具複製到測試資料夾、只重算 `footer.sha256` 再重播。**只斷言與作業系統無關的事**:複本的完整性一致;指紋相同 ⇒ 狀態雜湊與事件序列一致。
-指紋不同(Windows CI)只記錄、不斷言 —— 看過 Windows 的輸出後再決定要不要把「事件序列一致」改成斷言。Linux 開發容器 38 份約 5–8 s(測試輸出的重播耗時;單獨跑 5.3 s,與其他測試一起跑時較長)。
+指紋不同(Windows CI)只記錄、不斷言。看過第一次的 Windows 輸出(2.1.5:38 份事件序列全部一致)之後的決定:**維持只記錄**。事件在門檻附近時,最後位元的差異原則上可以讓它早或晚一個 tick;CI 執行器的 Windows 映像檔(UCRT)會自己更新,把它寫成斷言,就可能在沒有人改程式的時候讓 CI 失敗。每次 CI 的輸出仍然印出來,有變化時看得到。Linux 開發容器 38 份約 5–8 s(測試輸出的重播耗時;單獨跑 5.3 s,與其他測試一起跑時較長)。
+
+
+#### 2.1.5 第一次的 Windows 實測(第四十輪;提交 `7d45a19` 的 CI,run 47656750256,2026-12-06)
+
+| | Linux 開發容器 | Windows CI 執行器 |
+|---|---|---|
+| 環境 | Ubuntu 24.04、.NET 8.0.33、x64、FMA / AVX2 有 | Microsoft Windows 10.0.26100、.NET 8.0.34、x64、FMA / AVX2 有 |
+| 數學函式指紋 | `m1-42f7ce80e9380626` | `m1-b505e49b63b3cb3d` |
+| 確定性代碼 | `53DC-707F-0ECB` | `A440-7CB1-0D9F` |
+| 引數表摘要 | `a25f78d4…`(相同) | `a25f78d4…`(相同) |
+
+- 固定表 249 行裡有 **8 行不同,都差 1 ulp**:`Sin(-2.5)`、`Asin(0.999999)`、`Sinh` 3 行(1e-8、2、3.5)、`Cosh` 3 行(含 10);其餘 241 行逐位元相同。虛擬亂數引數(32,768 個)裡有沒有不同、有幾個,診斷檔沒有列出(只列固定表)。
+- 引擎探針:暫代模型(MIN)13 個檢查點的雜湊兩邊**全部相同**;MMG 的 E06 從檢查點 tick 5、E01 從檢查點 tick 2 起不同(43 個檢查點裡 25 個不同)。
+- Linux 錄的 38 份夾具在 Windows 重播(`platform-diagnostics-replay.log`):指紋 38 份都「不同」;完整性 38 / 38 一致;**事件序列 38 / 38 一致**;
+  **評估摘要 38 / 38 一致**(相對容差 1e-9);狀態雜湊 28 份不同(判定 `ExpectedHashDifference`)、10 份相同(`ConsistentFingerprintDiffers`:
+  E03、E10、E13、E14、E22d、F01 的 FSB1 ballast / FSB2 ballast / FSB2 full、F03 兩份);結束碼 38 份都是 0。
+  夾具是縮短過的(3,000–30,000 tick,即 60–600 秒);更長的練習沒有量。
+- 安裝後以 Windows PowerShell 5.1 執行 `self-check.ps1 -NoWait`(Windows 實機端到端的 install 階段):結束碼 0、代碼 `A440-7CB1-0D9F`(與「.NET 核心(Windows)」工作的探針相同;兩個工作各用一台執行器)、
+  方塊字 5 行、報告檔在 `D:\Simosa BRM\build\records\self-check\`、連跑兩次代碼相同、中文輸出(SimCore.Host 直接寫的與腳本 `Write-Host` 的)都正確;
+  自我檢查在執行器上約 1.4 s(引擎探針 1,309 ms、指紋 25 ms)。開始功能表有「確定性自我檢查」。這個工作總計通過 112、失敗 0、待確認 0。
+- 還不知道的:不同的 Windows 筆電之間(UCRT 版本、處理器)是否相同 —— 要在實機執行自我檢查;實機的代碼若是 `A440-7CB1-0D9F`,就與這台 CI 執行器一致。
 
 ## 3. 單元與子程序
 
