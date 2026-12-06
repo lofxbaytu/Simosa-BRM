@@ -489,9 +489,30 @@ export class InstructorApp extends LitElement {
         grid-template-rows: auto minmax(0, 1fr) auto;
         grid-template-columns: minmax(0, 1fr) 380px;
       }
-      /* 有語音 / 訊息橫幅時多一列(橫幅取自然高度;原本橫幅被排進 1fr 那一列、被壓到約 10 px,文字溢出到航跡圖上) */
+      /* 有語音 / 訊息橫幅時多一列(橫幅取自然高度;原本橫幅被排進 1fr 那一列、被壓到約 10 px,文字溢出到航跡圖上)。
+         第三十九輪之二:橫幅只佔左欄(航跡圖那一欄)、在頂列下面,側欄由頂列下面跨橫幅與航跡圖兩列一直到下方一列上面 ——
+         有沒有橫幅,側欄的外框都相同(原本橫幅那一列橫跨兩欄、把側欄也壓矮,1093×614 的 VHF PTT 不捲動時被蓋住);橫幅出現 / 消失只改變航跡圖的高度。
+         橫幅在較窄的欄裡折成多行,文字完整顯示(不裁、不省略;最長的情境訊息在 1093×614 的高度與航跡圖剩下的高度見 docs/design/web-layout.md 第 2.3 節)。
+         其他階段、完整教官站與重播檢視的 .voice-banner 不受影響(只限 .simple .stage.running.has-voice) */
       .simple .stage.running.has-voice {
         grid-template-rows: auto auto minmax(0, 1fr) auto;
+      }
+      .simple .stage.running.has-voice .voice-banner {
+        grid-column: 1;
+        grid-row: 2;
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+      .simple .stage.running.has-voice brm-track-plot {
+        grid-column: 1;
+        grid-row: 3;
+      }
+      .simple .stage.running.has-voice .side {
+        grid-column: 2;
+        grid-row: 2 / 4;
+      }
+      .simple .stage.running.has-voice .actions {
+        grid-row: 4;
       }
       /* 頂列(第三十九輪):固定一行、高度不隨狀態改變(docs/design/web-layout.md 第 2.3 節)。左邊數值區(模擬時間 … UKC)不換行、不被裁;
          右邊狀態徽章在同一行的高度內最多排兩小行,放不下的收成「+N」(lib/strip-badges.ts)。原本狀態項接在數值後面、flex-wrap 換行,
@@ -1829,6 +1850,10 @@ export class InstructorApp extends LitElement {
     const pillText = this.stale ? '資料逾時' : STATUS_LABEL[this.status];
     const live = this.pageMode !== 'replay';
     const alerts = alertCounts(s.alerts);
+    // 簡化模式執行中(第三十九輪之二):頂列右側的徽章已經顯示(含 title)的六種狀態 —— 已凍結、擱淺、故障、階段、警報未確認、BNWAS —— 頁首不再重複。
+    // 原本頁首(flex-wrap)把這幾項再列一次,狀態多時頁首折行、整個執行畫面往下推、航跡圖與側欄變矮(DejaVu Sans 1280×720 警報 + 已凍結:頁首 36 → 65.6 px)。
+    // 頂列沒有的項目(錄影中、碰撞、硬性失敗、練習已結束、參數集不一致、資料可疑)照舊在頁首;簡化模式的其他階段(沒有頂列)、完整教官站、重播檢視不變。
+    const inStrip = this.pageMode === 'simple' && this.simplePhase === 'running';
     return html`
       <header>
         <span class="title">${MODE_TITLE[this.pageMode]}</span>
@@ -1837,19 +1862,19 @@ export class InstructorApp extends LitElement {
         ${live && this.sourceMode === 'live' ? html`<span class="muted ws-url">${this.wsUrl}</span>` : nothing}
         ${live
           ? html`<div class="alarms">
-              ${flags.frozen ? html`<span class="caution">已凍結</span>` : nothing}
+              ${flags.frozen && !inStrip ? html`<span class="caution">已凍結</span>` : nothing}
               ${this.recStatus.state === 'recording' ? html`<span class="alarm rec-badge" title="畫面錄影中(上傳到核心 ${this.mediaUrl})">● 錄影中</span>` : nothing}
-              ${flags.aground ? html`<span class="alarm">擱淺</span>` : nothing}
+              ${flags.aground && !inStrip ? html`<span class="alarm">擱淺</span>` : nothing}
               ${flags.collision ? html`<span class="alarm">碰撞</span>` : nothing}
-              ${faults.map((f) => html`<span class="alarm">故障:${f}</span>`)}
-              ${s.scenario?.phase && s.scenario.phase !== 'normal' ? html`<span class="phase ${s.scenario.phase === 'emergency' ? 'alarm' : 'warning'}">階段 ${s.scenario.phase}</span>` : nothing}
+              ${inStrip ? nothing : faults.map((f) => html`<span class="alarm">故障:${f}</span>`)}
+              ${s.scenario?.phase && s.scenario.phase !== 'normal' && !inStrip ? html`<span class="phase ${s.scenario.phase === 'emergency' ? 'alarm' : 'warning'}">階段 ${s.scenario.phase}</span>` : nothing}
               ${s.scenario?.hardFailed ? html`<span class="alarm">硬性失敗</span>` : nothing}
               ${s.scenario?.ended ? html`<span class="caution">練習已結束</span>` : nothing}
               ${this.parameterSetWarning() ? html`<span class="warn-badge param-warning" title=${this.parameterSetWarning()}>參數集不一致</span>` : nothing}
               ${this.pageMode === 'full' && !this.sessionInfo?.restHoursConfirmation ? html`<span class="warn-badge rest-warning" title="規劃書第 5.5 節:練習前應確認已對照船上工時/休息時間紀錄核對(不阻擋;訓練負責人決策)">休息時間未確認</span>` : nothing}
               ${this.issues.length > 0 ? html`<span class="warning" title=${this.issues.join(', ')}>資料可疑 ${this.issues.length}</span>` : nothing}
-              ${alerts.unacknowledged > 0 ? html`<span class="${alerts.highestUnacknowledged === 'warning' || alerts.highestUnacknowledged === 'caution' ? 'warn-badge' : 'alarm'} alert-badge" title="駕駛台警報需確認">警報未確認 ${alerts.unacknowledged}</span>` : nothing}
-              ${s.bnwas && s.bnwas.stage >= 1 ? html`<span class="${s.bnwas.stage >= 2 ? 'alarm' : 'caution'} bnwas-badge">BNWAS 第 ${s.bnwas.stage} 階段</span>` : nothing}
+              ${alerts.unacknowledged > 0 && !inStrip ? html`<span class="${alerts.highestUnacknowledged === 'warning' || alerts.highestUnacknowledged === 'caution' ? 'warn-badge' : 'alarm'} alert-badge" title="駕駛台警報需確認">警報未確認 ${alerts.unacknowledged}</span>` : nothing}
+              ${s.bnwas && s.bnwas.stage >= 1 && !inStrip ? html`<span class="${s.bnwas.stage >= 2 ? 'alarm' : 'caution'} bnwas-badge">BNWAS 第 ${s.bnwas.stage} 階段</span>` : nothing}
             </div>`
           : nothing}
         <span class="spacer"></span>

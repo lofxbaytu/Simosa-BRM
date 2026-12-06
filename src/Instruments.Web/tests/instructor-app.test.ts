@@ -248,3 +248,79 @@ describe('教官站操舵模式(示範模式)', () => {
     expect(opLog.events.filter((e) => e.kind === 'steeringMode').map((e) => e.label)).toEqual(['操舵模式 FU 隨動 → NFU 非隨動(泵 both)', 'NFU 推桿推舵', 'NFU 推桿放開', '操舵模式 NFU 非隨動 → 應急操舵(泵 both)']);
   });
 });
+
+// 第三十九輪之二(審查 REV39b-1):簡化模式執行中,頁首 .alarms 不重複頂列徽章已經顯示的六種狀態(已凍結、擱淺、故障、階段、警報未確認、BNWAS);
+// 頂列沒有的項目(錄影中、碰撞、硬性失敗、練習已結束、資料可疑)照舊在頁首;簡化模式的簡報 / 已結束階段與完整教官站六種都還在頁首。
+// 端對端 02 頂列案例的真實流程碰不到 BNWAS ≥ 1(要等休眠期 180 s 以上),這裡以示範模式的真元件、直接給狀態涵蓋六種。
+describe('簡化教官模式執行中的頁首不重複頂列的狀態(第三十九輪之二)', () => {
+  beforeAll(async () => {
+    await import('../src/instructor-app.js');
+  });
+
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  type Inner = App & { shipState: unknown; issues: string[]; recStatus: { state: string } };
+  const STRIP_STATES = /^(已凍結|擱淺|故障:|階段 |警報未確認 |BNWAS 第)/;
+  const SIX = ['已凍結', '擱淺', '故障:gyroFailure', '故障:mainEngineFailure', '階段 emergency', '警報未確認 1', 'BNWAS 第 2 階段'];
+  /** 六種狀態都成立,另加頂列沒有、只在頁首的碰撞 / 硬性失敗 / 練習已結束 / 資料可疑 / 錄影中。示範核心收到指令時會推新狀態,所以每次量之前重新給 */
+  const inject = async (app: App) => {
+    const inner = app as Inner;
+    const base = defaultState('FSB1');
+    inner.shipState = {
+      ...base,
+      t: 120,
+      flags: { ...base.flags, frozen: true, aground: true, collision: true },
+      faults: ['gyroFailure', 'mainEngineFailure'],
+      scenario: { id: 'E09_blackout', phase: 'emergency', hardFailed: true, ended: true },
+      alerts: [{ id: 'startAirLow', number: 1, priority: 'alarm', category: 'B', source: 'engine', state: 'activeUnacknowledged', text: '起動空氣低壓', raisedAt_s: 100, escalated: false, count: 1, audible: true }],
+      bnwas: { mode: 'on', active: true, stage: 2, dormant_s: 180 },
+    };
+    inner.issues = ['heading'];
+    inner.recStatus = { ...inner.recStatus, state: 'recording' };
+    await app.updateComplete;
+  };
+  const headerItems = (app: App) => Array.from(app.shadowRoot!.querySelectorAll('header .alarms > *')).map((e) => e.textContent!.trim());
+  const stripKeys = (app: App) => Array.from(app.shadowRoot!.querySelectorAll<HTMLElement>('.stage.running .strip [data-strip-badge]')).map((e) => e.dataset.stripBadge);
+  const ONLY_HEADER = ['● 錄影中', '碰撞', '硬性失敗', '練習已結束', '資料可疑 1'];
+
+  it('執行中:頁首沒有六種狀態、頂列有六個徽章;頂列沒有的項目仍在頁首。已結束、簡報階段與完整教官站:六種都在頁首', async () => {
+    const app = await mountApp('/?demo=1&mode=simple');
+    const scenarioPanel = app.shadowRoot!.querySelector('brm-scenario-panel') as App;
+    scenarioPanel.shadowRoot!.querySelector<HTMLButtonElement>('button.load')!.click();
+    await app.updateComplete;
+    // 簡報階段(沒有頂列):六種都在頁首
+    expect(app.shadowRoot!.querySelector('.stage.briefing')).not.toBeNull();
+    await inject(app);
+    expect(headerItems(app).filter((t) => STRIP_STATES.test(t)), '簡報階段的頁首').toEqual(SIX);
+
+    app.shadowRoot!.querySelector<HTMLButtonElement>('button.start')!.click();
+    await app.updateComplete;
+    expect(app.shadowRoot!.querySelector('.stage.running')).not.toBeNull();
+    await inject(app);
+    const running = headerItems(app);
+    expect(running.filter((t) => STRIP_STATES.test(t)), '執行中的頁首不重複頂列的狀態').toEqual([]);
+    for (const t of ONLY_HEADER) expect(running, `執行中的頁首仍有「${t}」`).toContain(t);
+    // 頂列徽章(單元測試的 DOM 量不到寬度:可用寬度視為無限,全部直接畫出、沒有「+N」)
+    expect(stripKeys(app).sort(), '執行中頂列的徽章').toEqual(['aground', 'alerts', 'bnwas', 'faults', 'frozen', 'phase']);
+
+    // 按兩次「結束練習」→ 已結束(沒有頂列):六種回到頁首
+    const end = app.shadowRoot!.querySelector<HTMLButtonElement>('.stage.running .actions button.end')!;
+    end.click();
+    await app.updateComplete;
+    app.shadowRoot!.querySelector<HTMLButtonElement>('.stage.running .actions button.end')!.click();
+    await app.updateComplete;
+    expect(app.shadowRoot!.querySelector('.stage.ended')).not.toBeNull();
+    await inject(app);
+    expect(headerItems(app).filter((t) => STRIP_STATES.test(t)), '已結束的頁首').toEqual(SIX);
+  });
+
+  it('完整教官站:六種狀態照舊在頁首', async () => {
+    const app = await mountApp('/?demo=1');
+    await inject(app);
+    const items = headerItems(app);
+    expect(items.filter((t) => STRIP_STATES.test(t))).toEqual(SIX);
+    for (const t of ONLY_HEADER) expect(items).toContain(t);
+  });
+});

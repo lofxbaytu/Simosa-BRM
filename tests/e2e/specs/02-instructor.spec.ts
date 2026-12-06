@@ -2872,11 +2872,15 @@ test('簡化教官模式執行中的下方說明第二行顯示主機起動空�
   }
 });
 
-test('簡化教官模式執行中的頂列(第三十九輪;1093×614、1280×720、1366×768 × 剛開始 / 一個未確認警報 / 已凍結 + 警報 / E09 失電後):任何狀態都一行、高度與航跡圖 / 側欄 / 下方一列的外框不變,狀態是右側的小徽章(或「+N」的 title)找得到,版面判定 0 項', async ({ page, env, core }) => {
+test('簡化教官模式執行中的頂列(第三十九輪;1093×614、1280×720、1366×768 × 剛開始 / 一個未確認警報 / 已凍結 + 警報 / E09 失電後):任何狀態都一行、高度與頁首 / 側欄 / 下方一列的外框不變(有沒有訊息橫幅都一樣),頁首不重複頂列的狀態,狀態是右側的小徽章(或「+N」的 title)找得到,版面判定 0 項', async ({ page, env, core }) => {
   // 第三十九輪:頂列原本是 flex-wrap,狀態項接在數值後面;1093×614 有任何未確認警報(DejaVu Sans 連沒有狀態項時)就折成兩行 84 px、
   // 航跡圖矮 45 px、VHF PTT 要捲動。現在數值區不換行(窄視窗縮字級與間距)、狀態改成右側最多兩小行的徽章,放不下的收成「+N」(lib/strip-badges.ts)。
   // 判定的順序:先頂列高度 / 一行 / 數值不被裁(修改前的建置在這裡就失敗),再版面判定,最後找徽章。每個狀態都等模擬 ≥ 2 s、頂列連續兩次量到相同才量
   // (不靠「量得快」通過;第三十八輪 REV38-2)。
+  // 第三十九輪之二:語音 / 訊息橫幅只佔航跡圖那一欄、側欄跨橫幅與航跡圖兩列(有沒有橫幅側欄外框都相同);簡化模式執行中頁首不再列出頂列已有的六種狀態
+  // (已凍結、擱淺、故障、階段、警報未確認、BNWAS)。原本 E09 失電後的 1093×614 例外(只容許 VHF PTT)與比外框時扣掉頁首變高(dh)的作法都拿掉:
+  // 頁首高度、側欄與下方一列的外框在四種狀態直接比(E09 有橫幅也比),航跡圖在沒有橫幅的狀態之間直接比;有橫幅時另在同一個 evaluate 裡把橫幅拿掉再量一次,
+  // 側欄外框必須與有橫幅時相同、航跡圖外框回到與剛開始相同。最後按「結束練習」:結束頁沒有頂列,這幾種狀態回到頁首。
   test.setTimeout(300_000);
   const errors = new PageErrors(page);
   const VPS = [
@@ -2893,10 +2897,13 @@ test('簡化教官模式執行中的頂列(第三十九輪;1093×614、1280×720
     timeCaution: boolean;
     boxes: { plot: Box; side: Box; actions: Box };
     header: number;
+    /** 頁首狀態區(.alarms)各項的文字 */
+    headerItems: string[];
     banner: boolean;
     badges: StripBadgeProbe[];
     report: LayoutReport;
-    reportNoBanner: LayoutReport | null;
+    /** 有橫幅時:同一刻把橫幅拿掉(display: none、拿掉 has-voice)再量的外框與判定 */
+    noBanner: { boxes: { plot: Box; side: Box; actions: Box }; report: LayoutReport } | null;
   };
   // 徽章是否被裁:裁切框是徽章區的 .sblist(overflow: hidden;在數值區右緣 + 10 px 的 margin 之後),上下左右都比,另比視窗右緣與文字是否比徽章寬。
   // 審查 REV39-2:原本比的是頂列外框與數值區右緣,徽章左邊被 .sblist 切掉 ≤ 10 px 時抓不到(下面 probeSelfCheck 確認這個判定抓得到)
@@ -2905,7 +2912,7 @@ test('簡化教官模式執行中的頂列(第三十九輪;1093×614、1280×720
     return r.left < lr.left - 0.5 || r.right > lr.right + 0.5 || r.top < lr.top - 0.5 || r.bottom > lr.bottom + 0.5
       || r.right > document.documentElement.clientWidth || e.scrollWidth > e.clientWidth + 1;
   })`;
-  // 一次 evaluate 量完(中間不會有狀態幀更新畫面)。有語音 / 訊息橫幅時另量「橫幅暫時拿掉」的版面判定(見下面 E09 1093×614 的說明)
+  // 一次 evaluate 量完(中間不會有狀態幀更新畫面)。有語音 / 訊息橫幅時另量「橫幅暫時拿掉」的外框與版面判定(側欄外框不因橫幅改變)
   const probe = (): Promise<StripProbe> =>
     page.evaluate(`(() => {
       const probe = ${probeLayout.toString()};
@@ -2924,25 +2931,27 @@ test('簡化教官模式執行中的頂列(第三十九輪;1093×614、1280×720
       const lr = sblist ? sblist.getBoundingClientRect() : sr;
       const badges = Array.from(strip.querySelectorAll('[data-strip-badge]')).map((e) => ({ key: e.dataset.stripBadge, text: e.textContent.trim(), title: e.title, clipped: badgeClipped(e, lr) }));
       const banner = stage.querySelector('.voice-banner');
-      let reportNoBanner = null;
+      const boxes = () => ({ plot: box(stage.querySelector('brm-track-plot')), side: box(stage.querySelector('.side')), actions: box(stage.querySelector('.actions')) });
+      let noBanner = null;
       if (banner) {
         const had = stage.classList.contains('has-voice');
         const prev = banner.style.display;
         banner.style.display = 'none';
         stage.classList.remove('has-voice');
-        try { reportNoBanner = probe(spec); } finally { banner.style.display = prev; if (had) stage.classList.add('has-voice'); }
+        try { noBanner = { boxes: boxes(), report: probe(spec) }; } finally { banner.style.display = prev; if (had) stage.classList.add('has-voice'); }
       }
       return {
         strip: r1(sr.height),
         tops: new Set(vals.map((e) => Math.round(e.getBoundingClientRect().top))).size,
         valClipped: vals.length !== 7 || vals.some((e) => outside(e.getBoundingClientRect())),
         timeCaution: !!vals[0] && !!vals[0].querySelector('.v.caution'),
-        boxes: { plot: box(stage.querySelector('brm-track-plot')), side: box(stage.querySelector('.side')), actions: box(stage.querySelector('.actions')) },
+        boxes: boxes(),
         header: r1(app.querySelector('header').getBoundingClientRect().height),
+        headerItems: Array.from(app.querySelectorAll('header .alarms > *')).map((e) => e.textContent.trim()),
         banner: !!banner,
         badges,
         report: probe(spec),
-        reportNoBanner,
+        noBanner,
       };
     })()`);
   /** 頂列連續兩次量到相同(高度、徽章、外框)才回傳;徽章的排法要等 ResizeObserver 與實際寬度回饋,第一幀還沒有量到可用寬度 */
@@ -2959,6 +2968,8 @@ test('簡化教官模式執行中的頂列(第三十九輪;1093×614、1280×720
     return p;
   };
   const startH = new Map<number, number>();
+  // 頁首不應該再出現的六種狀態(頂列的徽章已經顯示;instructor-app.ts renderHeader 的 inStrip)
+  const STRIP_STATE_IN_HEADER = /^(已凍結|擱淺|故障:|階段 |警報未確認 |BNWAS 第)/;
   const startProbe = new Map<number, StripProbe>();
   // 徽章本身,或「+N」的 title(「+N」放不下時收起來的各項接在最後一個徽章的 title;lib/strip-badges.ts moreHidden)
   const has = (p: StripProbe, key: string, detail: RegExp) => p.badges.some((b) => b.key === key) || p.badges.some((b) => detail.test(b.title));
@@ -2993,31 +3004,28 @@ test('簡化教官模式執行中的頂列(第三十九輪;1093×614、1280×720
         startProbe.set(vp.width, p);
       }
       expect(p.strip, `${where} 頂列高度與剛開始相同(px)`).toBe(startH.get(vp.width));
-      // 航跡圖 / 側欄 / 下方一列的外框不因狀態改變(同一個情境、沒有語音橫幅的狀態之間比)。頁首(與完整教官站共用、不在這一輪的範圍)
-      // 的狀態徽章可能讓頁首多折一行(DejaVu Sans 的 1280×720 已凍結 + 警報:+29.6 px):頁首變高多少,航跡圖與側欄就往下移、變矮多少,其餘不變
-      if (state !== 'E09 失電後') {
-        const s0 = startProbe.get(vp.width)!;
-        const dh = Math.round((p.header - s0.header) * 10) / 10;
-        const shifted = (b: Box) => (b ? { x: b.x, y: Math.round((b.y - dh) * 10) / 10, w: b.w, h: Math.round((b.h + dh) * 10) / 10 } : b);
-        expect({ plot: shifted(p.boxes.plot), side: shifted(p.boxes.side), actions: p.boxes.actions }, `${where} 航跡圖 / 側欄 / 下方一列的外框(頁首變高 ${dh} px 已扣除)`).toEqual(s0.boxes);
-        if (dh !== 0) test.info().annotations.push({ type: '簡化模式頁首變高(第三十九輪範圍外)', description: `${where}:頁首 ${s0.header} → ${p.header} px` });
+      // 頁首:不列出頂列已有的六種狀態(第三十九輪之二),高度與剛開始相同(修改前 E09 失電後頁首列出五個故障、階段與警報,1093 寬 65.6 → 67.6 px)
+      const s0 = startProbe.get(vp.width)!;
+      expect(p.headerItems.filter((t) => STRIP_STATE_IN_HEADER.test(t)), `${where} 頁首重複頂列的狀態`).toEqual([]);
+      expect(p.header, `${where} 頁首高度與剛開始相同(px)`).toBe(s0.header);
+      // 側欄 / 下方一列的外框在每個狀態都與剛開始相同(有語音 / 訊息橫幅的 E09 也是);航跡圖在沒有橫幅的狀態之間相同
+      expect({ side: p.boxes.side, actions: p.boxes.actions }, `${where} 側欄 / 下方一列的外框`).toEqual({ side: s0.boxes.side, actions: s0.boxes.actions });
+      if (!p.banner) expect(p.boxes.plot, `${where} 航跡圖的外框`).toEqual(s0.boxes.plot);
+      else {
+        // 有橫幅:同一刻把橫幅拿掉,側欄外框不變(橫幅只佔航跡圖那一欄)、航跡圖回到與剛開始相同、判定仍 0 項
+        expect(p.noBanner!.boxes.side, `${where} 橫幅拿掉時的側欄外框(與有橫幅時相同)`).toEqual(p.boxes.side);
+        expect(p.noBanner!.boxes.plot, `${where} 橫幅拿掉時的航跡圖外框(與剛開始相同)`).toEqual(s0.boxes.plot);
+        expect(layoutFailures(p.noBanner!.report), `${where} 橫幅拿掉時的版面問題`).toEqual([]);
       }
-      // 2. 版面判定 0 項。唯一的例外:E09 失電後的 1093×614 —— 失電時核心送出語音 / 訊息橫幅,橫幅一列(29.5 px + 間距 10 px)把側欄壓矮,
-      //    VHF PTT 不捲動時被蓋住。橫幅那一列不在這一輪的範圍(web-layout.md 第 2.3 節);這一格要求:判定只有 VHF PTT 這一項,
-      //    而且同一刻把橫幅拿掉時 0 項(頂列不是原因)
+      // 2. 版面判定 0 項(每一格都是,沒有例外;第三十九輪第一段在 E09 失電後的 1093×614 容許「VHF PTT」一項 —— 橫幅那一列橫跨兩欄把側欄壓矮)
       const fails = layoutFailures(p.report);
-      if (state === 'E09 失電後' && vp.width === 1093 && p.banner) {
-        expect(fails.every((f) => f.startsWith('關鍵控制:VHF PTT:')), `${where} 只有 VHF PTT(橫幅造成):${JSON.stringify(fails)}`).toBe(true);
-        expect(layoutFailures(p.reportNoBanner!), `${where} 橫幅拿掉時的版面問題`).toEqual([]);
-      } else {
-        expect(fails, `${where} 版面問題`).toEqual([]);
-      }
+      expect(fails, `${where} 版面問題`).toEqual([]);
       // 3. 徽章:不被裁;「擱淺」「警報未確認 N」永遠直接顯示;凍結時模擬時間標 caution
       expect(p.badges.filter((b) => b.clipped).map((b) => b.text), `${where} 被裁的徽章`).toEqual([]);
       expect(p.timeCaution, `${where} 模擬時間的 caution 顏色`).toBe(expectFrozen);
       expect(has(p, 'frozen', /^已凍結/m), `${where} 已凍結的徽章或「+N」`).toBe(expectFrozen);
       await extra(p, where);
-      test.info().annotations.push({ type: '簡化模式頂列(第三十九輪)', description: `${where}:${p.strip} px;徽章 ${JSON.stringify(p.badges.map((b) => b.text))};判定 ${JSON.stringify(fails)}` });
+      test.info().annotations.push({ type: '簡化模式頂列(第三十九輪)', description: `${where}:${p.strip} px;頁首 ${p.header} px ${JSON.stringify(p.headerItems)};橫幅 ${p.banner};徽章 ${JSON.stringify(p.badges.map((b) => b.text))};判定 ${JSON.stringify(fails)}` });
     }
   };
   const alertsBadge = (p: StripProbe, where: string, min: number) => {
@@ -3097,7 +3105,8 @@ test('簡化教官模式執行中的頂列(第三十九輪;1093×614、1280×720
     await core.waitState((s) => (s.flags as { aground?: boolean } | undefined)?.aground === true, 60_000, 'E09 擱淺');
     await simFor(1, '擱淺後模擬 1 s');
     type Pin = { inRows: boolean; right: boolean; center: boolean; wider: boolean } | null;
-    type Wide = { aground: Pin; alerts: Pin; more: Pin; titles: string; overflow: boolean; count: number };
+    /** header:頁首 .alarms 各項的文字(簡化模式執行中擱淺只在頂列,頁首不重複;審查 REV39b-1 —— 前面四種狀態都沒有擱淺,這裡是案例裡唯一真的擱淺的地方) */
+    type Wide = { aground: Pin; alerts: Pin; more: Pin; titles: string; overflow: boolean; count: number; header: string[] };
     const wide = (): Promise<Wide> =>
       page.evaluate(`(() => {
         const root = document.querySelector('brm-instructor-app').shadowRoot;
@@ -3115,7 +3124,8 @@ test('簡化教官模式執行中的頂列(第三十九輪;1093×614、1280×720
         };
         const all = Array.from(strip.querySelectorAll('[data-strip-badge]'));
         return { aground: pin('aground'), alerts: pin('alerts'), more: pin('more'), titles: all.map((e) => e.title).join('\\n'),
-          overflow: sblist.classList.contains('overflow'), count: all.length };
+          overflow: sblist.classList.contains('overflow'), count: all.length,
+          header: Array.from(root.querySelectorAll('header .alarms > *')).map((e) => e.textContent.trim()) };
       })()`);
     const ws = await core.nextState();
     const wsPhase = (ws.scenario as { phase?: string } | undefined)?.phase;
@@ -3136,6 +3146,8 @@ test('簡化教官模式執行中的頂列(第三十九輪;1093×614、1280×720
           w = w2;
         }
         const where = `徽章字距 ${em} em(1093×614,E09 失電後擱淺)`;
+        // 頁首不重複頂列的狀態(第三十九輪之二;審查 REV39b-1:擱淺只有這一段真的成立,原本沒有檢查頁首)
+        expect(w.header.filter((t) => STRIP_STATE_IN_HEADER.test(t)), `${where} 頁首重複頂列的狀態`).toEqual([]);
         for (const key of ['aground', 'alerts'] as const) {
           const b = w[key];
           expect(b, `${where} 「${key}」直接顯示`).not.toBeNull();
@@ -3154,9 +3166,23 @@ test('簡化教官模式執行中的頂列(第三十九輪;1093×614、1280×720
     }
     // 掃描要真的走到「一小行只放得下一個徽章、+N 不畫」的情形,這個檢查才有意義
     expect({ reachedOverflow, reachedHidden }, '加字距掃描走到 overflow 與「+N」放不下').toEqual({ reachedOverflow: true, reachedHidden: true });
+    // 練習結束(E09 失電後擱淺中按兩次「結束練習」):結束頁沒有頂列,擱淺、警報未確認、故障、階段回到頁首(第三十九輪之二只在執行中不重複)
+    const endBtn = page.locator('.stage.running .actions button.end');
+    await endBtn.click();
+    await endBtn.click();
+    await expect(page.locator('.stage.ended')).toBeVisible({ timeout: 15_000 });
+    const endState = await core.nextState();
+    const endFaults = (endState['faults'] as string[] | undefined) ?? [];
+    const endPhase = (endState.scenario as { phase?: string } | undefined)?.phase;
+    const headerAlarms = page.locator('header .alarms');
+    await expect(headerAlarms.locator(':scope > *', { hasText: /^擱淺$/ }), '結束頁的頁首「擱淺」').toHaveCount(1);
+    await expect(headerAlarms.locator(':scope > *', { hasText: /^警報未確認 \d+$/ }), '結束頁的頁首「警報未確認 N」').toHaveCount(1);
+    expect(endFaults.length, '結束時的故障數').toBeGreaterThanOrEqual(1);
+    await expect(headerAlarms.locator(':scope > *', { hasText: /^故障:/ }), '結束頁的頁首每個故障一項').toHaveCount(endFaults.length);
+    if (endPhase && endPhase !== 'normal') await expect(headerAlarms.locator(':scope > *', { hasText: `階段 ${endPhase}` }), '結束頁的頁首階段').toHaveCount(1);
     errors.expectNone();
   } finally {
-    if (await freeze.textContent().catch(() => null) === '恢復') await freeze.click().catch(() => undefined);
+    if ((await freeze.count()) > 0 && (await freeze.textContent()) === '恢復') await freeze.click().catch(() => undefined);
     const back = 'E05_pilot_traffic';
     core.send({ type: 'loadScenario', value: scenarioPath(back), args: { id: back, path: scenarioPath(back) } });
     await core.waitState((s) => s.scenario?.id === back && s.t < 5, 30_000, `重新載入 ${back}`);
