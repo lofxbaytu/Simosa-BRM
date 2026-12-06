@@ -498,7 +498,9 @@ export class InstructorApp extends LitElement {
          1093×614 有任何狀態項(DejaVu Sans 連沒有狀態項時)就折成兩行 84 px、航跡圖矮 45 px、VHF PTT 要捲動。
          字級隨頂列寬度(容器查詢單位 cqi;頂列寬 = 視窗寬 − 34 px):頂列 ≥ 1332 px(視窗 1366 以上)數值 30 px、標籤 13 px、間距 22 px,與原本相同;
          頂列 1059 px(視窗 1093)數值 22 px、標籤 12 px、間距 12 px,中間線性。高度 = 數值字級 × 1.3(30 px 時 39 px,與原本一行相同),至少 34 px(徽章兩小行)。
-         --strip-tight:數值區加上「永遠顯示」的徽章仍放不下時(只在極端數值 + 較寬的字型)數值字級每級再小 2 px(instructor-app.ts measureStrip) */
+         --strip-tight:數值區加上「永遠顯示」的徽章(擱淺、警報未確認)與「+N」仍放不下時(只在極端數值 + 較寬的字型)逐級收緊(instructor-app.ts measureStrip):
+         第 1、2 級先把數值間距每級縮 5 px(最少 12 px);第 3 級起才把數值字級每級縮 2 px(最少 22 px),而且只在頂列 < 1332 px(視窗 1366 以下)——
+         1366 寬以上的字級在任何狀態都與原本相同。1093 寬時字級與間距本來就在下限,收緊不再有作用(餘裕見 web-layout.md 第 2.3 節)。 */
       .simple .stage.running .strip {
         grid-column: 1 / -1;
         container: strip / inline-size;
@@ -516,13 +518,18 @@ export class InstructorApp extends LitElement {
         display: flex;
         flex-wrap: nowrap;
         white-space: nowrap;
-        gap: 6px clamp(12px, calc(3.663cqi - 26.79px), 22px);
+        gap: 6px max(12px, calc(clamp(12px, 3.663cqi - 26.79px, 22px) - min(var(--strip-tight, 0), 2) * 5px));
         align-items: baseline;
       }
       .simple .strip .v {
-        font-size: max(22px, calc(clamp(22px, 2.9304cqi - 9.03px, 30px) - var(--strip-tight, 0) * 2px));
+        font-size: clamp(22px, 2.9304cqi - 9.03px, 30px);
         font-weight: 700;
         font-variant-numeric: tabular-nums;
+      }
+      @container strip (max-width: 1331.5px) {
+        .simple .strip .v {
+          font-size: max(22px, calc(clamp(22px, 2.9304cqi - 9.03px, 30px) - max(var(--strip-tight, 0) - 2, 0) * 2px));
+        }
       }
       .simple .strip .l {
         color: var(--ob-text-secondary);
@@ -548,6 +555,10 @@ export class InstructorApp extends LitElement {
         gap: 2px 4px;
         overflow: hidden;
       }
+      /* 連固定的徽章都放不下時各小行靠上排:前兩小行看得到,第三小行起在下面被裁(放什麼在前兩小行由 fitStripBadges 決定;審查 REV39-1) */
+      .simple .strip .sbadges .sblist.overflow {
+        align-content: flex-start;
+      }
       .simple .strip .sbadge {
         font-size: 13px;
         font-weight: 700;
@@ -562,7 +573,6 @@ export class InstructorApp extends LitElement {
         background: var(--ob-alarm);
         color: var(--ob-alarm-text);
         border-color: var(--ob-alarm);
-        padding: 0 5px;
       }
       .simple .strip .sbadge.more {
         cursor: help;
@@ -750,7 +760,8 @@ export class InstructorApp extends LitElement {
   private loadTimer: ReturnType<typeof setTimeout> | null = null;
   /**
    * 簡化模式執行中頂列的狀態徽章(第三十九輪;lib/strip-badges.ts):徽章區可用的寬度(px;0 = 還沒量到,不收任何徽章)、
-   * 數值區縮小的級數(0–4,每級數值字級小 2 px;只在數值區加上「永遠顯示」的徽章放不下時)。由 measureStrip 依 ResizeObserver 量到的寬度設定
+   * 數值區收緊的級數(0–6;只在數值區加上「永遠顯示」的徽章與「+N」放不下時):第 1–2 級各把數值項的間距縮 5 px(不小於 12 px),
+   * 第 3 級起每級數值字級小 2 px(不小於 22 px;只在頂列寬 < 1332 px、即視窗寬 < 1366 px 時,1366 寬以上字級不變)。由 measureStrip 依 ResizeObserver 量到的寬度設定
    */
   @state() private stripAvail = 0;
   @state() private stripTight = 0;
@@ -763,6 +774,8 @@ export class InstructorApp extends LitElement {
   private stripBadgeKey = '';
   private stripMeasuredKey = '';
   private stripNeed = 0;
+  /** 連固定的徽章都放不下(收緊到底仍不夠;.sblist.overflow 各小行靠上排,第三小行起看不到 —— fitStripBadges 依 flex-wrap 的實際排法讓固定的徽章留在前兩小行,「+N」排不進時不畫、改列在 title) */
+  private stripOverflow = false;
   private stripFont = '';
   private stripCanvas: OffscreenCanvasRenderingContext2D | null | undefined;
   private readonly stripWidthCache = new Map<string, number>();
@@ -1601,8 +1614,12 @@ export class InstructorApp extends LitElement {
   /** 頂列徽章與徽章區的寬度間距(px;CSS .strip .sbadges margin-left 與 .sblist 的 gap) */
   private static readonly STRIP_BADGE_MARGIN = 10;
   private static readonly STRIP_BADGE_GAP = 4;
-  /** 數值區縮小的最多級數(每級 2 px:30 → 22 px) */
-  private static readonly STRIP_TIGHT_MAX = 4;
+  /** 數值區收緊的級數:前 STRIP_GAP_LEVELS 級縮間距(每級 5 px,6 個間距),之後縮字級(每級 2 px,只在頂列 < 1332 px;CSS .strip .vals / .v) */
+  private static readonly STRIP_GAP_LEVELS = 2;
+  private static readonly STRIP_GAP_STEP = 5;
+  private static readonly STRIP_TIGHT_MAX = 6;
+  /** 頂列寬 ≥ 這個值(視窗 1366 以上)時數值字級固定 30 px(CSS @container strip (max-width: 1331.5px) 之外) */
+  private static readonly STRIP_FULL_FONT_WIDTH = 1332;
 
   override updated(): void {
     if (this.pageMode === 'simple' && this.simplePhase === 'running') this.observeStrip();
@@ -1644,7 +1661,7 @@ export class InstructorApp extends LitElement {
 
   /**
    * 量頂列:徽章區可用寬 = 頂列寬 − 數值區寬(這個寬度下看過的最大值)− 間距;數值區加上「永遠顯示」的徽章(擱淺、警報未確認)與「+N」
-   * 放不下時把數值字級縮小一級(--strip-tight),有足夠餘裕(多一級的縮減量)時放回。只在寬度或徽章改變時執行,值沒變不觸發重繪
+   * 放不下時收緊一級(--strip-tight:先縮數值間距、再縮字級,見 CSS 註解),有足夠餘裕(放回一級的增加量)時放回。只在寬度或徽章改變時執行,值沒變不觸發重繪
    */
   private measureStrip(): void {
     const o = this.stripObserved;
@@ -1662,13 +1679,24 @@ export class InstructorApp extends LitElement {
     const avail = Math.max(1, Math.floor(stripW - this.stripValsReserve - InstructorApp.STRIP_BADGE_MARGIN));
     if (avail !== this.stripAvail) this.stripAvail = avail;
     const room = stripW - valsW - InstructorApp.STRIP_BADGE_MARGIN;
-    if (room < this.stripNeed && this.stripTight < InstructorApp.STRIP_TIGHT_MAX) this.stripTight++;
+    const before = this.stripTight;
+    // 頂列 ≥ 1332 px 時字級級沒有作用(CSS 容器查詢),只用間距級
+    const max = stripW >= InstructorApp.STRIP_FULL_FONT_WIDTH ? InstructorApp.STRIP_GAP_LEVELS : InstructorApp.STRIP_TIGHT_MAX;
+    if (this.stripTight > max) this.stripTight = max;
+    else if (room < this.stripNeed && this.stripTight < max) this.stripTight++;
     else if (this.stripTight > 0) {
-      // 放回一級:放大 2 px 後數值區最多變寬 valsW × 2 / 目前字級(標籤與間距不變,實際更少),放大後仍放得下才放回,免得來回切換
-      const v = o.vals.querySelector('.v');
-      const f = v ? parseFloat(getComputedStyle(v).fontSize) || 22 : 22;
-      if (room - (valsW * 2) / f >= this.stripNeed + 2) this.stripTight--;
+      // 放回一級後數值區最多變寬多少:間距級 —— 6 個間距各 5 px;字級級 —— 放大 2 px 時 valsW × 2 / 目前字級(標籤與間距不變,實際更少)。
+      // 放回後仍放得下才放回,免得來回切換
+      let grow = 6 * InstructorApp.STRIP_GAP_STEP;
+      if (this.stripTight > InstructorApp.STRIP_GAP_LEVELS) {
+        const v = o.vals.querySelector('.v');
+        const f = v ? parseFloat(getComputedStyle(v).fontSize) || 22 : 22;
+        grow = (valsW * 2) / f;
+      }
+      if (room - grow >= this.stripNeed + 2) this.stripTight--;
     }
+    // 改了一級之後再量一次(數值區的寬度不一定變,不一定會再觸發 ResizeObserver),直到不再改變
+    if (this.stripTight !== before) void this.updateComplete.then(() => this.measureStrip());
   }
 
   /** 頂列徽章的外框寬(px):文字寬(粗體 13 px,與 .sbadge 同字型)+ 左右內距 5 px + 邊框 1 px + 3 px 餘裕(canvas 與排版的字寬差);畫出來之後改用實際寬度(observeStrip) */
@@ -1711,6 +1739,7 @@ export class InstructorApp extends LitElement {
     this.stripNeed = stripBadgesMinWidth(badges, this.stripBadgeWidth, opts);
     // 還沒量到寬度時不收(第一幀;ResizeObserver 下一幀就給寬度)
     const fit = fitStripBadges(badges, this.stripBadgeWidth, this.stripAvail > 0 ? this.stripAvail : Number.POSITIVE_INFINITY, opts);
+    this.stripOverflow = fit.overflow;
     return stripBadgeItems(fit);
   }
 
@@ -1979,11 +2008,11 @@ export class InstructorApp extends LitElement {
                   <span><span class="l">UKC</span><span class="v ${s.depthBelowKeel <= 1 ? 'alarm' : ''}">${formatMeters(s.depthBelowKeel)} m</span></span>
                 </div>
                 <div class="sbadges" data-strip-badges>
-                  <div class="sblist">
+                  <div class="sblist ${this.stripOverflow ? 'overflow' : ''}">
                     ${stripItems.map((it) =>
                       it.more
-                        ? html`<span class="sbadge more ${it.more.tone}" data-strip-badge="more" title=${it.more.title}>${it.text}</span>`
-                        : html`<span class="sbadge ${it.badge.tone}" data-strip-badge=${it.badge.key} title=${it.badge.detail.join('\n')}>${it.text}</span>`,
+                        ? html`<span class="sbadge more ${it.more.tone}" data-strip-badge="more" title=${it.title}>${it.text}</span>`
+                        : html`<span class="sbadge ${it.badge.tone}" data-strip-badge=${it.badge.key} title=${it.title}>${it.text}</span>`,
                     )}
                   </div>
                 </div>

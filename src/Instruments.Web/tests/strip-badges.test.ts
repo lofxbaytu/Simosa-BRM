@@ -4,7 +4,7 @@
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { OwnShipState } from '../src/types/state.js';
 import type { AlertItem } from '../src/types/alerts.js';
-import { STRIP_BADGE_ORDER, fitStripBadges, packsInRows, stripBadgeItems, stripBadges, stripBadgesMinWidth, stripMoreBadge, type StripStatus } from '../src/lib/strip-badges.js';
+import { STRIP_BADGE_ORDER, fitStripBadges, packsInRows, stripBadgeItems, stripBadgeRows, stripBadges, stripBadgesMinWidth, stripMoreBadge, type StripStatus } from '../src/lib/strip-badges.js';
 import { faultCatalogue } from '../src/lib/instructor-command.js';
 
 const NONE: StripStatus = { aground: false, unacknowledged: 0, bnwasStage: 0, frozen: false, phase: undefined, faults: [] };
@@ -58,6 +58,17 @@ describe('packsInRows:flex-wrap 的排法', () => {
     expect(packsInRows([50, 50, 50], 103, 2, 4)).toBe(false);
     expect(packsInRows([50, 50, 50], 104, 2, 4)).toBe(true);
     expect(packsInRows([120], 100, 2, 4)).toBe(false);
+  });
+});
+
+describe('stripBadgeRows:瀏覽器 flex-wrap 的實際排法', () => {
+  it('一小行的第一項一定放進去(比寬度寬時獨佔一小行),之後放不下就換行', () => {
+    expect(stripBadgeRows([], 100)).toEqual([]);
+    expect(stripBadgeRows([50, 50], 104, 4)).toEqual([0, 0]);
+    expect(stripBadgeRows([50, 50], 103, 4)).toEqual([0, 1]);
+    // 比寬度寬的項目獨佔一小行,下一項換到下一小行
+    expect(stripBadgeRows([120, 30, 30], 100, 4)).toEqual([0, 1, 1]);
+    expect(stripBadgeRows([30, 120, 30], 100, 4)).toEqual([0, 1, 2]);
   });
 });
 
@@ -134,10 +145,29 @@ describe('fitStripBadges:放不下的收成「+N」', () => {
   });
 
   it('連固定的徽章加「+N」都放不下:固定的仍全部直接顯示(不丟資訊),overflow = true;stripBadgesMinWidth 是剛好放得下的寬度', () => {
-    const fit = fitStripBadges(all, W, 60);
+    // 寬 80:「警報未確認 12」92 比寬度寬(獨佔一小行、左邊被裁);擱淺 32 + 「+4」32 = 68 一小行 →「擱淺 +4 / 警報未確認 12」兩小行都看得到
+    const fit = fitStripBadges(all, W, 80);
     expect(fit.overflow).toBe(true);
     expect(fit.shown.map((s) => s.badge.key)).toEqual(['aground', 'alerts']);
     expect(fit.more?.text).toBe('+4');
+    expect(fit.moreHidden).toBe(false);
+    expect(fit.moreIndex).toBe(1);
+    expect(stripBadgeItems(fit).map((i) => i.text)).toEqual(['擱淺', '+4', '警報未確認 12']);
+    // 寬 60:一小行只放得下一個徽章(擱淺 + 「+4」= 68 > 60)。審查 REV39-1:原本仍排成「擱淺 / +4 / 警報未確認 12」,
+    // 「警報未確認 12」落在看不到的第三小行。現在固定的各佔一小行,「+4」不畫,收起來的各項接在「警報未確認 12」的 title 後面
+    const narrow = fitStripBadges(all, W, 60);
+    expect(narrow.overflow).toBe(true);
+    expect(narrow.moreHidden).toBe(true);
+    const items = stripBadgeItems(narrow);
+    expect(items.map((i) => i.text)).toEqual(['擱淺', '警報未確認 12']);
+    expect(stripBadgeRows(items.map((i) => W(i.text)), 60)).toEqual([0, 1]);
+    expect(items[0]!.title).toBe('擱淺(UKC ≤ 0)');
+    expect(items[1]!.title.split('\n').slice(0, 2)).toEqual(['警報未確認 12 筆', '另有 4 項頂列放不下:']);
+    expect(items[1]!.title).toContain(narrow.more!.title);
+    const onlyAlerts = fitStripBadges(stripBadges({ ...ALL, aground: false }, label), W, 10);
+    expect(onlyAlerts.overflow).toBe(true);
+    expect(onlyAlerts.moreHidden).toBe(false);
+    expect(stripBadgeItems(onlyAlerts).map((i) => i.text)).toEqual(['警報未確認 12', '+4']);
     const min = stripBadgesMinWidth(all, W);
     expect(fitStripBadges(all, W, min).overflow).toBe(false);
     expect(fitStripBadges(all, W, min - 1).overflow).toBe(true);
@@ -145,6 +175,50 @@ describe('fitStripBadges:放不下的收成「+N」', () => {
     expect(min).toBe(92);
     expect(stripBadgesMinWidth([], W)).toBe(0);
   });
+});
+
+describe('fitStripBadges:任何寬度下「擱淺」「警報未確認 N」都落在看得到的前兩小行(審查 REV39-1)', () => {
+  // 依瀏覽器 flex-wrap 的實際排法(stripBadgeRows)驗證畫面上的順序:各寬度由寬到窄掃過,固定的徽章永遠在前兩小行;
+  // 「+N」能排進前兩小行時一定排進去,排不進時(moreHidden)收起來的每一項都在某個徽章的 title 裡
+  const cases: Array<[string, StripStatus]> = [
+    ['全部狀態', ALL],
+    ['沒有擱淺', { ...ALL, aground: false }],
+    ['擱淺與一個警報', { ...ALL, unacknowledged: 1 }],
+    ['只有擱淺與已凍結', { ...NONE, aground: true, frozen: true }],
+  ];
+  const widthFns: Array<[string, (t: string) => number]> = [
+    ['每字 10 px', W],
+    // 較寬的字型:每字 14 px + 16 px
+    ['每字 14 px', (t: string) => [...t].length * 14 + 16],
+  ];
+  for (const [name, st] of cases) {
+    for (const [wname, width] of widthFns) {
+      it(`${name}(${wname})`, () => {
+        const badges = stripBadges(st, label);
+        for (let a = 400; a >= 8; a--) {
+          const fit = fitStripBadges(badges, width, a);
+          const items = stripBadgeItems(fit);
+          const rowOf = stripBadgeRows(items.map((i) => width(i.text)), a, 4);
+          items.forEach((it, i) => {
+            if (it.badge?.pinned) expect(rowOf[i], `寬 ${a}:${it.text} 在第 ${rowOf[i]! + 1} 小行`).toBeLessThan(2);
+            if (it.more) expect(rowOf[i], `寬 ${a}:「${it.text}」在第 ${rowOf[i]! + 1} 小行`).toBeLessThan(2);
+          });
+          expect(items.filter((i) => i.badge?.pinned).map((i) => i.badge!.key), `寬 ${a}`).toEqual(badges.filter((b) => b.pinned).map((b) => b.key));
+          // 「+N」放在任何位置都排不進前兩小行,才可以不畫
+          if (fit.more && fit.moreHidden) {
+            const shownW = fit.shown.map((s) => width(s.text));
+            for (let at = 0; at <= shownW.length; at++) {
+              const rows = stripBadgeRows([...shownW.slice(0, at), width(fit.more.text), ...shownW.slice(at)], a, 4);
+              expect(Math.max(...rows), `寬 ${a}:「+N」排在第 ${at} 項時`).toBeGreaterThanOrEqual(2);
+            }
+          }
+          // 資訊不丟:收起來的每一項都在畫面上某個徽章的 title 裡
+          const titles = items.map((i) => i.title).join('\n');
+          for (const b of fit.collapsed) for (const line of b.detail) expect(titles, `寬 ${a}:${b.key}`).toContain(line);
+        }
+      });
+    }
+  }
 });
 
 describe('教官站簡化模式執行中的頂列(happy-dom)', () => {

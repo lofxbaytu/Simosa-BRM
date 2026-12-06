@@ -94,6 +94,12 @@ export interface StripBadgeFit {
   moreIndex: number;
   /** 連「永遠顯示」的徽章加「+N」都放不下(呼叫端縮小數值區;見 instructor-app.ts stripTight) */
   overflow: boolean;
+  /**
+   * 「+N」放在哪裡都排不進前 rows 小行(只在 overflow;極端數值 + 很寬的字型,徽章區窄到一小行只放得下一個徽章):
+   * 不畫「+N」(畫了也落在看不到的第 rows + 1 小行,還會把固定的徽章擠下去),它的 title 接在最後一個直接顯示的徽章的 title 後面(stripBadgeItems)。
+   * 第三十九輪審查 REV39-1:原本「+N」固定插在第一個固定徽章之後,一小行只放得下一個時「警報未確認 N」被擠到第三小行、整個看不見
+   */
+  moreHidden: boolean;
 }
 
 /**
@@ -116,6 +122,27 @@ export function packsInRows(widths: readonly number[], available: number, rows =
     }
   }
   return true;
+}
+
+/**
+ * 依序把各寬度排成 flex-wrap 的小行,回傳每一項落在第幾小行(0 起算)。與瀏覽器的 flex-wrap 相同:一小行的第一項一定放進去
+ * (比整個寬度寬時獨佔一小行、超出的部分被裁),之後的項目放不下就換到下一小行。packsInRows 把「單項比寬度寬」當放不下;
+ * 這個函式用在連固定徽章都放不下(overflow)時,判斷每一項實際落在哪一小行(看不看得到)。
+ */
+export function stripBadgeRows(widths: readonly number[], available: number, gap = 4): number[] {
+  const out: number[] = [];
+  let row = 0;
+  let used = 0;
+  for (const w of widths) {
+    if (used === 0) used = w;
+    else if (used + gap + w <= available) used += gap + w;
+    else {
+      row++;
+      used = w;
+    }
+    out.push(row);
+  }
+  return out;
 }
 
 /** 「+N」徽章:title 逐項列出收起來的徽章(故障列出每一個故障) */
@@ -146,12 +173,12 @@ export function fitStripBadges(badges: readonly StripBadge[], width: (text: stri
     for (const shown of variants) {
       const widths = shown.map((s) => width(s.text));
       if (!more) {
-        if (packsInRows(widths, available, rows, gap)) return { shown, collapsed, more, moreIndex: shown.length, overflow: false };
+        if (packsInRows(widths, available, rows, gap)) return { shown, collapsed, more, moreIndex: shown.length, overflow: false, moreHidden: false };
         continue;
       }
       const moreW = width(more.text);
       for (let at = shown.length; at >= 0; at--) {
-        if (packsInRows([...widths.slice(0, at), moreW, ...widths.slice(at)], available, rows, gap)) return { shown, collapsed, more, moreIndex: at, overflow: false };
+        if (packsInRows([...widths.slice(0, at), moreW, ...widths.slice(at)], available, rows, gap)) return { shown, collapsed, more, moreIndex: at, overflow: false, moreHidden: false };
       }
     }
     return null;
@@ -160,10 +187,22 @@ export function fitStripBadges(badges: readonly StripBadge[], width: (text: stri
     const fit = tryLayout(keep);
     if (fit) return fit;
   }
-  // 連固定的徽章加「+N」都放不下:仍然全部固定的直接顯示(資訊不丟),由呼叫端縮小數值區
+  // 連固定的徽章加「+N」都放不下:仍然全部固定的直接顯示(資訊不丟),由呼叫端縮小數值區;還是放不下時(極端數值 + 很寬的字型)
+  // 呼叫端把各小行靠上排(.sblist.overflow),第 rows + 1 小行起看不到。依 flex-wrap 的實際排法(stripBadgeRows;比寬度寬的徽章獨佔一小行、
+  // 左邊被裁)找「+N」的位置:由最後往前,取第一個讓每一項(固定的與「+N」)都落在前 rows 小行的位置(例:第一小行「擱淺 +4」、第二小行
+  // 「警報未確認 12」)。哪裡都放不下(一小行只放得下一個徽章)時固定的優先:不畫「+N」,固定的徽章各佔一小行,「+N」的 title 接在
+  // 最後一個固定徽章的 title 後面(moreHidden;審查 REV39-1:原本「+N」固定插在第一個固定徽章之後,「警報未確認 N」被擠到第三小行、整個看不見)
   const collapsed = [...optional];
   const shown = badges.filter((b) => b.pinned).map((b) => ({ badge: b, text: b.shortText ?? b.text }));
-  return { shown, collapsed, more: stripMoreBadge(collapsed), moreIndex: shown.length, overflow: true };
+  const more = stripMoreBadge(collapsed);
+  if (!more) return { shown, collapsed, more, moreIndex: shown.length, overflow: true, moreHidden: false };
+  const widths = shown.map((s) => width(s.text));
+  const moreW = width(more.text);
+  for (let at = shown.length; at >= 0; at--) {
+    const rowOf = stripBadgeRows([...widths.slice(0, at), moreW, ...widths.slice(at)], available, gap);
+    if (rowOf.every((r) => r < rows)) return { shown, collapsed, more, moreIndex: at, overflow: true, moreHidden: false };
+  }
+  return { shown, collapsed, more, moreIndex: shown.length, overflow: true, moreHidden: true };
 }
 
 /**
@@ -186,12 +225,21 @@ export function stripBadgesMinWidth(badges: readonly StripBadge[], width: (text:
   return hi;
 }
 
-/** 畫面上一項:徽章或「+N」 */
-export type StripBadgeItem = { badge: StripBadge; more: null; text: string } | { badge: null; more: StripMoreBadge; text: string };
+/** 畫面上一項:徽章或「+N」;title 是滑鼠停留時的說明(徽章的 detail;「+N」列出收起來的每一項) */
+export type StripBadgeItem = { badge: StripBadge; more: null; text: string; title: string } | { badge: null; more: StripMoreBadge; text: string; title: string };
 
-/** 排法 → 畫面上的順序(「+N」插在 moreIndex) */
+/**
+ * 排法 → 畫面上的順序(「+N」插在 moreIndex)。moreHidden(「+N」放在哪裡都看不到)時不畫「+N」,
+ * 它的 title(收起來的每一項)接在最後一個徽章的 title 後面,資訊不丟。
+ */
 export function stripBadgeItems(fit: StripBadgeFit): StripBadgeItem[] {
-  const items: StripBadgeItem[] = fit.shown.map((s) => ({ badge: s.badge, more: null, text: s.text }));
-  if (fit.more) items.splice(Math.min(Math.max(fit.moreIndex, 0), items.length), 0, { badge: null, more: fit.more, text: fit.more.text });
+  const items: StripBadgeItem[] = fit.shown.map((s) => ({ badge: s.badge, more: null, text: s.text, title: s.badge.detail.join('\n') }));
+  if (!fit.more) return items;
+  if (fit.moreHidden && items.length > 0) {
+    const last = items[items.length - 1]!;
+    last.title = `${last.title}\n另有 ${fit.collapsed.length} 項頂列放不下:\n${fit.more.title}`;
+    return items;
+  }
+  items.splice(Math.min(Math.max(fit.moreIndex, 0), items.length), 0, { badge: null, more: fit.more, text: fit.more.text, title: fit.more.title });
   return items;
 }
