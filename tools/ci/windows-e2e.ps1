@@ -5,7 +5,8 @@
   容器(Linux)無法驗證的 Windows 行為,在這裡以內建的 Windows PowerShell 5.1 實際執行:
     build     :tools\build-release.ps1 -Installer -SkipGodot(完整發行組裝 + Inno Setup 編譯安裝程式)
     install   :靜默安裝 — (a) 指定系統磁碟而未帶 /ALLOWSYSTEMDRIVE=1 時必須不安裝(也不可卡住);(b) 不指定位置時裝到預設位置(D: → G: → 系統磁碟);
-               安裝後核對檔案、開始功能表捷徑、防火牆規則、start-ship-laptop.ps1 -CheckOnly、simosa-pkg release verify(一般與 --installed)
+               安裝後核對檔案、開始功能表捷徑(含「確定性自我檢查」)、防火牆規則、start-ship-laptop.ps1 -CheckOnly、simosa-pkg release verify(一般與 --installed);
+               再以 5.1 執行 self-check.ps1 -NoWait 兩次(確定性代碼完整且兩次相同、方塊字、報告檔的版本 / 代碼 / 指紋;指紋、代碼與環境記成 INFO)
     launch    :從安裝位置啟動 — (a) -Duration 短跑(核心 50 Hz、紀錄 footer);(b) -NoWait + 專屬 Edge 設定檔(各埠、網頁 200、Edge 設定檔與下載位置、
                發行版狀態:build\run\release-status.json 的版本 = 安裝的版本、網頁 /_status/release.json 只含發行版本、軟體更新包版次與降版資訊)
                → stop-all.ps1(核心經停止檔寫完 footer、Edge 視窗關閉)→ check-local-data.ps1(安裝版模式)
@@ -192,6 +193,48 @@ function Assert-RecordFooter($File) {
     if ($last -notmatch '"kind"\s*:\s*"footer"') { throw "紀錄 $($File.Name) 最後一行不是 footer:$("$last".Substring(0, [Math]::Min(120, "$last".Length)))" }
     return "$($File.Name)($([math]::Round($File.Length / 1KB)) KB)"
 }
+# 確定性自我檢查 self-check.ps1 的輸出與報告檔(install 階段;docs\ops\確定性自我檢查.md)。保險起見先拿掉 ANSI 色碼(方塊字是 Write-Host -ForegroundColor;Linux 的 pwsh 7 導向到檔案時實測沒有色碼)
+function Remove-AnsiColor([string]$Text) { return ("$Text" -replace '\x1b\[[0-9;]*m', '') }
+# 主控台的「DETERMINISM-CODE XXXX-XXXX-XXXX」(SimCore.Host 寫的 ASCII 行):回傳代碼;沒有這一行或標 INCOMPLETE(缺情境檔)時丟例外
+function Get-SelfCheckCode([string]$Output) {
+    $text = Remove-AnsiColor $Output
+    if ([regex]::IsMatch($text, '(?m)^DETERMINISM-CODE \S+ INCOMPLETE')) { throw '代碼標 INCOMPLETE(缺少情境檔;安裝版應有全部情境檔)' }
+    $m = [regex]::Match($text, '(?m)^DETERMINISM-CODE ([0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4})\s*$')
+    if (-not $m.Success) { throw '輸出沒有「DETERMINISM-CODE XXXX-XXXX-XXXX」一行' }
+    return $m.Groups[1].Value
+}
+# self-check.ps1 印的方塊字(Write-BigCode:5 列,只由 # 與空白組成)與一般大小的代碼那一行(「   XXXX-XXXX-XXXX」)
+function Assert-SelfCheckBanner([string]$Output, [string]$Code) {
+    $text = Remove-AnsiColor $Output
+    $big = @(@($text -split "`r?`n") | Where-Object { $_ -match '^[ #]*#[ #]*$' })
+    if ($big.Count -lt 5) { throw "方塊字只有 $($big.Count) 行(預期至少 5 行)" }
+    if (-not [regex]::IsMatch($text, '(?m)^[ \t]+' + [regex]::Escape($Code) + '[ \t]*\r?$')) { throw "沒有一般大小的代碼那一行(「   ${Code}」)" }
+    return "方塊字 $($big.Count) 行"
+}
+# 報告檔:以主控台的「REPORT <路徑>」為準 —— 必須直接在 $Dir 之下、檔名 self-check-*.txt、這次寫出的(最後寫入不早於 $After);
+# 以 UTF-8 讀:version 行 = $Version、determinism-code 行 = $Code(畫面上的代碼)、有一行 fingerprint m1-<16 個小寫十六進位>。
+# 回傳 Path / Name / Fingerprint / Env(env 行:名稱 → 值)
+function Read-SelfCheckReport([string]$Output, [string]$Dir, [datetime]$After, [string]$Code, [string]$Version) {
+    $m = [regex]::Match((Remove-AnsiColor $Output), '(?m)^REPORT (.+?)[ \t]*\r?$')
+    if (-not $m.Success) { throw '輸出沒有「REPORT <路徑>」一行' }
+    $path = [System.IO.Path]::GetFullPath($m.Groups[1].Value)
+    $dirFull = [System.IO.Path]::GetFullPath($Dir).TrimEnd('\', '/')
+    if (-not [string]::Equals([System.IO.Path]::GetDirectoryName($path), $dirFull, [System.StringComparison]::OrdinalIgnoreCase)) { throw "報告檔 $path 不在 $Dir 之下" }
+    if ([System.IO.Path]::GetFileName($path) -notlike 'self-check-*.txt') { throw "報告檔名不是 self-check-*.txt:$path" }
+    if (-not (Test-Path -LiteralPath $path)) { throw "報告檔不存在:$path" }
+    $fi = Get-Item -LiteralPath $path
+    if ($fi.LastWriteTime -lt $After) { throw "報告檔 $($fi.Name) 不是這次寫出的(最後寫入 $($fi.LastWriteTime.ToString('s')))" }
+    $lines = @(Get-Content -LiteralPath $path -Encoding UTF8)
+    $ver = @($lines | Where-Object { $_ -like 'version *' })
+    if ($ver.Count -ne 1 -or $ver[0] -cne "version $Version") { throw "version 行是「$($ver -join ' / ')」(預期 version ${Version})" }
+    $dc = @($lines | Where-Object { $_ -like 'determinism-code *' })
+    if ($dc.Count -ne 1 -or $dc[0] -cne "determinism-code $Code") { throw "determinism-code 行是「$($dc -join ' / ')」(畫面上是 ${Code})" }
+    $fp = @($lines | Where-Object { $_ -cmatch '^fingerprint m1-[0-9a-f]{16}$' })
+    if ($fp.Count -ne 1) { throw "沒有「fingerprint m1-<16 個小寫十六進位>」一行(找到 $($fp.Count) 行)" }
+    $envMap = [ordered]@{}
+    foreach ($l in $lines) { if ($l -match '^env (\S+) (.*)$') { $envMap[$Matches[1]] = $Matches[2] } }
+    return [pscustomobject]@{ Path = $path; Name = $fi.Name; Fingerprint = ($fp[0] -replace '^fingerprint ', ''); Env = $envMap }
+}
 
 Write-Host "Simosa BRM Windows 端到端檢查 — 版本 $version;專案 $root;系統磁碟 $($env:SystemDrive);PowerShell $($PSVersionTable.PSVersion);階段 $($Stage -join ',')"
 
@@ -264,6 +307,7 @@ if ($Stage -contains 'install') {
                 $dir = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\Simosa BRM'
                 $lnk = @(Get-ChildItem -LiteralPath $dir -Filter '*.lnk' -ErrorAction Stop)
                 if ($lnk.Count -lt 4) { throw "$dir 只有 $($lnk.Count) 個捷徑" }
+                if (@($lnk | Where-Object { $_.BaseName -like '*確定性自我檢查*' }).Count -eq 0) { throw "沒有名稱含「確定性自我檢查」的捷徑:$(($lnk | ForEach-Object { $_.BaseName }) -join '、')" }
                 return "$($lnk.Count) 個:$(($lnk | ForEach-Object { $_.BaseName }) -join '、')"
             })
             [void](Check '防火牆規則已登錄' {
@@ -293,6 +337,61 @@ if ($Stage -contains 'install') {
             $rvi = Invoke-Proc 'dotnet' @((Join-Path $expected 'tools\updater\simosa-pkg.dll'), 'release', 'verify', '--dir', $expected, '--installed') 300 $expected
             Show-Tail 'simosa-pkg release verify --installed(剛安裝)' $rvi.Output 10
             [void](Check '安裝模式核對(release verify --installed):剛安裝好' { if ($rvi.ExitCode -ne 0) { throw "結束碼 $($rvi.ExitCode)" } })
+
+            # 確定性自我檢查(第四十輪;docs\ops\確定性自我檢查.md):與開始功能表「確定性自我檢查」相同,以 5.1 執行安裝後的 app\launch\self-check.ps1;
+            # -NoWait 不停在「按 Enter 關閉」。「DETERMINISM-CODE …」「REPORT …」兩行(ASCII)與「確定性代碼:…」由 SimCore.Host 直接寫主控台,
+            # 方塊字、一般大小的代碼與「確定性代碼(請抄下來…」由 self-check.ps1 的 Write-Host 寫出(5.1 以 -File 執行、輸出導向檔案時寫到 stdout:
+            # 上面 -CheckOnly 的「發行版狀態:…」也是 Write-Host)。報告檔留在 build\records\self-check\:紀錄包只收 build\records 第一層的 *.jsonl
+            # 與 reports\、media\,Get-NewestRecord 只看第一層 *.jsonl,build\ 是執行期資料(安裝模式核對不進入),解除安裝保留 build\records —— 後面各階段不受影響。
+            $scDir = Join-Path $expected 'build\records\self-check'
+            $scAfter = (Get-Date).AddSeconds(-2)
+            $script:scCode = $null; $script:scReport = $null
+            $rsc = Invoke-Ps51 (Join-Path $expected 'app\launch\self-check.ps1') @('-NoWait') 180 $expected
+            Show-Tail 'self-check.ps1 -NoWait(安裝位置,5.1)' $rsc.Output 30
+            $scOk = Check '確定性自我檢查 self-check.ps1 -NoWait(安裝位置,5.1):結束碼 0、確定性代碼完整' {
+                if ($rsc.TimedOut) { throw '180 秒內沒有結束(停在「按 Enter 關閉」?)' }
+                if ($rsc.ExitCode -ne 0) { throw "結束碼 $($rsc.ExitCode)" }
+                $script:scCode = Get-SelfCheckCode $rsc.Output
+                return "確定性代碼 $($script:scCode)"
+            }
+            [void](Check '確定性自我檢查:畫面有方塊字與一般大小的代碼' {
+                if (-not $script:scCode) { throw '沒有取得代碼(見上一項)' }
+                return (Assert-SelfCheckBanner $rsc.Output $script:scCode)
+            })
+            [void](Check '確定性自我檢查:報告檔(build\records\self-check\;版本、代碼、指紋)' {
+                if (-not $script:scCode) { throw '沒有取得代碼(見上面的檢查)' }
+                $script:scReport = Read-SelfCheckReport $rsc.Output $scDir $scAfter $script:scCode $version
+                return $script:scReport.Name
+            })
+            if ($script:scReport) {
+                # 之後拿 Windows 執行器的值與 Linux 開發容器的值比對(這裡只記錄,不比對;不同的作業系統本來就可能不同)
+                Info '確定性自我檢查:指紋與代碼(這台執行器)' "fingerprint $($script:scReport.Fingerprint)、determinism-code $($script:scCode)"
+                Info '確定性自我檢查:環境(這台執行器)' ((@('OSDescription', 'FrameworkDescription', 'X86.Fma.IsSupported', 'CurrentCulture') | ForEach-Object { "$_ $($script:scReport.Env[$_])" }) -join '; ')
+            }
+            $rsc2 = $null
+            if ($scOk) {
+                $rsc2 = Invoke-Ps51 (Join-Path $expected 'app\launch\self-check.ps1') @('-NoWait') 180 $expected
+                Show-Tail 'self-check.ps1 -NoWait(第二次)' $rsc2.Output 6
+            }
+            [void](Check '確定性自我檢查:同一台連跑兩次代碼相同' {
+                if (-not $script:scCode -or -not $rsc2) { throw '第一次沒有取得代碼(見上面的檢查),沒有執行第二次' }
+                if ($rsc2.TimedOut) { throw '第二次 180 秒內沒有結束' }
+                if ($rsc2.ExitCode -ne 0) { throw "第二次結束碼 $($rsc2.ExitCode)" }
+                $code2 = Get-SelfCheckCode $rsc2.Output
+                if ($code2 -cne $script:scCode) { throw "第一次 $($script:scCode)、第二次 ${code2}" }
+                return "兩次都是 $($script:scCode)"
+            })
+            # 中文是 SimCore.Host 直接寫主控台(「確定性代碼:XXXX-…」)與 self-check.ps1 的 Write-Host(「確定性代碼(請抄下來…」)兩條路;
+            # 前者在 Windows 上還沒有看過,先列為待確認(WARN),說明裡寫出哪一條正確
+            [void](Check '確定性自我檢查:中文輸出沒有變亂碼' {
+                $fromHost = [regex]::IsMatch($rsc.Output, '確定性代碼[::][0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}')
+                $fromScript = [regex]::IsMatch($rsc.Output, '確定性代碼[((]請抄下來')
+                $garbled = [regex]::IsMatch($rsc.Output, '[\uFFFD]|\?\?\?\?')
+                $detail = "SimCore.Host 的「確定性代碼:…」$(if ($fromHost) { '正確' } else { '沒有找到' });self-check.ps1 的「確定性代碼(請抄下來…」$(if ($fromScript) { '正確' } else { '沒有找到' })"
+                if ($garbled) { $detail += ';輸出含 U+FFFD 或連續四個「?」' }
+                if (-not $fromHost -or -not $fromScript -or $garbled) { throw $detail }
+                return $detail
+            } -Soft)
         }
     }
 }

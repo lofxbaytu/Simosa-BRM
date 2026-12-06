@@ -101,6 +101,10 @@ stderr 一行「自我檢查失敗(InvalidDataException):情境檔 data/scenario
 同一台連跑兩次,報告除了 `generatedUtc`、`elapsedMs` 兩行以外逐位元相同。報告放在紀錄資料夾的 `self-check/` 子資料夾,紀錄包不會打包它(只打包第一層的 `*.jsonl`、`reports/`、`media/`)。
 程式在 `PlatformSelfCheck`;探針測試 `CrossPlatformDeterminismProbeTests` 改成呼叫它(仍寫 `platform-diagnostics-determinism.log`,多了指紋與代碼)。
 捷徑:`tools/launch/self-check.ps1`(安裝程式的開始功能表「確定性自我檢查」)與 `self-check.sh`,把代碼以方塊字大大地印出來、印報告檔位置、停在「按 Enter 關閉」。
+CI 的「Windows 實機端到端」(`tools/ci/windows-e2e.ps1` 的 install 階段)在安裝後以 Windows PowerShell 5.1 執行 `app\launch\self-check.ps1 -NoWait` 兩次(與開始功能表捷徑相同的呼叫方式):
+結束碼 0、`DETERMINISM-CODE` 一行完整(不得有 `INCOMPLETE`)且兩次相同、方塊字與一般大小的代碼、`build\records\self-check\` 的報告檔(`version` = 安裝的版本、`determinism-code` 與畫面相同、
+有 `fingerprint m1-…`),開始功能表要有「確定性自我檢查」;Windows 執行器的指紋、代碼與幾行環境記成 INFO(之後與 Linux 的值比對,腳本不比對)。中文輸出是否正確先列為待確認(WARN)。
+這一段是第四十輪之二加上的,**還沒有在 Windows 上跑過,結果待這次提交的 CI**(本機只以 pwsh 7 對 Linux 的真實輸出試過各項判定的正例與反例)。
 
 #### 2.1.4 重播的實際資料(第四十輪;`CrossPlatformReplayDiagnosticsTests`)
 
