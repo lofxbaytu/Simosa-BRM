@@ -414,6 +414,25 @@ C# SimCore 物理第 2 階段(拖船 T 項、錨與錨鏈 A 項、碰墊與繫�
 
 畫面以 Playwright(Chromium,1366×768 與 1920×1080,示範模式)檢查過教官站完整/簡化模式與操船台:無水平捲動、console 無錯誤。
 
+## 配色變數(`src/styles/theme.css`)
+
+三種主題(day / dusk / night)各一組 CSS 變數,寫在 `:root[data-theme=…]`,穿透各元件的 shadow DOM;元件裡不寫死顏色。
+
+- 底色與一般文字:`--ob-bg-app` / `--ob-bg-container` / `--ob-bg-surface` / `--ob-bg-surface-raised` / `--ob-bg-input`、`--ob-plot-bg`、
+  `--ob-text` / `--ob-text-muted`、`--ob-border`、`--ob-accent` 等。
+- 狀態色(第四十一輪起每種三個):警報 alarm(紅)、警告 warning(橘)、注意 caution(黃)、正常 ok(綠)。
+  - `--ob-<狀態>`:原色,當**底色**(填色徽章、整列的淡底、粗色條、圓點)。
+  - `--ob-<狀態>-ink`:墨色,狀態色**當字**與細框線用;在所有一般底色上 ≥ 4.5:1。
+  - `--ob-<狀態>-text`:放在原色底上的字色;對原色 ≥ 4.5:1。
+- 規則:不寫 `color: var(--ob-warning)` 這種「原色當字」;警告 / 注意的原色當框線時,同一條規則要用同色當底(填色徽章)。
+  這兩條與「不寫死顏色」由 `tests/theme-contrast.test.ts` 掃原始碼把關(允許的少數例外列在測試裡,各附原因);
+  配色本身(各主題的對比、色相差、警告 / 注意 / 警報墨色分得出來、警報與警告墨色在紅綠色弱模擬下分得出來)也在同一個測試計算。
+- 原色底上的字一律用同一種狀態的 `-text`(墨色放在原色底上只有 1.7–2.1:1);狀態指示兼按鈕(例如已凍結的「凍結」鈕)停用時要寫 `opacity: 1`,
+  不套停用鈕的半透明。狀態色淡底上的字用 `--ob-text`(次要字色在淡底上常不到 4.5:1,例外列在 `web-layout.md` 第 7 節)。
+- 講評報告的列印版(白紙)用 `report/report.css` 的 `--rp-*` 紙本色,不跟主題。
+- canvas 繪圖(ECDIS 海圖、雷達畫面)自有色票,沒有用這些變數。
+- 規則的來由、各主題的值與量測結果見 `docs/design/web-layout.md` 第 7 節。
+
 ## 程式結構
 
 ```
@@ -432,7 +451,7 @@ src/Instruments.Web/
 │  ├─ report-main.ts, report/ <brm-report-app>(report-app.ts,light DOM)與 report.css(A4 列印);behavioural-anchors.json + anchors.ts(錨定描述)、
 │  │                          marker-form.ts(評估表、驗證、帶入標記、一致率)、debrief-report.ts(報告模型、manoeuvres[]、參數集來源)、
 │  │                          training-record.ts(名冊、班次、個人訓練紀錄、CSV)、report-views.ts(列印樣板)、report-store.ts(IndexedDB、教官站交接)
-│  ├─ styles/theme.css        日/黃昏/夜 CSS 變數(穿透 shadow DOM)
+│  ├─ styles/theme.css        日/黃昏/夜 CSS 變數(穿透 shadow DOM;狀態色的原色 / 墨色 / 底上字色見「配色變數」)
 │  ├─ types/                  state.ts(含 scenario/route/visibility_nm/steering/targets/truth/sensors/autopilot/alerts/bnwas)、alerts.ts(警報/BNWAS/真值型別)、
 │  │                          target.ts(TargetState、AIS 報告)、command.ts、event.ts(SimEvent、kind 列舉、
 │  │                          AcknowledgeKind;對應 Contracts 的 JSON Schema 與設計文件第 3.2 節)
@@ -493,7 +512,10 @@ src/Instruments.Web/
                               release-status(頁首的發行版本與降版提醒:無檔 / 正常 / 降版三種、版本比較、重點文字、訊息不當成 HTML、
                               完整與簡化模式有而重播檢視與駕駛台頁沒有、預設不發請求;fixtures/release-status-downgrade.json 取自真實的 simosa-pkg status;
                               船上筆電的版本:位址推導(含只寫埠號)、同一台不發跨來源請求、兩台的比較、「船上 <版本>」與四種徽章、取不到、沒有發行版狀態、
-                              連上核心才取與重試、較早的請求晚回來要丟棄、完整訊息預設收合、展開的說明依 detailLimit 縮小)
+                              連上核心才取與重試、較早的請求晚回來要丟棄、完整訊息預設收合、展開的說明依 detailLimit 縮小)、
+                              theme-contrast(三種主題的狀態色配色:墨色 / 底上字色的對比、色相差、分辨度、黃昏與夜不必要的變動;
+                              警報與警告墨色在紅綠色弱模擬下的色差、淡底上的一般字;原始碼掃描:原色當字(含包在 color-mix 裡)、
+                              原色底上的字用 -text、警告 / 注意原色當細框線、停用的「凍結」鈕不半透明、寫死的顏色、狀態色的淡底都已分類)
 ```
 
 船舶參數(LPP、船寬、舵角上限、舵機速率、MCR 轉速、車鐘各段轉速與速度、側推參數、吃水)直接由 `data/ships/FSB1|FSB2/particulars.json` 在建置時匯入(`src/lib/ship-config.ts`),與核心共用同一份資料。

@@ -105,10 +105,10 @@ export class SessionInfoPanel extends LitElement {
         border: 1px solid var(--ob-border-strong);
       }
       .status.ok {
-        border-color: var(--ob-ok);
+        border-color: var(--ob-ok-ink);
       }
       .status.bad {
-        border-color: var(--ob-warning);
+        border-color: var(--ob-warning-ink);
       }
       .issues {
         display: flex;

@@ -42,7 +42,7 @@ export class EngineReadout extends LitElement {
         opacity: 0.8;
       }
       .fill.astern {
-        fill: var(--ob-warning);
+        fill: var(--ob-warning-ink);
       }
       .order {
         stroke: var(--ob-order);

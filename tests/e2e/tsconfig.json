@@ -13,5 +13,5 @@
     "noEmit": true,
     "allowImportingTsExtensions": true
   },
-  "include": ["playwright.config.ts", "global-setup.ts", "global-teardown.ts", "support/**/*.ts", "specs/**/*.ts"]
+  "include": ["playwright.config.ts", "global-setup.ts", "global-teardown.ts", "support/**/*.ts", "specs/**/*.ts", "tools/**/*.ts"]
 }

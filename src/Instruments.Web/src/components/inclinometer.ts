@@ -62,10 +62,10 @@ export class Inclinometer extends LitElement {
         stroke-linecap: round;
       }
       .pointer.warn {
-        stroke: var(--ob-warning);
+        stroke: var(--ob-warning-ink);
       }
       .pointer.alarm {
-        stroke: var(--ob-alarm);
+        stroke: var(--ob-alarm-ink);
       }
       .static-marker {
         fill: none;
@@ -101,13 +101,13 @@ export class Inclinometer extends LitElement {
         }
       }
       .value.warn {
-        color: var(--ob-warning);
+        color: var(--ob-warning-ink);
       }
       /* 警報等級是「警報色的字」,與警示等級(.value.warn)同一種寫法。共用樣式的 .alarm 是徽章(紅底、深色字;shared.ts),
          這裡只改字色的話是紅底紅字,|橫搖角| ≥ 警報門檻時數值看不到(審查第三十一輪 conning 條時發現,兩列與單列都是):
          把徽章的底色、內距與圓角一併取消 */
       .value.alarm {
-        color: var(--ob-alarm);
+        color: var(--ob-alarm-ink);
         background: none;
         padding: 0;
         border-radius: 0;

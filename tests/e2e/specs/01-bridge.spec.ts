@@ -22,6 +22,7 @@ import {
   CONNING_NONE, CONNING_ROLL, CONNING_ROUTE, CONNING_ROUTE_USUAL, CONNING_SEA, CONNING_TWO_ROW_ASTERN, CONNING_TWO_ROW_ROUTE, CONNING_TWO_ROW_SEA,
   CONNING_TWO_ROW_STATUSES, CONNING_UNDERWAY, CONNING_USUAL, CONNING_WIDEST,
 } from '../support/conning-values.ts';
+import { expectDayContrast } from '../support/contrast.ts';
 import { BRIDGE_LAYOUT, layoutFailures, overrideConning, probeConning, probeLayout, type ConningReport } from '../support/layout.ts';
 import { PageErrors, expectConningSingleRow, expectConningTwoRows, expectHeading, waitConnected } from '../support/pages.ts';
 import { VhfPeer, expectBadgeInTitle, expectJumpInsideLog, expectSameBoxes, vhfGeometry, waitFrames } from '../support/vhf.ts';
@@ -977,6 +978,13 @@ test('教官站注入電羅經漂移(gyroDrift,沒有警報):駕駛台頁首沒�
       expect(countFault(text), `${step}:駕駛台整頁「故障」字樣比注入前多`).toBe(baseline);
     }
     errors.expectNone();
+    // 第四十一輪審查 F3:教官站故障面板的日間對比。再注入一個成立 BAM 警告的故障(測深儀失效),已注入的鈕(警告色底)裡有
+    // 情境代號(.ex,不降透明度)與「警告」小標(底上字色);其他鈕的「警報 / 警告」小標是一般底上的墨色
+    await instructor.locator('brm-fault-panel button[data-fault="echoSounderFailure"]').click();
+    await expect(instructor.locator('brm-fault-panel button[data-fault="echoSounderFailure"]')).toHaveClass(/active/);
+    await expect(instructor.locator('brm-fault-panel button[data-fault="echoSounderFailure"] .alert-tag')).toHaveText('警告');
+    await expect(instructor.locator('brm-fault-panel button[data-fault="gyroDrift"] .ex')).not.toHaveText('');
+    await expectDayContrast(instructor, ['brm-fault-panel'], '教官站故障面板(兩個已注入的故障)', ['warning', 'alarm']);
   } finally {
     await instructor.close();
     await clearAllFaults(core).catch(() => undefined);
@@ -1087,6 +1095,20 @@ test('最壞的頁首(合成狀態:擱淺 + 碰撞 + 能見度 + 資料可疑 + 
       const failures = layoutFailures(report).filter((f) => c.keys || !f.startsWith('關鍵控制:'));
       expect(failures, `操船台 ${c.width}×${c.height}(最壞的頁首)的版面問題`).toEqual([]);
       if (!c.keys) expect(report.text, '鈕內文字被切掉或溢出').toEqual([]);
+      // 第四十一輪:日間主題頁首的狀態徽章與警報面板的未確認警報列(淡底上的墨色字、圖示)對比(docs/design/web-layout.md「狀態色的用法」)
+      if (c.width === 1280) {
+        await expectDayContrast(page, ['brm-alert-panel', 'header'], '最壞的頁首(12 筆未確認警報)', ['alarm']);
+        // 第四十一輪審查 F3:操船台教官鈕「凍結」凍結後停用(注意色底、底上字色)也是狀態指示,不套停用的半透明。
+        // 以實例屬性把 brm-instructor 固定成已凍結(與上面固定頁首相同的手法;下一個視窗重新載入頁面)
+        await page.evaluate(() => {
+          const el = document.querySelector('brm-app')!.shadowRoot!.querySelector('brm-instructor') as HTMLElement & { requestUpdate(): void; updateComplete: Promise<unknown> };
+          Object.defineProperty(el, 'frozen', { configurable: true, get: () => true, set: () => undefined });
+          el.requestUpdate();
+          return el.updateComplete;
+        });
+        await expect(page.locator('brm-instructor .buttons button.frozen')).toBeDisabled();
+        await expectDayContrast(page, ['brm-instructor'], '操船台教官鈕(已凍結)', ['caution']);
+      }
     });
   }
   errors.expectNone();
@@ -1194,6 +1216,8 @@ test('主機起動空氣(第三十八輪,E05 FSB1,1280×720):連續停俥再進�
     // 學員駕駛台不顯示剩餘次數(已知限制;規劃時決定)
     await expect(page.locator('brm-app')).not.toContainText('起動空氣:剩');
     expect(layoutFailures(await page.evaluate(probeLayout, BRIDGE_LAYOUT)), '操船台 1280×720 起動空氣低壓的版面問題').toEqual([]);
+    // 第四十一輪:日間主題未確認的警告列(淡底上的墨色字、警告圖示)與頁首的狀態色對比
+    await expectDayContrast(page, ['brm-alert-panel', 'header'], '操船台起動空氣低壓(未確認的警告)', ['warning']);
 
     // 再 7 次 → 剩 0;停俥、等軸停住(倍率 10;MMG 軸還在同向轉時再進車不需起動,空氣用完也一樣,是既有規則)
     for (let i = 0; i < 7; i++) {

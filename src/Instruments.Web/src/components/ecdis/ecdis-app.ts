@@ -95,12 +95,12 @@ export class BrmEcdisApp extends LitElement {
       white-space: nowrap;
     }
     .chip.ok {
-      border-color: var(--ob-ok);
-      color: var(--ob-ok);
+      border-color: var(--ob-ok-ink);
+      color: var(--ob-ok-ink);
     }
     .chip.warn {
-      border-color: var(--ob-warning);
-      color: var(--ob-warning);
+      border-color: var(--ob-warning-ink);
+      color: var(--ob-warning-ink);
     }
     .chip.alarm {
       background: var(--ob-alarm);

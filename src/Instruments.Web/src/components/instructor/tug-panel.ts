@@ -90,13 +90,13 @@ export class TugPanel extends LitElement {
         color: var(--ob-text-secondary);
       }
       .status.working {
-        border-color: var(--ob-ok);
-        color: var(--ob-ok);
+        border-color: var(--ob-ok-ink);
+        color: var(--ob-ok-ink);
       }
       .status.connecting,
       .status.repositioning {
-        border-color: var(--ob-caution);
-        color: var(--ob-caution);
+        border-color: var(--ob-caution-ink);
+        color: var(--ob-caution-ink);
       }
       .status.parted {
         background: var(--ob-alarm);
@@ -184,7 +184,7 @@ export class TugPanel extends LitElement {
       .warn {
         grid-column: 1 / -1;
         font-size: 12px;
-        color: var(--ob-alarm);
+        color: var(--ob-alarm-ink);
         font-weight: 600;
       }
       /* ---- 精簡版(簡化教官模式) ---- */

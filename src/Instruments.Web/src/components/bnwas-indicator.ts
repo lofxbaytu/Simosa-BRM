@@ -79,11 +79,17 @@ export class BnwasIndicator extends LitElement {
         font-weight: 500;
       }
       .level-caution {
-        border-color: var(--ob-caution);
+        border-color: var(--ob-caution-ink);
         background: color-mix(in srgb, var(--ob-caution) 22%, var(--ob-bg-surface));
       }
       .level-caution .bar > span {
-        background: var(--ob-caution);
+        background: var(--ob-caution-ink);
+      }
+      /* 第 1 階段的淡底上,標題、模式與倒數改用一般字色:次要字色在淡底上黃昏 / 夜只有 3.4–3.5:1(第四十一輪審查 F5) */
+      .level-caution .title,
+      .level-caution .mode,
+      .level-caution .countdown {
+        color: var(--ob-text);
       }
       .level-alarm {
         border-color: var(--ob-alarm);

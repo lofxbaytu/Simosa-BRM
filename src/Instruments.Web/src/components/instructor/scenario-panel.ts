@@ -118,7 +118,7 @@ export class ScenarioPanel extends LitElement {
         white-space: pre-wrap;
       }
       .issues {
-        color: var(--ob-warning);
+        color: var(--ob-warning-ink);
       }
       .meta.ext {
         color: var(--ob-accent);
@@ -133,8 +133,8 @@ export class ScenarioPanel extends LitElement {
         overflow-y: auto;
         scrollbar-width: thin;
         font-size: 11px;
-        color: var(--ob-alarm);
-        border: 1px solid var(--ob-alarm);
+        color: var(--ob-alarm-ink);
+        border: 1px solid var(--ob-alarm-ink);
         border-radius: 3px;
         padding: 4px 6px;
         display: flex;

@@ -80,14 +80,14 @@ export class AnchorPanel extends LitElement {
         color: var(--ob-text-secondary);
       }
       .status.holding {
-        border-color: var(--ob-ok);
-        color: var(--ob-ok);
+        border-color: var(--ob-ok-ink);
+        color: var(--ob-ok-ink);
       }
       .status.running,
       .status.heaving,
       .status.aweigh {
-        border-color: var(--ob-caution);
-        color: var(--ob-caution);
+        border-color: var(--ob-caution-ink);
+        color: var(--ob-caution-ink);
       }
       .status.dragging {
         background: var(--ob-alarm);
@@ -117,7 +117,7 @@ export class AnchorPanel extends LitElement {
         background: var(--ob-ok);
       }
       .bar.caution > span {
-        background: var(--ob-caution);
+        background: var(--ob-caution-ink);
       }
       .bar.alarm > span {
         background: var(--ob-alarm);

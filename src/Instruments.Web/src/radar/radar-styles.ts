@@ -72,14 +72,14 @@ export const panelStyles = css`
     color: var(--ob-text-muted);
   }
   .danger {
-    color: var(--ob-alarm);
+    color: var(--ob-alarm-ink);
     font-weight: 700;
   }
   .warning {
-    color: var(--ob-warning);
+    color: var(--ob-warning-ink);
   }
   .ok {
-    color: var(--ob-ok);
+    color: var(--ob-ok-ink);
   }
   button {
     font: inherit;
@@ -167,7 +167,7 @@ export const panelStyles = css`
     background: var(--ob-accent-soft);
   }
   tr.danger td {
-    color: var(--ob-alarm);
+    color: var(--ob-alarm-ink);
     font-weight: 700;
   }
   tr.lost td {

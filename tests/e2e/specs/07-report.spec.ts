@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { OUT, ROOT, instructorUrl, reportUrl } from '../support/env.ts';
 import { ensureRunning, expect, test } from '../support/fixtures.ts';
+import { expectDayContrast } from '../support/contrast.ts';
 import { PageErrors, dropFiles, selectThenModify, waitConnected } from '../support/pages.ts';
 
 /** 本輪產生、已寫 footer 的最新核心紀錄;沒有則退回 --record 的第一份紀錄 */
@@ -44,6 +45,10 @@ test('報告頁開啟最近的核心紀錄,無 console 錯誤', async ({ page, e
   await expect(app.locator('.msg')).not.toHaveClass(/error/);
   await expect(app.locator('.msg')).toContainText(/狀態 \d+ 筆/);
   await expect(app).not.toContainText('請以「開啟檔案」載入練習紀錄');
+  // 第四十一輪:日間主題編輯區的狀態色字(「已保存」、評估表草稿徽章)對比;列印預覽是固定白紙的 --rp-* 色,不在量測範圍
+  await app.locator('[role="tab"].tab-form').click();
+  await expect(app.locator('.draft-badge')).toBeVisible();
+  await expectDayContrast(page, ['brm-report-app'], '講評報告「評估表」分頁', ['ok', 'warning']);
   errors.expectNone();
 });
 

@@ -70,7 +70,7 @@ export class AlertPanel extends LitElement {
       }
       .head .count.warning {
         background: var(--ob-warning);
-        color: #1a1000;
+        color: var(--ob-warning-text);
       }
       .head button {
         min-height: 24px;
@@ -102,10 +102,10 @@ export class AlertPanel extends LitElement {
         border-left-color: var(--ob-alarm);
       }
       .alert.tone-warning {
-        border-left-color: var(--ob-warning);
+        border-left-color: var(--ob-warning-ink);
       }
       .alert.tone-caution {
-        border-left-color: var(--ob-caution);
+        border-left-color: var(--ob-caution-ink);
       }
       .alert.unack.tone-alarm,
       .alert.unack.tone-emergency {
@@ -153,10 +153,10 @@ export class AlertPanel extends LitElement {
         font-weight: 600;
       }
       .alert.unack .state {
-        color: var(--ob-alarm);
+        color: var(--ob-alarm-ink);
       }
       .alert.tone-warning.unack .state {
-        color: var(--ob-warning);
+        color: var(--ob-warning-ink);
       }
       .tag {
         font-size: 10px;
@@ -167,15 +167,15 @@ export class AlertPanel extends LitElement {
       }
       .empty {
         font-size: 12px;
-        color: var(--ob-ok);
+        color: var(--ob-ok-ink);
         padding: 6px 2px;
       }
       .empty.muted {
         color: var(--ob-text-muted);
       }
       button.sound.off {
-        border-color: var(--ob-warning);
-        color: var(--ob-warning);
+        border-color: var(--ob-warning-ink);
+        color: var(--ob-warning-ink);
       }
       .head .station {
         font-size: 10.5px;
@@ -204,8 +204,8 @@ export class AlertPanel extends LitElement {
         border-radius: 3px;
       }
       .tag.transferred {
-        border-color: var(--ob-warning);
-        color: var(--ob-warning);
+        border-color: var(--ob-warning-ink);
+        color: var(--ob-warning-ink);
       }
       /* 窄面板(< 340 px;1093 寬的視窗):標題列各項的間距 4 → 2 px、「未確認 n」左右內距 7 → 5 px、工作站 5 → 4 px(約省 16 px),
          標題列約 296 px:332 px 的面板(內寬 314 px)放得下一行,右欄出現捲軸(Windows;約 10 px)時內寬 304 px 也放得下

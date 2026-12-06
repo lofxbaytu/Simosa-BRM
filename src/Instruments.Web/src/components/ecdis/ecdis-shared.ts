@@ -79,10 +79,10 @@ export const panelStyles = css`
     font-weight: 600;
   }
   .kv .v.warn {
-    color: var(--ob-warning);
+    color: var(--ob-warning-ink);
   }
   .kv .v.alarm {
-    color: var(--ob-alarm);
+    color: var(--ob-alarm-ink);
   }
   .kv .v.muted {
     color: var(--ob-text-muted);
@@ -159,7 +159,7 @@ export const panelStyles = css`
     background: var(--ob-accent-soft);
   }
   tbody tr.danger td {
-    color: var(--ob-alarm);
+    color: var(--ob-alarm-ink);
     font-weight: 700;
   }
   .note {
@@ -207,10 +207,10 @@ export const panelStyles = css`
     border-color: var(--ob-alarm);
   }
   .alarm-item.warning {
-    border-color: var(--ob-warning);
+    border-color: var(--ob-warning-ink);
   }
   .alarm-item.caution {
-    border-color: var(--ob-caution);
+    border-color: var(--ob-caution-ink);
   }
   .alarm-item.unack.alarm {
     background: var(--ob-alarm);

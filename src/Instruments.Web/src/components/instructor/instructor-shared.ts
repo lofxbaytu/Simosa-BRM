@@ -62,13 +62,18 @@ export const instructorStyles = css`
     font-weight: 600;
   }
   button.danger {
-    border-color: var(--ob-warning);
-    color: var(--ob-warning);
+    border-color: var(--ob-warning-ink);
+    color: var(--ob-warning-ink);
   }
   button.frozen {
     background: var(--ob-caution);
-    color: #1a1600;
+    color: var(--ob-caution-text);
     border-color: var(--ob-caution);
+  }
+  /* 完整教官站執行控制的「凍結」鈕凍結後停用(不能再按),但注意色底的鈕同時是「已凍結」的狀態指示:
+     不套 shared.ts 停用鈕的 0.45 半透明(字與底一起變淡後只剩 2.4–2.8:1;第四十一輪審查 F1)。簡化模式的同名鈕不停用,不受影響。 */
+  button.frozen:disabled {
+    opacity: 1;
   }
   .tag {
     display: inline-block;
@@ -82,12 +87,12 @@ export const instructorStyles = css`
     white-space: nowrap;
   }
   .tag.unsupported {
-    border-color: var(--ob-warning);
-    color: var(--ob-warning);
+    border-color: var(--ob-warning-ink);
+    color: var(--ob-warning-ink);
   }
   .tag.ok {
-    border-color: var(--ob-ok);
-    color: var(--ob-ok);
+    border-color: var(--ob-ok-ink);
+    color: var(--ob-ok-ink);
   }
   .list {
     flex: 1;
@@ -128,10 +133,10 @@ export const instructorStyles = css`
     color: var(--ob-text-muted);
   }
   .ok {
-    color: var(--ob-ok);
+    color: var(--ob-ok-ink);
   }
   .bad {
-    color: var(--ob-warning);
+    color: var(--ob-warning-ink);
   }
 `;
 

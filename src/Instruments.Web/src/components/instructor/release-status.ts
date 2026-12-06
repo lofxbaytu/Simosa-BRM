@@ -93,8 +93,8 @@ export class ReleaseStatusBadge extends LitElement {
       }
       /* 與頁首的分段鈕(.seg button)同高 24 px:頁首第二行原本約 20–26 px 高,徽章不讓頁首明顯變高 */
       button.badge {
-        color: var(--ob-warning);
-        border-color: var(--ob-warning);
+        color: var(--ob-warning-ink);
+        border-color: var(--ob-warning-ink);
         background: transparent;
         font-weight: 600;
         white-space: nowrap;
@@ -117,7 +117,7 @@ export class ReleaseStatusBadge extends LitElement {
         gap: 4px;
         /* 下方的 8 px 內距放在最後一列(.foot)上:見 .foot 的說明 */
         padding: 8px 12px 0;
-        border: 1px solid var(--ob-warning);
+        border: 1px solid var(--ob-warning-ink);
         border-radius: 6px;
         background: var(--ob-bg-surface);
         box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
@@ -133,7 +133,7 @@ export class ReleaseStatusBadge extends LitElement {
         flex: none;
       }
       .detail .lead strong {
-        color: var(--ob-warning);
+        color: var(--ob-warning-ink);
       }
       .detail .full {
         color: var(--ob-text-secondary);

@@ -32,15 +32,19 @@ export class FaultPanel extends LitElement {
       }
       .catalogue button.active {
         background: var(--ob-warning);
-        color: #1a1000;
+        color: var(--ob-warning-text);
         border-color: var(--ob-warning);
       }
       .catalogue .ex {
         font-size: 10px;
         opacity: 0.75;
       }
+      /* 注入中(警告色底):情境代號不降透明度,10 px 的字對底才有 4.5:1(日間 0.75 透明時 4.47、夜間 3.98) */
+      .catalogue button.active .ex {
+        opacity: 1;
+      }
       .active-list .item {
-        border-color: var(--ob-warning);
+        border-color: var(--ob-warning-ink);
       }
       .custom {
         display: flex;
@@ -66,12 +70,17 @@ export class FaultPanel extends LitElement {
         margin-left: 3px;
         padding: 0 3px;
         border-radius: 3px;
-        border: 1px solid var(--ob-alarm);
-        color: var(--ob-alarm);
+        border: 1px solid var(--ob-alarm-ink);
+        color: var(--ob-alarm-ink);
       }
       .alert-tag.warning {
-        border-color: var(--ob-warning);
-        color: var(--ob-warning);
+        border-color: var(--ob-warning-ink);
+        color: var(--ob-warning-ink);
+      }
+      /* 已注入的故障鈕是警告色的底:鈕裡的「警報 / 警告」小標改用警告色底上的字色(墨色在橙底上看不清楚) */
+      .catalogue button.active .alert-tag {
+        border-color: var(--ob-warning-text);
+        color: var(--ob-warning-text);
       }
     `,
   ];

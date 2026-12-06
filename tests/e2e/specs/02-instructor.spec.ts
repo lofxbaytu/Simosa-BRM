@@ -46,6 +46,7 @@ import { OUT, ROOT, bridgeUrl, instructorUrl, shipWebBase, stateWsUrl, webBase, 
 import { freePort } from '../support/processes.ts';
 import { ensureRunning, ensureScenario, expect, scenarioPath, test } from '../support/fixtures.ts';
 import { CONNING_NONE, CONNING_ROLL, CONNING_TWO_ROW_ASTERN, CONNING_TWO_ROW_ROUTE, CONNING_TWO_ROW_SEA, CONNING_TWO_ROW_STATUSES, CONNING_UNDERWAY, CONNING_USUAL } from '../support/conning-values.ts';
+import { expectDayContrast } from '../support/contrast.ts';
 import { BRIDGE_LAYOUT, INSTRUCTOR_LAYOUT, REPLAY_LAYOUT, SIMPLE_RUN_LAYOUT, layoutFailures, overrideConning, probeConning, probeLayout, type LayoutReport } from '../support/layout.ts';
 import { PageErrors, dropFiles, expectConningSingleRow, expectConningTwoRows, scenarioLoadButton, selectThenModify, trackPlotCorridor, waitConnected } from '../support/pages.ts';
 import { VhfPeer, expectBadgeInTitle, expectJumpInsideLog, expectSameBoxes, vhfGeometry, waitFrames } from '../support/vhf.ts';
@@ -247,6 +248,9 @@ test('凍結後教官站顯示「已凍結」且「恢復」鈕可用(核心凍�
     await frozenEvent;
     await expect(page.locator('header .alarms .caution', { hasText: '已凍結' })).toBeVisible({ timeout: 3000 });
     await expect(panel.locator('button.resume')).toBeEnabled({ timeout: 3000 });
+    // 第四十一輪審查 F1:凍結後停用的「凍結」鈕(注意色底、底上字色)同時是狀態指示,不套停用的半透明 —— 日間對比
+    await expect(panel.locator('button.freeze')).toBeDisabled();
+    await expectDayContrast(page, ['brm-run-control'], '完整教官站執行控制(凍結後的「凍結」鈕)', ['caution']);
     const resumedEvent = core.waitEvent('resumed', 10_000);
     await panel.locator('button.resume').click();
     await resumedEvent;
@@ -3147,6 +3151,8 @@ test('簡化教官模式執行中的頂列(第三十九輪;1093×614、1280×720
     await core.waitState((s) => ((s['alerts'] as { id: string }[] | undefined) ?? []).some((a) => a.id === 'startAirLow'), 15_000, 'startAirLow 成立');
     await simFor(2, '警報後模擬 2 s');
     await check('一個未確認警報', false, (p, where) => alertsBadge(p, where, 1));
+    // 第四十一輪:日間主題頂列的「警報未確認 N」徽章(一般底色上的警告墨色字與外框)對比
+    await expectDayContrast(page, ['.stage.running .strip'], '簡化模式頂列(一個未確認的警告)', ['warning']);
     const self = await probeSelfCheck();
     expect(self, '判定自我檢查:徽章左邊被 .sblist 切掉 5 px(仍在數值區右邊)時判定為被裁').toEqual({ moved: true, clipped: true, rightOfVals: true });
     // 已凍結 + 警報

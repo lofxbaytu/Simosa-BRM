@@ -246,7 +246,8 @@ describe('各方塊單列專用的樣式', () => {
     const all = rulesOf(cssOf('brm-inclinometer'));
     const alarm = all.filter((r) => r.selector === '.value.alarm' && r.at.length === 0);
     expect(alarm).toHaveLength(1);
-    expect(alarm[0]!.body).toMatch(/color:\s*var\(--ob-alarm\)/);
+    // 第四十一輪起文字用警報墨色(--ob-alarm-ink;各主題對一般底色至少 4.5:1)
+    expect(alarm[0]!.body).toMatch(/color:\s*var\(--ob-alarm-ink\)/);
     expect(alarm[0]!.body).toMatch(/background:\s*none/);
     expect(alarm[0]!.body).toMatch(/padding:\s*0/);
     expect(alarm[0]!.body).toMatch(/border-radius:\s*0/);
@@ -316,6 +317,10 @@ describe('比平常多一位數的數值(long)', () => {
     expect(invalid.shadowRoot!.querySelector('.main .value.big')!.getAttribute('style')).toBe('--ukc-chars:6;opacity:0.45;text-decoration:line-through');
     const invalidShort = await mount('brm-depth', { ukc: 19.2, waterDepth: 25, sensorInvalid: true });
     expect(invalidShort.shadowRoot!.querySelector('.main .value.big')!.getAttribute('style')).toBe('opacity:0.45;text-decoration:line-through');
+    // 擱淺(警報色底)時只有刪除線、不淡化(第四十一輪:淡化的字在警報色底上對比只有約 2:1)
+    const invalidAground = await mount('brm-depth', { ukc: 0.6, waterDepth: 7, sensorInvalid: true, aground: true });
+    expect(invalidAground.shadowRoot!.querySelector('.main')!.classList.contains('alarm')).toBe(true);
+    expect(invalidAground.shadowRoot!.querySelector('.main .value.big')!.getAttribute('style')).toBe('text-decoration:line-through');
     // 樣式:xlong 的字級是「方塊寬度的 130 % ÷ 字元數」(六個字元 21.7 %),排在 long(26.5 %)之後
     const rules = rulesOf(cssOf('brm-depth'));
     const longRule = rules.findIndex((r) => r.selector === '.main .value.big.long');

@@ -31,7 +31,7 @@ export class SteeringPanel extends LitElement {
         font-weight: 400;
       }
       .status.emergency {
-        color: var(--ob-warning);
+        color: var(--ob-warning-ink);
       }
       .modes {
         display: grid;

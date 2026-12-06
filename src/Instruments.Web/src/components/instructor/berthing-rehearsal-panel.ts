@@ -86,13 +86,13 @@ export class BerthingRehearsalPanel extends LitElement {
         color: var(--ob-text-secondary);
       }
       .error {
-        color: var(--ob-warning);
+        color: var(--ob-warning-ink);
         font-size: 12px;
       }
       .rejected {
         font-size: 11px;
-        color: var(--ob-alarm);
-        border: 1px solid var(--ob-alarm);
+        color: var(--ob-alarm-ink);
+        border: 1px solid var(--ob-alarm-ink);
         border-radius: 3px;
         padding: 4px 6px;
         display: flex;
@@ -110,10 +110,10 @@ export class BerthingRehearsalPanel extends LitElement {
         color: var(--ob-text-muted);
       }
       .preview .warning {
-        color: var(--ob-warning);
+        color: var(--ob-warning-ink);
       }
       .ok {
-        color: var(--ob-ok);
+        color: var(--ob-ok-ink);
         font-size: 11px;
       }
       fieldset {

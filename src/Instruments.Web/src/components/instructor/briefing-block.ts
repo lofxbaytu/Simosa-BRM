@@ -76,11 +76,11 @@ export class BriefingBlock extends LitElement {
         font-size: 2.4em;
       }
       .countdown.warning {
-        color: var(--ob-warning);
+        color: var(--ob-warning-ink);
       }
       .countdown.ended,
       .ended-text {
-        color: var(--ob-alarm);
+        color: var(--ob-alarm-ink);
         font-weight: 700;
       }
       .timer button {

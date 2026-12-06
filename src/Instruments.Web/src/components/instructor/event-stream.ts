@@ -85,7 +85,7 @@ export class EventStream extends LitElement {
         border-left-color: var(--ob-ok);
       }
       .item.traffic {
-        border-left-color: var(--ob-caution);
+        border-left-color: var(--ob-caution-ink);
       }
       .item.instructor {
         border-left-color: var(--ob-text-muted);
@@ -98,10 +98,10 @@ export class EventStream extends LitElement {
         border-left-style: double;
       }
       .item.warning .text {
-        color: var(--ob-warning);
+        color: var(--ob-warning-ink);
       }
       .item.alarm .text {
-        color: var(--ob-alarm);
+        color: var(--ob-alarm-ink);
         font-weight: 600;
       }
       /* 共用樣式的 .alarm(紅底)會套到事件列,使紅字落在紅底上;事件列改為淡紅底 */

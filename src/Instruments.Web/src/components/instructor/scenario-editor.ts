@@ -455,23 +455,23 @@ export class ScenarioEditor extends LitElement {
         overflow-wrap: anywhere;
       }
       .issues .issue {
-        color: var(--ob-alarm);
+        color: var(--ob-alarm-ink);
       }
       .issues .warning {
-        color: var(--ob-warning);
+        color: var(--ob-warning-ink);
       }
       .issues .ok {
-        color: var(--ob-ok);
+        color: var(--ob-ok-ink);
       }
       .error {
-        color: var(--ob-warning);
+        color: var(--ob-warning-ink);
         font-size: 12px;
         overflow-wrap: anywhere;
       }
       .rejected {
         font-size: 11px;
-        color: var(--ob-alarm);
-        border: 1px solid var(--ob-alarm);
+        color: var(--ob-alarm-ink);
+        border: 1px solid var(--ob-alarm-ink);
         border-radius: 3px;
         padding: 4px 6px;
         display: flex;

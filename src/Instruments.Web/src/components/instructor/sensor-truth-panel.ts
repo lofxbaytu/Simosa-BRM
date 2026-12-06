@@ -49,7 +49,7 @@ export class SensorTruthPanel extends LitElement {
         min-width: 5em;
       }
       tr.faulty td {
-        color: var(--ob-alarm);
+        color: var(--ob-alarm-ink);
         font-weight: 700;
       }
       tr.faulty td.err {

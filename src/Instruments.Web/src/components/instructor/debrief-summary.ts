@@ -139,13 +139,13 @@ export class DebriefSummaryView extends LitElement {
         font-size: 11px;
       }
       tr.over td.num {
-        color: var(--ob-warning);
+        color: var(--ob-warning-ink);
       }
       tr.alarm td.num {
-        color: var(--ob-alarm);
+        color: var(--ob-alarm-ink);
       }
       tr.ok td.num {
-        color: var(--ob-ok);
+        color: var(--ob-ok-ink);
       }
       .score {
         display: flex;
@@ -163,12 +163,12 @@ export class DebriefSummaryView extends LitElement {
         font-weight: 700;
         padding: 2px 10px;
         border-radius: 12px;
-        border: 1px solid var(--ob-ok);
-        color: var(--ob-ok);
+        border: 1px solid var(--ob-ok-ink);
+        color: var(--ob-ok-ink);
       }
       .score .pass.failed {
-        border-color: var(--ob-alarm);
-        color: var(--ob-alarm);
+        border-color: var(--ob-alarm-ink);
+        color: var(--ob-alarm-ink);
       }
       .score .meta {
         color: var(--ob-text-secondary);

@@ -80,7 +80,7 @@ export class MooringPanel extends LitElement {
         background: var(--ob-ok);
       }
       .bar.caution > span {
-        background: var(--ob-caution);
+        background: var(--ob-caution-ink);
       }
       .bar.alarm > span {
         background: var(--ob-alarm);
@@ -108,7 +108,7 @@ export class MooringPanel extends LitElement {
         color: var(--ob-text-secondary);
       }
       .st.parted {
-        color: var(--ob-alarm);
+        color: var(--ob-alarm-ink);
         font-weight: 700;
       }
     `,

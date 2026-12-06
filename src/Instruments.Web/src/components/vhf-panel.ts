@@ -121,9 +121,8 @@ export class VhfPanel extends LitElement {
     css`
       :host {
         display: block;
-        /* 警告色底上的字(未讀提示與標題列徽章的 DSC URGENCY):三種主題的警告色都是中等亮度的橙色,共用的 --ob-text-on-accent
-           在日間主題是白色(對比約 2.8:1,11 px 的字看不清楚),所以固定用接近黑色的字(三種主題的對比都在 5:1 以上) */
-        --brm-vhf-on-warning: #14100a;
+        /* 警告色底上的字(未讀提示、標題列徽章的 DSC URGENCY、PTT 忙線、DSC 待發)用主題的 --ob-warning-text(第四十一輪起;
+           原本固定 #14100a —— 共用的 --ob-text-on-accent 在日間主題是白色,對比約 2.8:1) */
       }
       /* 駕駛台右欄高度不足時以 --brm-vhf-*(app.ts 的 @container side)只縮訊息紀錄列(約兩則高)與列間距、DSC 說明整句移到 title、
          麥克風說明只留在 PTT 鈕上;字級、頻道鈕 / PTT / 文字欄 / DSC 鈕的大小不縮。未設定時為原尺寸 */
@@ -147,15 +146,15 @@ export class VhfPanel extends LitElement {
         color: var(--ob-text-secondary);
       }
       .pill.connected {
-        border-color: var(--ob-ok);
-        color: var(--ob-ok);
+        border-color: var(--ob-ok-ink);
+        color: var(--ob-ok-ink);
       }
       .pill.connecting {
-        color: var(--ob-caution);
+        color: var(--ob-caution-ink);
       }
       .pill.disconnected {
-        color: var(--ob-alarm);
-        border-color: var(--ob-alarm);
+        color: var(--ob-alarm-ink);
+        border-color: var(--ob-alarm-ink);
       }
       .lamp {
         display: inline-flex;
@@ -179,7 +178,7 @@ export class VhfPanel extends LitElement {
         box-shadow: 0 0 6px var(--ob-alarm);
       }
       .lamp.busy::before {
-        background: var(--ob-warning);
+        background: var(--ob-warning-ink);
       }
       .channels {
         display: flex;
@@ -195,7 +194,7 @@ export class VhfPanel extends LitElement {
         font-variant-numeric: tabular-nums;
       }
       .channels button.occupied {
-        border-color: var(--ob-caution);
+        border-color: var(--ob-caution-ink);
       }
       .channels .label {
         margin-right: 2px;
@@ -226,14 +225,14 @@ export class VhfPanel extends LitElement {
       }
       .ptt.busy {
         background: var(--ob-warning);
-        color: var(--ob-text-on-accent);
+        color: var(--ob-warning-text);
       }
       /* 無麥克風(被拒 / 沒有麥克風 API):PTT 停用,鈕上直接寫短句(「無麥克風 · 只能用文字 / DSC」;完整說明在 title)。
          以警示色、虛線框顯示,不用停用時的淡色(要看得清楚);字級不縮,放不下時在鈕內換行 */
       .ptt.no-mic:disabled {
         opacity: 1;
-        color: var(--ob-warning);
-        border-color: var(--ob-warning);
+        color: var(--ob-warning-ink);
+        border-color: var(--ob-warning-ink);
         border-style: dashed;
         letter-spacing: 0;
       }
@@ -313,7 +312,7 @@ export class VhfPanel extends LitElement {
       .log-jump.dsc-urgency:hover,
       .log-jump.dsc-urgency:active {
         background: var(--ob-warning);
-        color: var(--brm-vhf-on-warning);
+        color: var(--ob-warning-text);
         /* 日間主題的警告色在白底上對比只有約 2.8:1,邊框用加深的警告色讓鈕的輪廓清楚 */
         border-color: color-mix(in srgb, var(--ob-warning) 65%, #000);
       }
@@ -361,7 +360,7 @@ export class VhfPanel extends LitElement {
       }
       .unread-badge.dsc-urgency {
         background: var(--ob-warning);
-        color: var(--brm-vhf-on-warning);
+        color: var(--ob-warning-text);
       }
       .unread-badge.dsc-distress {
         background: var(--ob-alarm);
@@ -382,13 +381,13 @@ export class VhfPanel extends LitElement {
         border-left-color: var(--ob-ok);
       }
       .log .item.warning .text {
-        color: var(--ob-warning);
+        color: var(--ob-warning-ink);
       }
       .log .item.alarm {
         background: color-mix(in srgb, var(--ob-alarm) 14%, transparent);
       }
       .log .item.alarm .text {
-        color: var(--ob-alarm);
+        color: var(--ob-alarm-ink);
         font-weight: 600;
       }
       .log .time {
@@ -430,12 +429,12 @@ export class VhfPanel extends LitElement {
         font-weight: 600;
       }
       .dsc button.distress {
-        border-color: var(--ob-alarm);
-        color: var(--ob-alarm);
+        border-color: var(--ob-alarm-ink);
+        color: var(--ob-alarm-ink);
       }
       .dsc button.urgency {
-        border-color: var(--ob-warning);
-        color: var(--ob-warning);
+        border-color: var(--ob-warning-ink);
+        color: var(--ob-warning-ink);
       }
       .dsc button.armed {
         background: var(--ob-alarm);
@@ -443,14 +442,14 @@ export class VhfPanel extends LitElement {
       }
       .dsc button.armed.urgency {
         background: var(--ob-warning);
-        color: var(--ob-text-on-accent);
+        color: var(--ob-warning-text);
       }
       .hint {
         font-size: 10px;
         color: var(--ob-text-muted);
       }
       .hint.warn {
-        color: var(--ob-warning);
+        color: var(--ob-warning-ink);
       }
       /* 麥克風說明:空間不足時(--brm-vhf-mic-hint-display: none)不另佔一列 —
          尚未授權 / 等待授權的說明只在 PTT 的 title;無權限 / 無麥克風 API(.on-ptt)時 PTT 鈕上已寫「無麥克風 · 只能用文字 / DSC」,

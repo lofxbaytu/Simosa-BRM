@@ -86,7 +86,7 @@ export class SeaReadout extends LitElement {
       }
       .interaction.event .value,
       .interaction.event .label {
-        color: var(--ob-warning);
+        color: var(--ob-warning-ink);
       }
       .interaction .value,
       .motion .value {

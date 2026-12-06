@@ -125,7 +125,7 @@ export class TrackPlot extends LitElement {
       }
       .notice.frozen {
         background: var(--ob-caution);
-        color: #1a1600;
+        color: var(--ob-caution-text);
       }
       .notice.alarm {
         background: var(--ob-alarm);
@@ -160,7 +160,7 @@ export class TrackPlot extends LitElement {
         text-align: left;
       }
       .targets tr.alarm td {
-        color: var(--ob-alarm);
+        color: var(--ob-alarm-ink);
         font-weight: 600;
       }
       .targets tr.aisoff td:first-child {

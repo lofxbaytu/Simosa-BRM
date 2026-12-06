@@ -2,6 +2,20 @@
  * 主題色票:參考 OpenBridge 設計指南的日/黃昏/夜三種配色(自寫,不使用 @oicl/openbridge-webcomponents)。
  * 規則:紅色只用於警報(--ob-alarm);橙色警告、黃色注意(規劃書第 7.3 節)。
  * 以 <html data-theme="day|dusk|night"> 切換;CSS 變數可穿透 Lit 的 shadow DOM。
+ *
+ * 狀態色(警報 alarm / 警告 warning / 注意 caution / 正常 ok)每一種有三個變數(第四十一輪;docs/design/web-layout.md「狀態色的用法」):
+ *  - --ob-<狀態>        原色:當底色(填色徽章、整列的底)、粗色條(≥ 3 px 的左邊條、進度條)、大面積填色、color-mix 調淡底。
+ *                       不拿來當文字色或細框線(日間主題的橙、黃對白底只有 2.8 / 2.1:1)。
+ *  - --ob-<狀態>-ink    墨色:狀態色當文字、細框線(1–2 px)、圖示、圓點,用在一般底色上(--ob-bg-app / -container / -surface /
+ *                       -surface-raised / -input、--ob-plot-bg,以及同一種狀態色調出來的淡底列)。三種主題都 ≥ 4.5:1
+ *                       (tests/theme-contrast.test.ts)。黃昏 / 夜原色已過門檻的,墨色等於原色(外觀不變)。
+ *  - --ob-<狀態>-text   底上字色:字放在原色的底上(填色徽章裡的字)。≥ 4.5:1;日間的橙 / 黃底配深色字。
+ *                       (--ob-alarm-text 原本就是「警報色底上的字」,四種狀態的 -text 都是這個意思。)
+ * 墨色的色相與原色相差 ≤ 15°;警告與注意的墨色彼此、與警報墨色、與 --ob-text 分得出來(色相差 ≥ 15°,或對比 ≥ 1.3:1 且色相差 ≥ 10°)。
+ * 警報墨色與警告墨色另外在第二型 / 第一型色覺模擬(Machado 2009,嚴重度 1.0)下也要分得出來:三種主題模擬後 ΔE76 都 ≥ 23
+ *(1a00a74 日間把原色當字時,第二型色覺下的值是 23.3)。
+ * 其他狀態兩兩之間(例如日間的警告 / 注意在第一型色覺下)沒有下限:要靠文字與圖示分辨(docs/design/web-layout.md 第 7 節)。
+ * 夜間主題的頁面另有 filter: brightness(var(--ob-dim)) 整頁調暗;門檻以計算後的顏色(調暗前)判定。
  */
 :root,
 :root[data-theme='day'] {
@@ -32,10 +46,19 @@
   --ob-grid: #cbd3dc;
   --ob-plot-bg: #dde6ee;
   --ob-alarm: #d62828;
+  /* 日間警報墨色比原色深很多:警告墨色已在 4.5:1 容許的最亮處附近,警報與警告只能靠警報墨色變深拉開亮度,
+     第二型 / 第一型色覺(紅綠色弱)下才分得出來(第四十一輪審查 F2;tests/theme-contrast.test.ts) */
+  --ob-alarm-ink: #8a1e24;
   --ob-alarm-text: #ffffff;
   --ob-warning: #e0850c;
+  --ob-warning-ink: #9f4f09;
+  --ob-warning-text: #1a1000;
   --ob-caution: #d4b106;
+  --ob-caution-ink: #5c5503;
+  --ob-caution-text: #1a1000;
   --ob-ok: #2e7d32;
+  --ob-ok-ink: #2b742e;
+  --ob-ok-text: #ffffff;
   --ob-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
   --ob-focus: 0 0 0 2px var(--ob-accent);
   --ob-dim: 1;
@@ -69,10 +92,17 @@
   --ob-grid: #343c43;
   --ob-plot-bg: #181d21;
   --ob-alarm: #ff4d4d;
+  --ob-alarm-ink: #ff8585;
   --ob-alarm-text: #140000;
   --ob-warning: #f59e0b;
+  --ob-warning-ink: #f59e0b;
+  --ob-warning-text: #1a1000;
   --ob-caution: #e8cc2f;
+  --ob-caution-ink: #e8cc2f;
+  --ob-caution-text: #1a1000;
   --ob-ok: #4cc26a;
+  --ob-ok-ink: #4cc26a;
+  --ob-ok-text: #0d1117;
   --ob-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
   --ob-focus: 0 0 0 2px var(--ob-accent);
   --ob-dim: 1;
@@ -106,10 +136,17 @@
   --ob-grid: #1b2126;
   --ob-plot-bg: #04060a;
   --ob-alarm: #e03c3c;
+  --ob-alarm-ink: #e55c5c;
   --ob-alarm-text: #0b0000;
   --ob-warning: #c47f12;
+  --ob-warning-ink: #c37e12;
+  --ob-warning-text: #1a1000;
   --ob-caution: #b8a21f;
+  --ob-caution-ink: #b8a21f;
+  --ob-caution-text: #1a1000;
   --ob-ok: #3a9a56;
+  --ob-ok-ink: #3a9a56;
+  --ob-ok-text: #05080b;
   --ob-shadow: none;
   --ob-focus: 0 0 0 2px var(--ob-accent);
   --ob-dim: 0.85;

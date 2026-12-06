@@ -96,10 +96,10 @@ export const tileStyles = css`
     padding: 0;
   }
   .warning {
-    color: var(--ob-warning);
+    color: var(--ob-warning-ink);
   }
   .caution {
-    color: var(--ob-caution);
+    color: var(--ob-caution-ink);
   }
   svg {
     display: block;

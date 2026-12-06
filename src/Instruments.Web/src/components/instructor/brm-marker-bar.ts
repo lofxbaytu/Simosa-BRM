@@ -88,12 +88,12 @@ export class BrmMarkerBar extends LitElement {
       .polarity button.plus.active {
         background: var(--ob-ok);
         border-color: var(--ob-ok);
-        color: #fff;
+        color: var(--ob-ok-text);
       }
       .polarity button.delta.active {
         background: var(--ob-warning);
         border-color: var(--ob-warning);
-        color: #1a1000;
+        color: var(--ob-warning-text);
       }
       .item .cat {
         font-weight: 600;

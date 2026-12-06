@@ -88,11 +88,11 @@ export class ExternalReadout extends LitElement {
         font-weight: 700;
       }
       .alarm-text {
-        color: var(--ob-alarm);
+        color: var(--ob-alarm-ink);
         font-weight: 700;
       }
       .caution-text {
-        color: var(--ob-caution);
+        color: var(--ob-caution-ink);
         font-weight: 700;
       }
       .note {

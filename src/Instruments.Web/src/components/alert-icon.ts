@@ -2,7 +2,7 @@
 //  - alarm 紅色三角形(緊急警報加粗雙框)、warning 黃橙圓形、caution 黃色方形,內有「!」;
 //  - 未確認(activeUnacknowledged)閃爍,caution 不閃;
 //  - 靜音中:右下加「喇叭 + 斜線」;已解除未確認:右下加打勾;已確認:不閃、實心。
-// 顏色取主題變數:--ob-alarm(紅,只用於警報)、--ob-warning(黃橙)、--ob-caution(黃)。
+// 顏色取主題變數:--ob-alarm(紅,只用於警報)、--ob-warning(黃橙)、--ob-caution(黃);外框用墨色(--ob-*-ink)、「!」用底上字色(--ob-*-text)。
 
 import { css, svg } from 'lit';
 import type { AlertVisual } from '../lib/alerts.js';
@@ -23,18 +23,26 @@ export const alertIconStyles = css`
     fill: var(--ob-alarm);
     stroke: var(--ob-alarm);
   }
+  /* 警告 / 注意:形狀填原色、外框用墨色(日間主題的橙 / 黃對白底只有 2.8 / 2.1:1,外框加深後 ≥ 3:1;框寬不變)。
+     「!」是原色底上的字,用各狀態的底上字色(第四十一輪) */
   .alert-icon.tone-warning .shape {
     fill: var(--ob-warning);
-    stroke: var(--ob-warning);
+    stroke: var(--ob-warning-ink);
   }
   .alert-icon.tone-caution .shape {
     fill: var(--ob-caution);
-    stroke: var(--ob-caution);
+    stroke: var(--ob-caution-ink);
   }
   .alert-icon .mark {
-    fill: #101010;
+    fill: var(--ob-alarm-text);
     font-weight: 800;
     font-size: 13px;
+  }
+  .alert-icon.tone-warning .mark {
+    fill: var(--ob-warning-text);
+  }
+  .alert-icon.tone-caution .mark {
+    fill: var(--ob-caution-text);
   }
   .alert-icon .ring {
     fill: none;

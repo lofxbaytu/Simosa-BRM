@@ -212,7 +212,7 @@ export class TimelinePanel extends LitElement {
         white-space: nowrap;
       }
       .item.fired {
-        border-color: var(--ob-ok);
+        border-color: var(--ob-ok-ink);
       }
       .item.disarmed {
         opacity: 0.55;
@@ -228,12 +228,12 @@ export class TimelinePanel extends LitElement {
         font-size: 11px;
       }
       button.force {
-        border-color: var(--ob-warning);
-        color: var(--ob-warning);
+        border-color: var(--ob-warning-ink);
+        color: var(--ob-warning-ink);
       }
       button.force.holding {
         background: var(--ob-warning);
-        color: #1a1000;
+        color: var(--ob-warning-text);
       }
       .status {
         font-size: 10px;
@@ -295,7 +295,7 @@ export class TimelinePanel extends LitElement {
         white-space: nowrap;
       }
       .countdown.counting {
-        border-color: var(--ob-caution);
+        border-color: var(--ob-caution-ink);
       }
       .countdown.overdue,
       .countdown.missed {
@@ -303,11 +303,11 @@ export class TimelinePanel extends LitElement {
       }
       .countdown.overdue .rem,
       .countdown.missed .rem {
-        color: var(--ob-alarm);
+        color: var(--ob-alarm-ink);
       }
       .countdown.met .rem,
       .countdown.late .rem {
-        color: var(--ob-ok);
+        color: var(--ob-ok-ink);
       }
     `,
   ];

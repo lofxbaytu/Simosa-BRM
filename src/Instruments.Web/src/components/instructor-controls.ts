@@ -35,14 +35,17 @@ export class InstructorControls extends LitElement {
       .buttons .reset {
         grid-column: span 2;
       }
-      .buttons .frozen {
+      /* 已凍結:鈕停用(不能再按),但注意色底的「凍結」同時是狀態指示,不套停用的半透明(字對底才有 4.5:1) */
+      .buttons .frozen,
+      .buttons .frozen:disabled {
         background: var(--ob-caution);
-        color: #1a1600;
+        color: var(--ob-caution-text);
         border-color: var(--ob-caution);
+        opacity: 1;
       }
       .confirm {
         font-size: 11px;
-        color: var(--ob-warning);
+        color: var(--ob-warning-ink);
       }
       /* 窄欄(1366–1900 寬的操船台):凍結 / 恢復 / 重設直排,標題的英文與說明文字不顯示 */
       @container (max-width: 150px) {

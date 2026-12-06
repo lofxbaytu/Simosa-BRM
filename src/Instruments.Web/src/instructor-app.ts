@@ -218,7 +218,7 @@ export class InstructorApp extends LitElement {
         background: var(--ob-ok);
       }
       .pill.connecting::before {
-        background: var(--ob-caution);
+        background: var(--ob-caution-ink);
       }
       .pill.disconnected {
         background: var(--ob-alarm);
@@ -230,7 +230,7 @@ export class InstructorApp extends LitElement {
       }
       .pill.stale {
         background: var(--ob-warning);
-        color: #1a1000;
+        color: var(--ob-warning-text);
         border-color: var(--ob-warning);
       }
       /* 狀態徽章(故障、階段、休息時間未確認、警報未確認…)直接當 header 的排版項目(display: contents):一個一個接在同一行後面換行。
@@ -358,8 +358,8 @@ export class InstructorApp extends LitElement {
         --brm-marker-list-max: 110px;
       }
       header .warn-badge {
-        color: var(--ob-warning);
-        border: 1px solid var(--ob-warning);
+        color: var(--ob-warning-ink);
+        border: 1px solid var(--ob-warning-ink);
         border-radius: 4px;
         padding: 1px 6px;
       }
@@ -482,7 +482,7 @@ export class InstructorApp extends LitElement {
         overflow-y: auto;
       }
       .simple .rest-warning {
-        color: var(--ob-warning);
+        color: var(--ob-warning-ink);
         font-weight: 600;
       }
       .simple .stage.running {

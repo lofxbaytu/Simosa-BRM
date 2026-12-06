@@ -11,6 +11,7 @@
   --rp-rule-soft: #e2e2e2;
   --rp-head: #f0f2f4;
   --rp-warn: #9a5b00;
+  --rp-caution: #5c5503;
   --rp-alarm: #b00020;
   --rp-ok: #1b6e2a;
 }
@@ -76,8 +77,8 @@ brm-report-app {
   color: var(--ob-text-on-accent);
 }
 .rp-btn.danger {
-  border-color: var(--ob-alarm);
-  color: var(--ob-alarm);
+  border-color: var(--ob-alarm-ink);
+  color: var(--ob-alarm-ink);
 }
 .rp-btn.small {
   padding: 1px 6px;
@@ -116,11 +117,11 @@ brm-report-app {
 }
 .rp-status .ok,
 p.ok {
-  color: var(--ob-ok);
+  color: var(--ob-ok-ink);
 }
 .rp-status .warn,
 .rp-status .msg.error {
-  color: var(--ob-warning);
+  color: var(--ob-warning-ink);
 }
 .rp-status .msg.info {
   color: var(--ob-text);
@@ -222,7 +223,7 @@ p.ok {
   width: 64px;
 }
 ul.warn {
-  color: var(--ob-warning);
+  color: var(--ob-warning-ink);
   margin: 4px 0;
   padding-left: 18px;
 }
@@ -231,8 +232,8 @@ ul.warn {
 .draft-badge {
   font-size: 11px;
   font-weight: normal;
-  color: var(--ob-warning);
-  border: 1px solid var(--ob-warning);
+  color: var(--ob-warning-ink);
+  border: 1px solid var(--ob-warning-ink);
   border-radius: 3px;
   padding: 0 4px;
   margin-left: 6px;
@@ -257,7 +258,7 @@ ul.warn {
   background: var(--ob-accent-soft);
 }
 .form-chip.done {
-  border-color: var(--ob-ok);
+  border-color: var(--ob-ok-ink);
 }
 .validation {
   display: flex;
@@ -268,11 +269,11 @@ ul.warn {
 }
 .err-count,
 .issue.error {
-  color: var(--ob-alarm);
+  color: var(--ob-alarm-ink);
 }
 .warn-count,
 .issue.warning {
-  color: var(--ob-warning);
+  color: var(--ob-warning-ink);
 }
 fieldset.cat {
   border: 1px solid var(--ob-border);
@@ -306,7 +307,7 @@ fieldset.cat legend .en {
   border-left-color: var(--ob-ok);
 }
 .qm.delta {
-  border-left-color: var(--ob-warning);
+  border-left-color: var(--ob-warning-ink);
 }
 .qm-t {
   font-variant-numeric: tabular-nums;
@@ -317,7 +318,7 @@ fieldset.cat legend .en {
   padding: 6px 0;
 }
 .el.low .el-label {
-  color: var(--ob-warning);
+  color: var(--ob-warning-ink);
 }
 .el-head {
   display: flex;
@@ -360,6 +361,7 @@ fieldset.cat legend .en {
 .score-btn.s2.active {
   background: var(--ob-warning);
   border-color: var(--ob-warning);
+  color: var(--ob-warning-text);
 }
 .anchors {
   display: grid;
@@ -760,11 +762,11 @@ table.anchors-tbl td {
   font-weight: 600;
 }
 .instructor-edit .ok {
-  color: var(--ob-ok);
+  color: var(--ob-ok-ink);
   font-weight: normal;
 }
 .instructor-edit .warn {
-  color: var(--ob-warning);
+  color: var(--ob-warning-ink);
   font-weight: normal;
 }
 .tracks-edit td {
@@ -777,17 +779,24 @@ table.anchors-tbl td {
   white-space: nowrap;
   font-weight: 600;
 }
-.flag-cell.expired,
+/* 編輯區(.flag-cell)在主題底色上,用 theme.css 的狀態墨色;列印版(.sheet 內的 .flag)固定白紙,用 --rp-* 紙本色 */
+.flag-cell.expired {
+  color: var(--ob-alarm-ink);
+}
+.flag-cell.soon {
+  color: var(--ob-warning-ink);
+}
+.flag-cell.upcoming {
+  color: var(--ob-caution-ink);
+}
 .flag.expired {
-  color: var(--rp-alarm, #b00020);
+  color: var(--rp-alarm);
 }
-.flag-cell.soon,
 .flag.soon {
-  color: var(--rp-warn, #b35c00);
+  color: var(--rp-warn);
 }
-.flag-cell.upcoming,
 .flag.upcoming {
-  color: var(--ob-caution, #8a6d00);
+  color: var(--rp-caution);
 }
 tr.flag-expired td.flag-cell {
   background: rgba(176, 0, 32, 0.08);

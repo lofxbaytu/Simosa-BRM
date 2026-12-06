@@ -72,11 +72,11 @@ export class AlertMonitor extends LitElement {
         white-space: nowrap;
       }
       tr.unack td.st {
-        color: var(--ob-alarm);
+        color: var(--ob-alarm-ink);
         font-weight: 700;
       }
       tr.tone-warning.unack td.st {
-        color: var(--ob-warning);
+        color: var(--ob-warning-ink);
       }
       td button {
         min-height: 22px;
@@ -104,7 +104,7 @@ export class AlertMonitor extends LitElement {
         font-size: 12px;
       }
       .bnwas.level-caution {
-        border-color: var(--ob-caution);
+        border-color: var(--ob-caution-ink);
         background: color-mix(in srgb, var(--ob-caution) 20%, var(--ob-bg-surface));
       }
       .bnwas.level-alarm {
@@ -117,6 +117,11 @@ export class AlertMonitor extends LitElement {
       .bnwas .cd {
         font-variant-numeric: tabular-nums;
         color: var(--ob-text-secondary);
+      }
+      /* 注意 / 警報階段的淡底上,倒數與次數改用一般字色:次要字色在淡底上只有 3.5–4.4:1(夜間警報階段 3.68;第四十一輪審查 F5) */
+      .bnwas.level-caution .cd,
+      .bnwas.level-alarm .cd {
+        color: var(--ob-text);
       }
       .mode-row {
         display: flex;
@@ -148,10 +153,10 @@ export class AlertMonitor extends LitElement {
         overflow-y: auto;
       }
       .late {
-        color: var(--ob-warning);
+        color: var(--ob-warning-ink);
       }
       .open {
-        color: var(--ob-alarm);
+        color: var(--ob-alarm-ink);
       }
     `,
   ];

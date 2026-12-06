@@ -83,7 +83,7 @@ export class ReplayView extends LitElement {
         color: var(--ob-text-secondary);
       }
       .toolbar .error {
-        color: var(--ob-warning);
+        color: var(--ob-warning-ink);
       }
       /* 降採樣的說明:資訊列之後另起一項(寬度不夠時自己折到下一行),字色與資訊列相同、加粗 */
       .toolbar .decimated {
@@ -122,13 +122,13 @@ export class ReplayView extends LitElement {
         background: var(--ob-ok);
       }
       .marks .mark.traffic {
-        background: var(--ob-caution);
+        background: var(--ob-caution-ink);
       }
       .marks .mark.instructor {
         background: var(--ob-text-muted);
       }
       .marks .mark.warning {
-        background: var(--ob-warning);
+        background: var(--ob-warning-ink);
       }
       .marks .mark.alarm {
         background: var(--ob-alarm);
@@ -158,7 +158,7 @@ export class ReplayView extends LitElement {
         height: 14px;
         width: 0;
         background: none;
-        border-left: 3px double var(--ob-warning);
+        border-left: 3px double var(--ob-warning-ink);
         transform: translateX(-2px);
       }
       .timeline input[type='range'] {
@@ -266,7 +266,7 @@ export class ReplayView extends LitElement {
         padding: 12px;
       }
       .errors {
-        color: var(--ob-warning);
+        color: var(--ob-warning-ink);
         font-size: 11px;
         max-height: 60px;
         overflow: auto;

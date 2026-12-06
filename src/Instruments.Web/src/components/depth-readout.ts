@@ -147,7 +147,10 @@ export class DepthReadout extends LitElement {
     // 「1000.0」以上(六個字元以上)再依字元數縮(--ukc-chars)
     const long = ukcText.length >= 5;
     const xlong = ukcText.length >= 6;
-    const valueStyle = `${xlong ? `--ukc-chars:${ukcText.length};` : ''}${this.sensorInvalid ? 'opacity:0.45;text-decoration:line-through' : ''}`;
+    // 測深儀無效:顯示最後有效值,淡化並加刪除線。擱淺時(警報色底)只加刪除線、不淡化 —— 淡化的白字在紅底上只有約 2:1
+    //(第四十一輪量測);「無效」另由標題的徽章表示
+    const invalidStyle = this.sensorInvalid ? (alarm ? 'text-decoration:line-through' : 'opacity:0.45;text-decoration:line-through') : '';
+    const valueStyle = `${xlong ? `--ukc-chars:${ukcText.length};` : ''}${invalidStyle}`;
     return html`
       <div class="tile">
         <div class="tile-title"><span>UKC</span><span class="zh">龍骨下水深 m${this.sensorInvalid ? html` <span class="alarm" title="測深儀無效:顯示最後有效值">無效</span>` : nothing}</span></div>

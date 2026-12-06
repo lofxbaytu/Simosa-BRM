@@ -213,7 +213,7 @@ export class BrmApp extends LitElement {
         background: var(--ob-ok);
       }
       .pill.connecting::before {
-        background: var(--ob-caution);
+        background: var(--ob-caution-ink);
       }
       .pill.disconnected {
         background: var(--ob-alarm);
@@ -225,7 +225,7 @@ export class BrmApp extends LitElement {
       }
       .pill.stale {
         background: var(--ob-warning);
-        color: #1a1000;
+        color: var(--ob-warning-text);
         border-color: var(--ob-warning);
       }
       .alarms {
@@ -254,7 +254,7 @@ export class BrmApp extends LitElement {
         cursor: pointer;
       }
       .banner.warning {
-        border-color: var(--ob-warning);
+        border-color: var(--ob-warning-ink);
       }
       .banner.alarm {
         background: var(--ob-alarm);
@@ -307,7 +307,7 @@ export class BrmApp extends LitElement {
       }
       header .alert-badge.warning {
         background: var(--ob-warning);
-        color: #1a1000;
+        color: var(--ob-warning-text);
       }
       /* 寬度 ≤ 1900 px(含 1920×1080 筆電在 125% 縮放下的 1536 px):conning 條折成兩列(conning-bar.ts 同一門檻),需要較高的列;
          操船台只有約 1150 px 寬,教官小面板改窄欄(三個鈕直排) */

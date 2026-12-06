@@ -33,7 +33,7 @@ export class SpeedReadout extends LitElement {
         }
       }
       .inv {
-        color: var(--ob-alarm);
+        color: var(--ob-alarm-ink);
         font-weight: 700;
         margin-left: 4px;
       }

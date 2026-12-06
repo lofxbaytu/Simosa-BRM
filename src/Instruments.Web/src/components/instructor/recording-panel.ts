@@ -40,7 +40,7 @@ export class RecordingPanel extends LitElement {
       }
       .dot.starting,
       .dot.stopping {
-        background: var(--ob-caution);
+        background: var(--ob-caution-ink);
       }
       .dot.error {
         background: var(--ob-alarm);
@@ -59,11 +59,11 @@ export class RecordingPanel extends LitElement {
       }
       .error {
         font-size: 11px;
-        color: var(--ob-alarm);
+        color: var(--ob-alarm-ink);
       }
       .truncated {
         font-size: 11px;
-        color: var(--ob-caution);
+        color: var(--ob-caution-ink);
       }
       .settings {
         display: flex;
@@ -95,7 +95,7 @@ export class RecordingPanel extends LitElement {
       }
       .unsupported {
         font-size: 11px;
-        color: var(--ob-caution);
+        color: var(--ob-caution-ink);
       }
       :host([compact]) .list,
       :host([compact]) .settings {

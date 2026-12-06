@@ -53,7 +53,7 @@ export class RouteReadout extends LitElement {
         transform: translateX(-50%);
       }
       .bar.over .pos {
-        background: var(--ob-warning);
+        background: var(--ob-warning-ink);
       }
       .rows {
         display: grid;
@@ -72,7 +72,7 @@ export class RouteReadout extends LitElement {
         display: contents;
       }
       .value.warn {
-        color: var(--ob-warning);
+        color: var(--ob-warning-ink);
       }
       /* conning 條單列:
          - 航線偏移的數值、左右、限值放得下時同一行,放不下時「左右 / 限值」換到下一行;方塊窄於 216 px(「1568 m R 偏右 限 1500 m」
