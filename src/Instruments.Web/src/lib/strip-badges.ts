@@ -3,10 +3,15 @@
 // 放不下的徽章收成一個「+N」,title 列出被收起來的每一項。「擱淺」與「警報未確認 N」永遠直接顯示(pinned),不收進「+N」。
 // 這裡只放純函式(組成、順序、放不放得下);寬度由呼叫端量(instructor-app.ts 以 canvas measureText 量徽章文字)。
 // 只用在教官站;學員駕駛台不顯示故障名稱(第三十三輪,使用者決定),不要用到駕駛台。
+// 顏色規則與頁首原本的規則相同(第三十九輪之三;instructor-app.ts renderHeader):「警報未確認 N」跟最高的未確認等級(warning / caution 橘框,
+// 其他紅底)、「階段」emergency 紅底、其他階段橘框。簡化模式執行中頁首不再列出這兩項(第三十九輪之二),顏色只看得到頂列這裡。
+
+import type { AlertPriority } from '../types/alerts.js';
+import { ALERT_PRIORITY_LABEL } from './alerts.js';
 
 /** 徽章種類(依重要性排序;也是 data-strip-badge 的值) */
 export type StripBadgeKey = 'aground' | 'alerts' | 'bnwas' | 'frozen' | 'phase' | 'faults';
-/** 顏色沿用既有的 alarm(紅底)/ warning / caution(字色) */
+/** 顏色沿用既有的 alarm(紅底)/ warning / caution(字色加框);三種的字型、內距、邊框寬度相同,徽章寬度只看文字 */
 export type StripBadgeTone = 'alarm' | 'warning' | 'caution';
 
 export interface StripBadge {
@@ -27,6 +32,11 @@ export interface StripStatus {
   aground: boolean;
   /** 未確認的警報筆數(alertCounts(...).unacknowledged) */
   unacknowledged: number;
+  /**
+   * 未確認的警報裡最高的等級(alertCounts(...).highestUnacknowledged;沒有未確認時 null)。
+   * 決定「警報未確認 N」的顏色:warning / caution → warning(橘框),其他(alarm、emergencyAlarm、null)→ alarm(紅底),與頁首原本的規則相同
+   */
+  unacknowledgedHighest: AlertPriority | null;
   /** BNWAS 階段(0 = 未作動) */
   bnwasStage: number;
   frozen: boolean;
@@ -52,10 +62,17 @@ function faultLine(id: string, label: (id: string) => string): string {
 export function stripBadges(st: StripStatus, faultLabel: (id: string) => string = (id) => id): StripBadge[] {
   const out: StripBadge[] = [];
   if (st.aground) out.push({ key: 'aground', text: '擱淺', tone: 'alarm', detail: ['擱淺(UKC ≤ 0)'], pinned: true });
-  if (st.unacknowledged > 0) out.push({ key: 'alerts', text: `警報未確認 ${st.unacknowledged}`, tone: 'alarm', detail: [`警報未確認 ${st.unacknowledged} 筆`], pinned: true });
+  if (st.unacknowledged > 0) {
+    // 顏色與 detail 的等級:與頁首原本的「警報未確認 N」逐字相同的條件(instructor-app.ts renderHeader);等級名稱用 ALERT_PRIORITY_LABEL
+    const top = st.unacknowledgedHighest;
+    const tone: StripBadgeTone = top === 'warning' || top === 'caution' ? 'warning' : 'alarm';
+    const detail = `警報未確認 ${st.unacknowledged} 筆${top ? `(最高等級:${ALERT_PRIORITY_LABEL[top]})` : ''}`;
+    out.push({ key: 'alerts', text: `警報未確認 ${st.unacknowledged}`, tone, detail: [detail], pinned: true });
+  }
   if (st.bnwasStage >= 1) out.push({ key: 'bnwas', text: `BNWAS ${st.bnwasStage}`, tone: st.bnwasStage >= 2 ? 'alarm' : 'caution', detail: [`BNWAS 第 ${st.bnwasStage} 階段`], pinned: false });
   if (st.frozen) out.push({ key: 'frozen', text: '已凍結', tone: 'caution', detail: ['已凍結(模擬暫停)'], pinned: false });
-  if (st.phase && st.phase !== 'normal') out.push({ key: 'phase', text: `階段 ${st.phase}`, tone: 'warning', detail: [`情境階段 ${st.phase}`], pinned: false });
+  // 階段:emergency 紅底、其他非 normal 的階段橘框(與頁首原本的規則相同)
+  if (st.phase && st.phase !== 'normal') out.push({ key: 'phase', text: `階段 ${st.phase}`, tone: st.phase === 'emergency' ? 'alarm' : 'warning', detail: [`情境階段 ${st.phase}`], pinned: false });
   const faults = [...new Set(st.faults.filter((f) => typeof f === 'string' && f.trim() !== ''))];
   if (faults.length === 1) {
     const id = faults[0]!;

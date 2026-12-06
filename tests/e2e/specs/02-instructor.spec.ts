@@ -35,6 +35,8 @@
 // 自動舵改航向可當必要事件(第三十七輪 S2):教官站載入 E02,開頭先為讓路對象 X2 改向一次(030°;三艘目標的會遇首次行動都在這時記下),
 // 跑到 T+10 min(左舷橫越船不讓路)後在操舵面板把自動舵設定航向再改 5°(030 → 035)→ 核心以 autopilotHeading 記 standOnAction 達成
 // (修改前不算,要等教官按「口頭」或逾時),時間表面板的倒數列顯示達成。
+// 簡化模式執行中頂列徽章的顏色(第三十九輪之三):「警報未確認 N」跟最高的未確認等級(只有 warning 等級的起動空氣低壓 → warning、
+// E09 失電後 alarm 等級的警報 → alarm)、「階段 emergency」是 alarm;預期值由同一刻教官站狀態的警報清單算出(STRIP_TONE)。
 import fs from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -47,6 +49,63 @@ import { CONNING_NONE, CONNING_ROLL, CONNING_TWO_ROW_ASTERN, CONNING_TWO_ROW_ROU
 import { BRIDGE_LAYOUT, INSTRUCTOR_LAYOUT, REPLAY_LAYOUT, SIMPLE_RUN_LAYOUT, layoutFailures, overrideConning, probeConning, probeLayout, type LayoutReport } from '../support/layout.ts';
 import { PageErrors, dropFiles, expectConningSingleRow, expectConningTwoRows, scenarioLoadButton, selectThenModify, trackPlotCorridor, waitConnected } from '../support/pages.ts';
 import { VhfPeer, expectBadgeInTitle, expectJumpInsideLog, expectSameBoxes, vhfGeometry, waitFrames } from '../support/vhf.ts';
+
+/**
+ * 簡化模式執行中頂列徽章的顏色(第三十九輪之三;lib/strip-badges.ts 的規則與頁首原本相同)。在 page.evaluate 的字串裡用:
+ * `(${STRIP_TONE})(教官站元件)`,同一刻讀教官站狀態(shipState)的警報清單與階段,以及頂列「警報未確認 N」「階段」「+N」徽章的文字與 class。
+ * 未確認的算法與 lib/alerts.ts alertCounts 相同(已確認與 caution 不算);最高等級 warning / caution → warning,其他 → alarm;階段 emergency → alarm、其他 → warning。
+ * unack 與徽章文字的 N 相同才表示徽章畫的是這一刻的狀態(stripToneMismatch 先比這個)
+ */
+const STRIP_TONE = `((host) => {
+  const rank = { emergencyAlarm: 0, alarm: 1, warning: 2, caution: 3 };
+  const st = host.shipState || {};
+  let unack = 0;
+  let top = null;
+  const ids = [];
+  for (const a of st.alerts || []) {
+    if (a.state === 'activeAcknowledged' || a.priority === 'caution') continue;
+    unack++;
+    ids.push(a.id + ':' + a.priority);
+    if (top === null || rank[a.priority] < rank[top]) top = a.priority;
+  }
+  const phase = st.scenario ? st.scenario.phase : undefined;
+  const strip = host.shadowRoot.querySelector('.stage.running .strip');
+  const badge = (k) => {
+    const e = strip && strip.querySelector('[data-strip-badge="' + k + '"]');
+    return e ? { text: e.textContent.trim(), tones: Array.from(e.classList).filter((c) => c !== 'sbadge' && c !== 'more'), title: e.title } : null;
+  };
+  return { unack, top, ids, phase: phase === undefined ? null : phase, alerts: badge('alerts'), phaseBadge: badge('phase'), more: badge('more') };
+})`;
+type StripTone = {
+  unack: number;
+  top: string | null;
+  ids: string[];
+  phase: string | null;
+  alerts: { text: string; tones: string[]; title: string } | null;
+  phaseBadge: { text: string; tones: string[]; title: string } | null;
+  more: { text: string; tones: string[]; title: string } | null;
+};
+/** 「警報未確認 N」與「階段」徽章的顏色是否照規則(回傳不符的說明;空陣列 = 相符)。徽章收進「+N」時只比「+N」不低於該項的顏色 */
+function stripToneMismatch(t: StripTone): string[] {
+  const out: string[] = [];
+  const alertsTone = t.top === 'warning' || t.top === 'caution' ? 'warning' : 'alarm';
+  if (t.unack > 0) {
+    if (!t.alerts) out.push(`沒有「警報未確認」徽章(未確認 ${t.unack})`);
+    else {
+      if (t.alerts.text !== `警報未確認 ${t.unack}`) out.push(`徽章「${t.alerts.text}」與狀態的未確認 ${t.unack} 筆不符`);
+      if (JSON.stringify(t.alerts.tones) !== JSON.stringify([alertsTone])) out.push(`「${t.alerts.text}」的 class ${JSON.stringify(t.alerts.tones)},最高未確認等級 ${t.top} 應為 ${alertsTone}`);
+    }
+  }
+  if (t.phase && t.phase !== 'normal') {
+    const phaseTone = t.phase === 'emergency' ? 'alarm' : 'warning';
+    if (t.phaseBadge) {
+      if (JSON.stringify(t.phaseBadge.tones) !== JSON.stringify([phaseTone])) out.push(`「${t.phaseBadge.text}」的 class ${JSON.stringify(t.phaseBadge.tones)},應為 ${phaseTone}`);
+    } else if (t.more && new RegExp(`^情境階段 ${t.phase}$`, 'm').test(t.more.title)) {
+      if (phaseTone === 'alarm' && !t.more.tones.includes('alarm')) out.push(`「${t.more.text}」收了階段 ${t.phase},class ${JSON.stringify(t.more.tones)} 應為 alarm`);
+    }
+  }
+  return out;
+}
 
 /** 與 tests/SimCore.Tests/ScenarioLoadRejectionTests.cs 相同的兩個結構 error:多邊形只有 2 點、hardFail 引用不存在的區域 */
 const INVALID_INLINE = {
@@ -2805,6 +2864,7 @@ test('簡化教官模式執行中的下方說明第二行顯示主機起動空�
     expect(g.actionsHeight, `${what} 下方一列高度(px)`).toBeLessThanOrEqual(g.buttonHeight + 0.5);
     return g;
   };
+  let sawWarningTone = false;
   try {
     for (const vp of [
       { width: 1093, height: 614 },
@@ -2851,6 +2911,18 @@ test('簡化教官模式執行中的下方說明第二行顯示主機起動空�
         );
         await expect(readout).toHaveText('起動空氣:剩 7 / 19 次');
         await expect(readout.locator('.alarm')).toHaveCount(1);
+        // 頂列「警報未確認 N」的顏色(第三十九輪之三):低壓警報未確認時,預期值由同一刻教官站狀態的警報清單算出(startAirLow 是 warning 等級;
+        // 另有 alarm 等級的未確認警報時照算出來的比)。徽章文字的 N 與狀態的未確認筆數相同才比(畫的是這一刻的狀態)
+        let tone: StripTone | null = null;
+        await expect
+          .poll(async () => {
+            tone = (await page.evaluate(`(${STRIP_TONE})(document.querySelector('brm-instructor-app'))`)) as StripTone;
+            return tone.ids.some((i) => i.startsWith('startAirLow:')) && tone.alerts?.text === `警報未確認 ${tone.unack}`;
+          }, { message: `剩 7 次 ${vp.width}×${vp.height} 低壓警報未確認、頂列「警報未確認 N」與狀態的筆數相同`, timeout: 10_000 })
+          .toBe(true);
+        expect(stripToneMismatch(tone!), `剩 7 次 ${vp.width}×${vp.height} 頂列徽章的顏色(未確認:${tone!.ids.join(', ')})`).toEqual([]);
+        if (tone!.top === 'warning') sawWarningTone = true;
+        test.info().annotations.push({ type: '簡化模式頂列「警報未確認 N」的顏色(第三十九輪之三)', description: `${vp.width}×${vp.height}:未確認 ${JSON.stringify(tone!.ids)} → ${JSON.stringify(tone!.alerts)}` });
         g = await checkReadout(`剩 7 次 ${vp.width}×${vp.height}`);
         test.info().annotations.push({ type: '簡化模式頂列高度(剩 7 次、低壓警報未確認)', description: `${vp.width}×${vp.height}:${g.stripHeight} px;下方一列 ${g.actionsHeight} px;說明第一行 ${g.line1Width} px、讀數 ${g.line2Width} px` });
         pair = await withAndWithoutReadout();
@@ -2862,6 +2934,8 @@ test('簡化教官模式執行中的下方說明第二行顯示主機起動空�
         expect(layoutFailures(pair.shown.report), `簡化模式執行階段 ${vp.width}×${vp.height}(剩 7 次、低壓警報)的版面問題`).toEqual([]);
       });
     }
+    // 至少一次真的走到「最高未確認等級是 warning」(只有低壓警報未確認)那一支,上面的顏色判定才有意義
+    expect(sawWarningTone, '低壓警報未確認時最高未確認等級是 warning(至少一種視窗)').toBe(true);
     errors.expectNone();
   } finally {
     // 重新載入:起動空氣回滿、低壓警報解除
@@ -2904,6 +2978,8 @@ test('簡化教官模式執行中的頂列(第三十九輪;1093×614、1280×720
     report: LayoutReport;
     /** 有橫幅時:同一刻把橫幅拿掉(display: none、拿掉 has-voice)再量的外框與判定 */
     noBanner: { boxes: { plot: Box; side: Box; actions: Box }; report: LayoutReport } | null;
+    /** 同一刻的狀態(未確認警報、階段)與「警報未確認 N」「階段」「+N」徽章的 class(第三十九輪之三;STRIP_TONE) */
+    tone: StripTone;
   };
   // 徽章是否被裁:裁切框是徽章區的 .sblist(overflow: hidden;在數值區右緣 + 10 px 的 margin 之後),上下左右都比,另比視窗右緣與文字是否比徽章寬。
   // 審查 REV39-2:原本比的是頂列外框與數值區右緣,徽章左邊被 .sblist 切掉 ≤ 10 px 時抓不到(下面 probeSelfCheck 確認這個判定抓得到)
@@ -2917,6 +2993,7 @@ test('簡化教官模式執行中的頂列(第三十九輪;1093×614、1280×720
     page.evaluate(`(() => {
       const probe = ${probeLayout.toString()};
       const badgeClipped = ${BADGE_CLIPPED};
+      const stripTone = ${STRIP_TONE};
       const spec = ${JSON.stringify(SIMPLE_RUN_LAYOUT)};
       const app = document.querySelector('brm-instructor-app').shadowRoot;
       const stage = app.querySelector('.stage.running');
@@ -2952,6 +3029,7 @@ test('簡化教官模式執行中的頂列(第三十九輪;1093×614、1280×720
         badges,
         report: probe(spec),
         noBanner,
+        tone: stripTone(document.querySelector('brm-instructor-app')),
       };
     })()`);
   /** 頂列連續兩次量到相同(高度、徽章、外框)才回傳;徽章的排法要等 ResizeObserver 與實際寬度回饋,第一幀還沒有量到可用寬度 */
@@ -3028,10 +3106,15 @@ test('簡化教官模式執行中的頂列(第三十九輪;1093×614、1280×720
       test.info().annotations.push({ type: '簡化模式頂列(第三十九輪)', description: `${where}:${p.strip} px;頁首 ${p.header} px ${JSON.stringify(p.headerItems)};橫幅 ${p.banner};徽章 ${JSON.stringify(p.badges.map((b) => b.text))};判定 ${JSON.stringify(fails)}` });
     }
   };
+  // 各狀態的最高未確認等級(第三十九輪之三):案例要真的走到 warning(只有起動空氣低壓)與 alarm(E09 失電後)兩支
+  const tops = new Set<string>();
   const alertsBadge = (p: StripProbe, where: string, min: number) => {
     const a = p.badges.find((b) => b.key === 'alerts');
     expect(a?.text, `${where} 「警報未確認 N」直接顯示`).toMatch(/^警報未確認 \d+$/);
     expect(Number(a!.text.split(' ')[1]), `${where} 未確認警報數`).toBeGreaterThanOrEqual(min);
+    // 顏色跟最高的未確認等級(預期值由同一刻狀態的警報清單算出;徽章文字的 N 與狀態的未確認筆數相同,畫的是這一刻的狀態)、階段 emergency 是 alarm
+    expect(stripToneMismatch(p.tone), `${where} 頂列徽章的顏色(未確認:${p.tone.ids.join(', ')};階段 ${p.tone.phase})`).toEqual([]);
+    if (p.tone.top) tops.add(p.tone.top);
   };
   const start = async (id: string) => {
     await page.setViewportSize(VPS[2]!);
@@ -3096,6 +3179,7 @@ test('簡化教官模式執行中的頂列(第三十九輪;1093×614、1280×720
       if (fb) expect(fb.text, `${where} 故障合成一個徽章`).toBe(`故障 ${faults.length}`);
       if (phase && phase !== 'normal') expect(has(p, 'phase', new RegExp(`^情境階段 ${phase}$`, 'm')), `${where} 階段 ${phase} 的徽章或「+N」`).toBe(true);
     });
+    expect([...tops].sort(), '四種狀態裡的最高未確認等級(warning:起動空氣低壓;alarm:E09 失電後)').toEqual(['alarm', 'warning']);
     // 徽章區窄到一小行只放得下一個徽章(審查 REV39-1;1093×614,E09 失電後再擱淺,以只加在徽章上的字距模擬很寬的字型、逐級加大):
     // 「擱淺」「警報未確認 N」永遠在看得到的前兩小行、右端(數字那一側)與中央點得到(比徽章區寬時左邊被裁是預期的);「+N」畫出來時也看得到;
     // 收起來的每一項都在某個徽章的 title。原本「+N」固定插在第一個固定徽章之後,一小行只放得下一個時「警報未確認 N」落在看不到的第三小行。

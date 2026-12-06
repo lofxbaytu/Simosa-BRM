@@ -324,3 +324,82 @@ describe('簡化教官模式執行中的頁首不重複頂列的狀態(第三十
     for (const t of ONLY_HEADER) expect(items).toContain(t);
   });
 });
+
+describe('簡化教官模式執行中頂列徽章的顏色與頁首原本的規則相同(第三十九輪之三)', () => {
+  beforeAll(async () => {
+    await import('../src/instructor-app.js');
+  });
+
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  type Inner = App & { stopSource(): void; shipState: unknown; hasReceived: boolean; simplePhase: string };
+  type Pr = 'emergencyAlarm' | 'alarm' | 'warning' | 'caution';
+  const alert = (id: string, priority: Pr, state = 'activeUnacknowledged') => ({ id, number: 1, priority, category: 'B', source: 'engine', state, text: id, raisedAt_s: 1, escalated: false, count: 1, audible: true });
+  /** 示範模式的真元件:停掉示範資料來源、直接進執行階段,給狀態(警報清單與階段) */
+  const running = async (pageMode: 'simple' | 'full' = 'simple') => {
+    const app = await mountApp(pageMode === 'simple' ? '/?demo=1&mode=simple' : '/?demo=1');
+    const inner = app as Inner;
+    inner.stopSource();
+    if (pageMode === 'simple') inner.simplePhase = 'running';
+    inner.hasReceived = true;
+    return app;
+  };
+  const give = async (app: App, alerts: unknown[], phase?: string) => {
+    const base = defaultState('FSB1');
+    (app as Inner).shipState = { ...base, t: 60, alerts, scenario: phase ? { id: 'E09_blackout', phase } : undefined };
+    await app.updateComplete;
+  };
+  const badge = (app: App, key: string) => app.shadowRoot!.querySelector<HTMLElement>(`.stage.running .strip [data-strip-badge="${key}"]`);
+  const tones = (el: HTMLElement | null) => (el ? [...el.classList].filter((c) => c !== 'sbadge') : null);
+
+  it('只有一筆 warning 等級的未確認警報 → 「警報未確認 1」是 warning(沒有 alarm);再加一筆 alarm 等級 → alarm;確認掉 alarm 那一筆 → 回到 warning', async () => {
+    const app = await running();
+    await give(app, [alert('startAirLow', 'warning')]);
+    let b = badge(app, 'alerts')!;
+    expect(b.textContent!.trim()).toBe('警報未確認 1');
+    expect(b.classList.contains('warning')).toBe(true);
+    expect(b.classList.contains('alarm')).toBe(false);
+    expect(b.title).toBe('警報未確認 1 筆(最高等級:警告)');
+    await give(app, [alert('startAirLow', 'warning'), alert('gyroFailure', 'alarm')]);
+    b = badge(app, 'alerts')!;
+    expect(b.textContent!.trim()).toBe('警報未確認 2');
+    expect(tones(b)).toEqual(['alarm']);
+    expect(b.title).toBe('警報未確認 2 筆(最高等級:警報)');
+    await give(app, [alert('startAirLow', 'warning'), alert('gyroFailure', 'alarm', 'activeAcknowledged')]);
+    b = badge(app, 'alerts')!;
+    expect(b.textContent!.trim()).toBe('警報未確認 1');
+    expect(tones(b)).toEqual(['warning']);
+    // 緊急警報 → alarm;只有 caution(不需確認、不算未確認)→ 沒有徽章
+    await give(app, [alert('startAirLow', 'warning'), alert('fireEngineRoom', 'emergencyAlarm')]);
+    expect(tones(badge(app, 'alerts'))).toEqual(['alarm']);
+    expect(badge(app, 'alerts')!.title).toBe('警報未確認 2 筆(最高等級:緊急警報)');
+    await give(app, [alert('lowBattery', 'caution')]);
+    expect(badge(app, 'alerts')).toBeNull();
+  });
+
+  it('階段 emergency → 「階段」徽章 alarm;其他階段 → warning;normal 沒有徽章', async () => {
+    const app = await running();
+    await give(app, [], 'emergency');
+    expect(tones(badge(app, 'phase'))).toEqual(['alarm']);
+    expect(badge(app, 'phase')!.textContent!.trim()).toBe('階段 emergency');
+    for (const phase of ['degraded', 'recovery']) {
+      await give(app, [], phase);
+      expect(tones(badge(app, 'phase')), phase).toEqual(['warning']);
+    }
+    await give(app, [], 'normal');
+    expect(badge(app, 'phase')).toBeNull();
+  });
+
+  it('完整教官站的頁首規則不變:warning 等級 → warn-badge、alarm 等級 → alarm;階段 emergency → alarm、其他 → warning', async () => {
+    const app = await running('full');
+    const hdr = (sel: string) => app.shadowRoot!.querySelector<HTMLElement>(`header .alarms ${sel}`);
+    await give(app, [alert('startAirLow', 'warning')], 'degraded');
+    expect([...hdr('.alert-badge')!.classList].sort()).toEqual(['alert-badge', 'warn-badge']);
+    expect([...hdr('.phase')!.classList].sort()).toEqual(['phase', 'warning']);
+    await give(app, [alert('startAirLow', 'warning'), alert('gyroFailure', 'alarm')], 'emergency');
+    expect([...hdr('.alert-badge')!.classList].sort()).toEqual(['alarm', 'alert-badge']);
+    expect([...hdr('.phase')!.classList].sort()).toEqual(['alarm', 'phase']);
+  });
+});

@@ -7,8 +7,8 @@ import type { AlertItem } from '../src/types/alerts.js';
 import { STRIP_BADGE_ORDER, fitStripBadges, packsInRows, stripBadgeItems, stripBadgeRows, stripBadges, stripBadgesMinWidth, stripMoreBadge, type StripStatus } from '../src/lib/strip-badges.js';
 import { faultCatalogue } from '../src/lib/instructor-command.js';
 
-const NONE: StripStatus = { aground: false, unacknowledged: 0, bnwasStage: 0, frozen: false, phase: undefined, faults: [] };
-const ALL: StripStatus = { aground: true, unacknowledged: 12, bnwasStage: 3, frozen: true, phase: 'emergency', faults: ['mainEngine', 'gyroFailure', 'steeringGear', 'blackout', 'radarFailure'] };
+const NONE: StripStatus = { aground: false, unacknowledged: 0, unacknowledgedHighest: null, bnwasStage: 0, frozen: false, phase: undefined, faults: [] };
+const ALL: StripStatus = { aground: true, unacknowledged: 12, unacknowledgedHighest: 'alarm', bnwasStage: 3, frozen: true, phase: 'emergency', faults: ['mainEngine', 'gyroFailure', 'steeringGear', 'blackout', 'radarFailure'] };
 const LABELS: Record<string, string> = Object.fromEntries(faultCatalogue().faults.map((f) => [f.name, f.label]));
 const label = (id: string) => LABELS[id] ?? id;
 /** 測試用的寬度:每個字 10 px + 12 px(內距與邊框) */
@@ -25,8 +25,8 @@ describe('stripBadges:組成與順序', () => {
     expect(b.map((x) => x.key)).toEqual([...STRIP_BADGE_ORDER]);
     expect(b.filter((x) => x.pinned).map((x) => x.key)).toEqual(['aground', 'alerts']);
     expect(b.map((x) => x.text)).toEqual(['擱淺', '警報未確認 12', 'BNWAS 3', '已凍結', '階段 emergency', '故障 5']);
-    // 顏色沿用原本頂列的類別:擱淺 / 警報 / 故障 alarm、已凍結 caution、階段 warning、BNWAS 第 2 階段起 alarm
-    expect(b.map((x) => x.tone)).toEqual(['alarm', 'alarm', 'alarm', 'caution', 'warning', 'alarm']);
+    // 顏色:擱淺 / 故障 alarm、已凍結 caution、BNWAS 第 2 階段起 alarm;警報未確認跟最高的未確認等級(這裡 alarm)、階段 emergency alarm(第三十九輪之三;下一個 describe)
+    expect(b.map((x) => x.tone)).toEqual(['alarm', 'alarm', 'alarm', 'caution', 'alarm', 'alarm']);
     expect(stripBadges({ ...NONE, bnwasStage: 1 }, label)[0]).toMatchObject({ key: 'bnwas', text: 'BNWAS 1', tone: 'caution' });
   });
 
@@ -47,6 +47,94 @@ describe('stripBadges:組成與順序', () => {
     expect(stripBadges({ ...NONE, faults: ['zzUnknown'] }, label)[0]).toMatchObject({ text: '故障:zzUnknown', detail: ['故障 1 項:zzUnknown'] });
     // 重複或空字串的 id 不重複計算
     expect(stripBadges({ ...NONE, faults: ['gyroFailure', 'gyroFailure', ' '] }, label)[0]!.text).toBe(`故障:${LABELS['gyroFailure']}`);
+  });
+});
+
+describe('stripBadges:顏色與頁首原本的規則相同(第三十九輪之三)', () => {
+  // 頁首原本(instructor-app.ts renderHeader;完整教官站現在仍是):「警報未確認 N」最高的未確認等級是 warning / caution → 橘框(warn-badge),
+  // 其他 → 紅底(alarm);「階段」emergency → alarm,其他 → warning。頂列第一版一律 alarm / warning
+  const alerts = (st: Partial<StripStatus>) => stripBadges({ ...NONE, ...st }, label).find((b) => b.key === 'alerts');
+  const cases: Array<[StripStatus['unacknowledgedHighest'], 'alarm' | 'warning', string]> = [
+    ['emergencyAlarm', 'alarm', '警報未確認 3 筆(最高等級:緊急警報)'],
+    ['alarm', 'alarm', '警報未確認 3 筆(最高等級:警報)'],
+    ['warning', 'warning', '警報未確認 3 筆(最高等級:警告)'],
+    ['caution', 'warning', '警報未確認 3 筆(最高等級:注意)'],
+    [null, 'alarm', '警報未確認 3 筆'],
+  ];
+  for (const [top, tone, detail] of cases) {
+    it(`警報未確認:最高等級 ${top ?? 'null'} → ${tone},title「${detail}」;文字、固定、順序不變`, () => {
+      const b = alerts({ unacknowledged: 3, unacknowledgedHighest: top })!;
+      expect(b).toMatchObject({ key: 'alerts', text: '警報未確認 3', tone, detail: [detail], pinned: true });
+      // 與其他徽章一起時仍排第二(擱淺之後)
+      expect(stripBadges({ ...ALL, unacknowledgedHighest: top }, label).map((x) => x.key)).toEqual([...STRIP_BADGE_ORDER]);
+      expect(stripBadges({ ...ALL, unacknowledgedHighest: top }, label)[1]!.tone).toBe(tone);
+    });
+  }
+
+  it('沒有未確認警報時沒有徽章(不論最高等級欄)', () => {
+    expect(alerts({ unacknowledged: 0, unacknowledgedHighest: 'warning' })).toBeUndefined();
+  });
+
+  it('階段:emergency → alarm;其他非 normal 的階段 → warning;文字、不固定、順序不變', () => {
+    expect(stripBadges({ ...NONE, phase: 'emergency' }, label)).toEqual([{ key: 'phase', text: '階段 emergency', tone: 'alarm', detail: ['情境階段 emergency'], pinned: false }]);
+    for (const phase of ['degraded', 'recovery', 'Emergency', 'emergency2']) {
+      expect(stripBadges({ ...NONE, phase }, label), phase).toEqual([{ key: 'phase', text: `階段 ${phase}`, tone: 'warning', detail: [`情境階段 ${phase}`], pinned: false }]);
+    }
+  });
+
+  it('「+N」的顏色取收起來各項裡最高的:只收了非 emergency 的階段 → warning;收了 emergency 的階段 → alarm;只收了已凍結 → caution', () => {
+    const phaseOnly = (phase: string) => stripMoreBadge(stripBadges({ ...NONE, phase }, label));
+    expect(phaseOnly('degraded')).toMatchObject({ text: '+1', tone: 'warning', title: '情境階段 degraded' });
+    expect(phaseOnly('emergency')).toMatchObject({ text: '+1', tone: 'alarm', title: '情境階段 emergency' });
+    // 經 fitStripBadges 收起來(一小行):警報(warning 等級)+ 已凍結 + 階段,寬度只放得下「警報未確認 1」與「+N」
+    const st = (phase: string): StripStatus => ({ ...NONE, unacknowledged: 1, unacknowledgedHighest: 'warning', frozen: true, phase });
+    for (const [phase, tone] of [['degraded', 'warning'], ['emergency', 'alarm']] as const) {
+      const fit = fitStripBadges(stripBadges(st(phase), label), W, W('警報未確認 1') + 4 + W('+2'), { rows: 1 });
+      expect(fit.shown.map((s) => s.badge.key), phase).toEqual(['alerts']);
+      expect(fit.shown[0]!.badge.tone, phase).toBe('warning');
+      expect(fit.collapsed.map((b) => b.key), phase).toEqual(['frozen', 'phase']);
+      expect(fit.more, phase).toMatchObject({ text: '+2', tone });
+      const items = stripBadgeItems(fit);
+      expect(items.map((i) => i.text), phase).toEqual(['警報未確認 1', '+2']);
+      expect(items[0]!.title, phase).toBe('警報未確認 1 筆(最高等級:警告)');
+    }
+    // 只收了已凍結(caution):「+1」caution
+    const frozenOnly = fitStripBadges(stripBadges({ ...NONE, unacknowledged: 1, unacknowledgedHighest: 'caution', frozen: true }, label), W, W('警報未確認 1') + 4 + W('+1'), { rows: 1 });
+    expect(frozenOnly.collapsed.map((b) => b.key)).toEqual(['frozen']);
+    expect(frozenOnly.more).toMatchObject({ text: '+1', tone: 'caution' });
+  });
+
+  it('「+N」收起來的項目同時有 warning 與 alarm 時是 alarm(兩種先後都試;審查 REV39c-2)', () => {
+    // C2 之後 ALL 的「階段 emergency」也是 alarm,上一個 describe 的「+4」分不出 alarm 與 warning 的先後;這裡用非 emergency 的階段(warning)
+    // 和 alarm 的徽章混在一起。warning 在前、alarm 在後:階段 degraded + 故障
+    const warnFirst = stripBadges({ ...NONE, phase: 'degraded', faults: ['gyroFailure'] }, label);
+    expect(warnFirst.map((b) => [b.key, b.tone])).toEqual([['phase', 'warning'], ['faults', 'alarm']]);
+    expect(stripMoreBadge(warnFirst)).toMatchObject({ text: '+2', tone: 'alarm' });
+    // alarm 在前、warning 在後:BNWAS 3 + 階段 degraded
+    const alarmFirst = stripBadges({ ...NONE, bnwasStage: 3, phase: 'degraded' }, label);
+    expect(alarmFirst.map((b) => [b.key, b.tone])).toEqual([['bnwas', 'alarm'], ['phase', 'warning']]);
+    expect(stripMoreBadge(alarmFirst)).toMatchObject({ text: '+2', tone: 'alarm' });
+    // 三種都有(caution、warning、alarm):已凍結 + 階段 degraded + 故障
+    expect(stripMoreBadge(stripBadges({ ...NONE, frozen: true, phase: 'degraded', faults: ['gyroFailure', 'mainEngine'] }, label))).toMatchObject({ text: '+3', tone: 'alarm' });
+    // 經 fitStripBadges 收起來:ALL 的階段換成 degraded,寬 100 收成「+4」(BNWAS 3 alarm、已凍結 caution、階段 degraded warning、故障 5 alarm)
+    const fit = fitStripBadges(stripBadges({ ...ALL, phase: 'degraded' }, label), W, 100);
+    expect(fit.collapsed.map((b) => [b.key, b.tone])).toEqual([['bnwas', 'alarm'], ['frozen', 'caution'], ['phase', 'warning'], ['faults', 'alarm']]);
+    expect(fit.more).toMatchObject({ text: '+4', tone: 'alarm' });
+  });
+
+  it('寬度只看文字:同樣的狀態、不同的最高等級與階段,排法(直接顯示、收起來、「+N」位置)相同', () => {
+    for (const a of [300, 200, 150, 120, 100, 80, 60]) {
+      const shape = (top: StripStatus['unacknowledgedHighest'], phase: string) => {
+        const fit = fitStripBadges(stripBadges({ ...ALL, unacknowledgedHighest: top, phase }, label), W, a);
+        return { shown: fit.shown.map((s) => s.text), collapsed: fit.collapsed.map((b) => b.key), more: fit.more?.text, at: fit.moreIndex, overflow: fit.overflow, hidden: fit.moreHidden };
+      };
+      expect(shape('warning', 'emergency'), `寬 ${a}`).toEqual(shape('alarm', 'emergency'));
+      expect(shape('caution', 'degraded'), `寬 ${a}`).toEqual(shape('emergencyAlarm', 'degraded'));
+      // 階段 emergency(alarm)與同字數的其他階段(warning):排法相同,只差文字
+      const em = shape('alarm', 'emergency');
+      const other = shape('alarm', 'emergencx');
+      expect({ ...other, shown: other.shown.map((t) => t.replace('emergencx', 'emergency')) }, `寬 ${a}`).toEqual(em);
+    }
   });
 });
 
@@ -162,7 +250,7 @@ describe('fitStripBadges:放不下的收成「+N」', () => {
     expect(items.map((i) => i.text)).toEqual(['擱淺', '警報未確認 12']);
     expect(stripBadgeRows(items.map((i) => W(i.text)), 60)).toEqual([0, 1]);
     expect(items[0]!.title).toBe('擱淺(UKC ≤ 0)');
-    expect(items[1]!.title.split('\n').slice(0, 2)).toEqual(['警報未確認 12 筆', '另有 4 項頂列放不下:']);
+    expect(items[1]!.title.split('\n').slice(0, 2)).toEqual(['警報未確認 12 筆(最高等級:警報)', '另有 4 項頂列放不下:']);
     expect(items[1]!.title).toContain(narrow.more!.title);
     const onlyAlerts = fitStripBadges(stripBadges({ ...ALL, aground: false }, label), W, 10);
     expect(onlyAlerts.overflow).toBe(true);
@@ -261,6 +349,8 @@ describe('教官站簡化模式執行中的頂列(happy-dom)', () => {
     expect(badges.map((b) => b.textContent!.trim())).toEqual(['擱淺', '警報未確認 2', 'BNWAS 2', '已凍結', '階段 emergency', '故障 2']);
     expect(badges[5]!.title).toContain('(mainEngine)');
     expect(badges[5]!.title).toContain('(gyroFailure)');
-    expect(badges.map((b) => [...b.classList].filter((c) => c !== 'sbadge'))).toEqual([['alarm'], ['alarm'], ['alarm'], ['caution'], ['warning'], ['alarm']]);
+    // 兩筆 alarm 等級的未確認警報 → 「警報未確認 2」紅底;階段 emergency → 紅底(第三十九輪之三)
+    expect(badges.map((b) => [...b.classList].filter((c) => c !== 'sbadge'))).toEqual([['alarm'], ['alarm'], ['alarm'], ['caution'], ['alarm'], ['alarm']]);
+    expect(badges[1]!.title).toBe('警報未確認 2 筆(最高等級:警報)');
   });
 });

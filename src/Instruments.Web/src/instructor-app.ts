@@ -1744,10 +1744,13 @@ export class InstructorApp extends LitElement {
 
   /** 頂列右側這次要畫的徽章與「+N」(依重要性;放不下的收進「+N」) */
   private stripBadgeLayout(s: OwnShipState): StripBadgeItem[] {
+    // 未確認筆數與最高的未確認等級取自同一次 alertCounts(「警報未確認 N」的顏色跟最高等級;第三十九輪之三)
+    const alerts = alertCounts(s.alerts);
     const badges = stripBadges(
       {
         aground: s.flags?.aground ?? false,
-        unacknowledged: alertCounts(s.alerts).unacknowledged,
+        unacknowledged: alerts.unacknowledged,
+        unacknowledgedHighest: alerts.highestUnacknowledged,
         bnwasStage: s.bnwas?.stage ?? 0,
         frozen: s.flags?.frozen ?? false,
         phase: s.scenario?.phase,

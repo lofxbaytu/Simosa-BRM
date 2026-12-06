@@ -57,7 +57,9 @@ describe('航向方塊的最後一列:「設定」與磁羅經「MAG」', () => 
     expect(el.shadowRoot!.querySelector('.sub .warning, .sub .alarm, .sub .caution')).toBeNull();
     // 與兩者一致時完全相同的標記
     const same = await mount('brm-heading', { heading: 10, setHeading: 10, magHeading: 10 });
-    expect(same.shadowRoot!.querySelector('.sub')!.innerHTML.replace(/010/g, 'X')).toBe(el.shadowRoot!.querySelector('.sub')!.innerHTML.replace(/055|010/g, 'X'));
+    // 兩邊用同一個取代式:innerHTML 含 Lit 的隨機標記(<!--?lit$九位數字$-->),數字裡剛好有 055 時,只取代一邊會讓比對失敗(約每 150 次一次;第三十九輪驗收時遇到)
+    const mask = (html: string) => html.replace(/055|010/g, 'X');
+    expect(mask(same.shadowRoot!.querySelector('.sub')!.innerHTML)).toBe(mask(el.shadowRoot!.querySelector('.sub')!.innerHTML));
   });
 
   it('電羅經無效:大字仍是最後有效值(劃掉 + 「無效」),航向帶的位置改顯示磁羅經(「MAG 030°」+「磁羅經」,字級大於最後一列),不畫航向帶', async () => {
