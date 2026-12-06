@@ -6,7 +6,7 @@ namespace SimosaBRM.SimCore.Physics;
 /// 主機起動空氣(規劃書第 6.2 節「主機/推進控制:啟動空氣次數上限」;第三十八輪,使用者 2026-12-05 決定「擋下 + 自動補氣 + 警報」)。
 /// 剩餘次數以「次」計(沒有模擬空氣瓶壓力 bar):上限 = particulars <c>engine.maxConsecutiveStarts</c>(No.1 交船文件 19 次),
 /// 缺值時用 <see cref="AssumedMaxConsecutiveStarts"/>(No.2 海報欄位空白;ASSUMED,不寫回 particulars)。
-/// 消耗依下令計算(由停俥起動或換向各 1 次,engineStartFailure 的每次起動失敗各 1 次 —— 含造成封鎖的第 3 次失敗,照修改前的算法);剩 0 時需要起動的車令照收、主機不點火(點火閘;
+/// 消耗依下令計算(由停俥起動或換向各 1 次,engineStartFailure 每次起動失敗後的自動再試各 1 次;連續 3 次失敗造成封鎖時不再試、不扣);剩 0 時需要起動的車令照收、主機不點火(點火閘;
 /// <see cref="ActuatorModel.StartAirUnpaid"/>);空壓機以整數累加器連續補回,從 0 補滿 <see cref="RefillSeconds"/> 秒;
 /// 剩餘 ≤ <see cref="LowThreshold"/> 時中央警報面板 <c>startAirLow</c>。C#、Python 參考實作與網頁的上限常數須一致(Python 不模擬消耗與補氣)。
 /// </summary>
