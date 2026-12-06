@@ -44,7 +44,7 @@ import { OUT, ROOT, bridgeUrl, instructorUrl, shipWebBase, stateWsUrl, webBase, 
 import { freePort } from '../support/processes.ts';
 import { ensureRunning, ensureScenario, expect, scenarioPath, test } from '../support/fixtures.ts';
 import { CONNING_NONE, CONNING_ROLL, CONNING_TWO_ROW_ASTERN, CONNING_TWO_ROW_ROUTE, CONNING_TWO_ROW_SEA, CONNING_TWO_ROW_STATUSES, CONNING_UNDERWAY, CONNING_USUAL } from '../support/conning-values.ts';
-import { BRIDGE_LAYOUT, INSTRUCTOR_LAYOUT, REPLAY_LAYOUT, SIMPLE_RUN_LAYOUT, layoutFailures, overrideConning, probeConning, probeLayout } from '../support/layout.ts';
+import { BRIDGE_LAYOUT, INSTRUCTOR_LAYOUT, REPLAY_LAYOUT, SIMPLE_RUN_LAYOUT, layoutFailures, overrideConning, probeConning, probeLayout, type LayoutReport } from '../support/layout.ts';
 import { PageErrors, dropFiles, expectConningSingleRow, expectConningTwoRows, scenarioLoadButton, selectThenModify, trackPlotCorridor, waitConnected } from '../support/pages.ts';
 import { VhfPeer, expectBadgeInTitle, expectJumpInsideLog, expectSameBoxes, vhfGeometry, waitFrames } from '../support/vhf.ts';
 
@@ -2739,14 +2739,75 @@ test('E02 直航船行動:教官站載入 E02、開頭先為 X2 改向一次,跑
   errors.expectNone();
 });
 
-test('簡化教官模式執行中的頂列顯示主機起動空氣「起動空氣 N/19 次」(第三十八輪;1280×720 與 1366×768):不被切、低於門檻(≤ 7)標紅,版面判定照舊通過', async ({ page, env, core }) => {
-  // 第三十八輪:剩餘起動次數只給教官看(學員駕駛台只有「起動空氣低壓」警報)。頂列是 flex-wrap 的一列讀數,多一項後量行數(註記),
-  // 關鍵控制(凍結 / 結束、BRM 標記鈕、VHF PTT)不必捲動就點得到的判定一項都不放寬。
+test('簡化教官模式執行中的下方說明第二行顯示主機起動空氣「起動空氣:剩 N / 19 次」(第三十八輪;1093×614、1280×720、1366×768):不必捲動就看得到、不被切,低於門檻(≤ 7)標紅;頂列與下方一列的高度不變,版面判定照舊通過', async ({ page, env, core }) => {
+  // 第三十八輪:剩餘起動次數只給教官看(學員駕駛台只有「起動空氣低壓」警報)。放在下方「凍結 / 結束練習」右邊說明的第二行
+  // (說明原本一行、按鈕 56 px 高,兩行放得下)。試過的位置:頂列 —— 1093×614 時折成兩行(39 → 84 px)、航跡圖矮 45 px、VHF PTT 要捲動;
+  // 側欄 VHF 之下 —— 1280×720 已在側欄的可見範圍外。關鍵控制(凍結 / 結束、BRM 標記鈕、VHF PTT)的判定一項都不放寬。
   const errors = new PageErrors(page);
   const id = 'E05_pilot_traffic';
   const before = (await core.nextState()).scenario?.id;
+  const readout = page.locator('.stage.running .actions .sum-note > [data-start-air]');
+  const geometry = () =>
+    page.evaluate(() => {
+      const app = document.querySelector('brm-instructor-app')!.shadowRoot!;
+      const el = app.querySelector('.stage.running .actions .sum-note > [data-start-air]') as HTMLElement;
+      const note = el.parentElement as HTMLElement;
+      const actions = app.querySelector('.stage.running .actions') as HTMLElement;
+      const strip = app.querySelector('.stage.running .strip') as HTMLElement;
+      const end = app.querySelector('.stage.running .actions button.end') as HTMLElement;
+      const r = el.getBoundingClientRect();
+      const ar = actions.getBoundingClientRect();
+      const hit = app.elementFromPoint(r.left + Math.min(20, r.width / 2), r.top + r.height / 2);
+      // 文字寬度(讀數是 display: block,外框與說明同寬,要量文字):第二行(讀數)與第一行(情境 id、名稱、標記數)
+      const textWidth = (range: Range) => range.getBoundingClientRect().width;
+      const line2 = document.createRange();
+      line2.selectNodeContents(el);
+      const line1 = document.createRange();
+      line1.setStart(note, 0);
+      line1.setEndBefore(el);
+      return {
+        inActions: r.left >= ar.left - 1 && r.right <= ar.right + 1 && r.top >= ar.top - 1 && r.bottom <= ar.bottom + 1,
+        inViewport: r.top >= 0 && r.bottom <= innerHeight && r.right <= innerWidth,
+        notCovered: !!hit && (hit === el || el.contains(hit)),
+        oneLine: r.height < 30,
+        clipped: Math.max(el.scrollWidth - el.clientWidth, note.scrollWidth - note.clientWidth),
+        // 說明的第二行(文字)不比第一行寬:說明的寬度不因此變大
+        line1Width: Math.round(textWidth(line1) * 10) / 10,
+        line2Width: Math.round(textWidth(line2) * 10) / 10,
+        actionsHeight: Math.round(ar.height * 10) / 10,
+        buttonHeight: Math.round(end.getBoundingClientRect().height * 10) / 10,
+        stripHeight: Math.round(strip.getBoundingClientRect().height * 10) / 10,
+      };
+    });
+  // 同一個 JS 工作內量兩次 —— 讀數照常顯示、讀數暫時 display: none —— 中間不會有狀態幀更新畫面,兩次量的是同一個狀態(審查 REV38-2:
+  // 頂列的高度隨讀數文字變,DejaVu Sans 的 1093×614 在模擬約 1 s 後 ROT 出現「→ 0.1」就折成兩行並一直維持,修改前就是這樣、頂列這一輪沒有改;
+  // 分兩次 evaluate 量會量到不同的幀)。讀數不得讓頂列變高、不得多出任何一項版面判定
+  const withAndWithoutReadout = (): Promise<{ shown: { strip: number; report: LayoutReport }; hidden: { strip: number; report: LayoutReport } }> =>
+    page.evaluate(`(() => {
+      const probe = ${probeLayout.toString()};
+      const spec = ${JSON.stringify(SIMPLE_RUN_LAYOUT)};
+      const app = document.querySelector('brm-instructor-app').shadowRoot;
+      const el = app.querySelector('.stage.running .actions .sum-note > [data-start-air]');
+      const strip = app.querySelector('.stage.running .strip');
+      const measure = () => ({ strip: Math.round(strip.getBoundingClientRect().height * 10) / 10, report: probe(spec) });
+      const shown = measure();
+      const prev = el.style.display;
+      el.style.display = 'none';
+      try { return { shown, hidden: measure() }; } finally { el.style.display = prev; }
+    })()`);
+  const checkReadout = async (what: string) => {
+    const g = await geometry();
+    expect(g, `${what} 讀數的位置`).toMatchObject({ inActions: true, inViewport: true, notCovered: true, oneLine: true });
+    expect(g.line2Width, `${what} 讀數的文字寬(px)不超過說明第一行(${g.line1Width} px)`).toBeLessThanOrEqual(g.line1Width);
+    expect(g.line2Width, `${what} 讀數的文字寬(px)`).toBeGreaterThan(100);
+    expect(g.clipped, `${what} 讀數與說明不被切(px)`).toBeLessThanOrEqual(1);
+    // 下方一列仍是按鈕的高度(說明兩行沒有把這一列撐高)
+    expect(g.actionsHeight, `${what} 下方一列高度(px)`).toBeLessThanOrEqual(g.buttonHeight + 0.5);
+    return g;
+  };
   try {
     for (const vp of [
+      { width: 1093, height: 614 },
       { width: 1280, height: 720 },
       { width: 1366, height: 768 },
     ]) {
@@ -2762,30 +2823,47 @@ test('簡化教官模式執行中的頂列顯示主機起動空氣「起動空�
         await loaded;
         await page.locator('.stage.briefing .actions button.start').click({ timeout: 15_000 });
         await expect(page.locator('.stage.running')).toBeVisible();
-        const cell = page.locator('.stage.running .strip [data-start-air]');
-        await expect(cell).toHaveText(/起動空氣\s*19\/19\s*次/);
-        await expect(cell.locator('.v.alarm')).toHaveCount(0);
-        // 停俥再進車 12 次 → 剩 7(≤ 門檻 7):數字標紅
+        await expect(readout).toHaveText('起動空氣:剩 19 / 19 次');
+        await expect(readout.locator('.alarm')).toHaveCount(0);
+        await expect(page.locator('.stage.running [data-start-air]')).toHaveCount(1);
+        // 等頂列定下來(模擬 2 s:ROT 等讀數已經出現)再量;量測時機不影響判定結果
+        await core.waitState((s) => s.t >= 2, 15_000, '模擬 2 s');
+        let g = await checkReadout(`剩 19 次 ${vp.width}×${vp.height}`);
+        let pair = await withAndWithoutReadout();
+        // 頂列沒有這一項:讀數顯示與隱藏時頂列一樣高;版面判定一項都不多
+        expect(pair.shown.strip, `頂列高度(px)${vp.width}×${vp.height}(剩 19 次)`).toBe(pair.hidden.strip);
+        expect(layoutFailures(pair.shown.report), `簡化模式執行階段 ${vp.width}×${vp.height}(剩 19 次)讀數多出的版面問題`).toEqual(layoutFailures(pair.hidden.report));
+        test.info().annotations.push({ type: '簡化模式頂列高度(剩 19 次、沒有警報、模擬 ≥ 2 s)', description: `${vp.width}×${vp.height}:${pair.shown.strip} px;判定 ${JSON.stringify(layoutFailures(pair.shown.report))}` });
+        // 絕對判定:沒有讀數時頂列是一行的(1280×720、1366×768 兩種字型;1093×614 本機字型),整頁就要一行、判定 0 項。
+        // DejaVu Sans 的 1093×614 在模擬約 1 s 後 ROT 出現「→ 0.1」頂列就折成兩行 84 px、VHF PTT 不捲動時被蓋住 —— 與讀數無關、修改前就這樣,
+        // 頂列另案處理;這種情形只做上面的「讀數顯示 / 隱藏」比對
+        if (vp.width >= 1280 || pair.hidden.strip < 45) {
+          expect(g.stripHeight, '頂列高度(px)').toBeLessThan(45);
+          expect(layoutFailures(pair.shown.report), `簡化模式執行階段 ${vp.width}×${vp.height}(剩 19 次)的版面問題`).toEqual([]);
+        }
+        // 停俥再進車 12 次 → 剩 7(≤ 門檻 7):整句標紅
         for (let i = 0; i < 12; i++) {
           core.send({ type: 'telegraph', value: 'STOP' });
           core.send({ type: 'telegraph', value: 'DSAH' });
         }
-        await core.waitState((s) => (s['engine'] as { startsRemaining?: number } | undefined)?.startsRemaining === 7, 15_000, '剩 7 次');
-        await expect(cell).toHaveText(/起動空氣\s*7\/19\s*次/);
-        await expect(cell.locator('.v.alarm')).toHaveCount(1);
-        const geo = await page.locator('.stage.running .strip').evaluate((strip) => {
-          const items = [...strip.children].map((c) => c.getBoundingClientRect()).filter((b) => b.width > 0);
-          const tops = [...new Set(items.map((b) => Math.round(b.top)))];
-          const air = strip.querySelector('[data-start-air]') as HTMLElement;
-          const sr = strip.getBoundingClientRect();
-          const ar = air.getBoundingClientRect();
-          return { rows: tops.length, airInside: ar.left >= sr.left - 1 && ar.right <= sr.right + 1, overflowX: strip.scrollWidth - strip.clientWidth };
-        });
-        test.info().annotations.push({ type: '簡化模式頂列行數', description: `${vp.width}×${vp.height}:${geo.rows} 行` });
-        expect(geo.airInside, '起動空氣讀數在頂列內').toBe(true);
-        expect(geo.overflowX, '頂列水平溢出(px)').toBeLessThanOrEqual(1);
-        const report = await page.evaluate(probeLayout, SIMPLE_RUN_LAYOUT);
-        expect(layoutFailures(report), `簡化模式執行階段 ${vp.width}×${vp.height}(含起動空氣)的版面問題`).toEqual([]);
+        await core.waitState(
+          (s) => (s['engine'] as { startsRemaining?: number } | undefined)?.startsRemaining === 7 && ((s['alerts'] as { id: string }[] | undefined) ?? []).some((a) => a.id === 'startAirLow'),
+          15_000,
+          '剩 7 次、startAirLow 成立',
+        );
+        await expect(readout).toHaveText('起動空氣:剩 7 / 19 次');
+        await expect(readout.locator('.alarm')).toHaveCount(1);
+        g = await checkReadout(`剩 7 次 ${vp.width}×${vp.height}`);
+        test.info().annotations.push({ type: '簡化模式頂列高度(剩 7 次、低壓警報未確認)', description: `${vp.width}×${vp.height}:${g.stripHeight} px;下方一列 ${g.actionsHeight} px;說明第一行 ${g.line1Width} px、讀數 ${g.line2Width} px` });
+        pair = await withAndWithoutReadout();
+        expect(pair.shown.strip, `頂列高度(px)${vp.width}×${vp.height}(剩 7 次)`).toBe(pair.hidden.strip);
+        expect(layoutFailures(pair.shown.report), `簡化模式執行階段 ${vp.width}×${vp.height}(剩 7 次、低壓警報)讀數多出的版面問題`).toEqual(layoutFailures(pair.hidden.report));
+        // 1093×614 有警報時頂列多一項「警報未確認 1」而折成兩行、PTT 要捲動。頂列折行是既有的(修改前任何未確認警報都會多這一項;
+        // 修改前的建置在 DejaVu Sans 下同樣的 12 組車令後也折成兩行),但起動空氣低壓是這一輪新增、會常出現的警報,讓這個情況更常見;
+        // 這個狀態的絕對判定只在 1280 / 1366 做(DejaVu Sans 的 1280×720 頂列也折成兩行 84 px,判定仍通過)
+        if (vp.width >= 1280) {
+          expect(layoutFailures(pair.shown.report), `簡化模式執行階段 ${vp.width}×${vp.height}(剩 7 次、低壓警報)的版面問題`).toEqual([]);
+        }
       });
     }
     errors.expectNone();

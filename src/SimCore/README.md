@@ -52,6 +52,9 @@ SimCore(類別庫)
 - 固定步長 `dt = 0.02 s`,雙精度,所有亂數來自 `DeterministicRandom(seed)`(包裝 `Random(seed)`,快照保存抽取次數並於還原時重建)。
 - 狀態鏈雜湊:`h_n = SHA-256(h_{n-1} ‖ tick ‖ u,v,r,x,y,ψ ‖ 舵角/舵令/轉速/轉速令/側推 ‖ 陣風係數 ‖ 主機狀態機(模式、計時、轉速目標、時間常數) ‖ 各目標船 x,y,ψ,V,r)`,32 位元組,可序列化進快照;相同輸入序列兩次執行、快照後接續、紀錄重播,三者雜湊必須一致(測試已涵蓋)。目標船欄位接在既有欄位之後,無目標船的情境其雜湊與加入交通模組前完全相同;交通模組不抽引擎亂數(錨泊微漂為確定性迴盪),自船的陣風序列不受目標船影響。
 - 快照以 System.Text.Json 的最短往返格式輸出 double,還原後位元一致。
+- **保證的範圍是同一種作業系統**(2026-12-05 實測;`docs/design/testing.md` 2.1):`Math.Sin` 等超越函數由作業系統的 C 數學函式庫計算,Windows(UCRT)與 Linux(glibc)在少數引數上差最後 1 個位元
+  (取樣 203 個引數有 8 個:`Sin`、`Sinh`、`Cosh`、`Asin`)。MMG 模型因此從頭幾步起 u / v / r 的最後 1–3 個位元不同(≤ 1e-17,到 420 s 沒有放大),鏈式雜湊跟著不同;暫代模型 3,000 步逐位元相同。
+  Windows 錄的 MMG 紀錄拿到 Linux `--replay`(或反過來)會回報狀態雜湊不一致。不同版本的 Windows 或不同處理器之間是否一致還沒有實機比對(探針 `CrossPlatformDeterminismProbeTests`,輸出 `build/test-records/platform-diagnostics-determinism.log`)。
 
 ### 1.3 座標與單位(規劃書第 11.3 節)
 
@@ -233,7 +236,7 @@ targets:
 - NMEA 多播尚未加 IEC 61162-450 TAG block;無 XDR、HDG(警報以 ALR + ALF/ALC 輸出,THS 與自船 VDO 已加入,第 9 節)。
 - 目標船(第 6 節):運動模型為簡化的一階響應(無 MMG、無風壓/淺水、不能倒退);COLREG 只對自船判定(目標間互不避碰),不含第 19 條限制能見度、不含燈號/聲號的自動邏輯(聲號只能由指令觸發);跟隨模式無拖纜動力;錨泊為確定性迴盪(非走錨模型);碰撞只偵測自船與目標外形相交(不偵測目標之間),無碰撞力學;AIS 報告率固定(不依航速/轉向縮短)且無 SOTDMA 時槽模擬;水深、岸線與固定物尚未納入目標船避讓。
 - 主機模型無臨界轉速區;換向/起動延遲已在 MMG 模式的狀態機實作,暫代模式仍為一階滯後。
-- 主機起動空氣(第三十八輪,`Physics/StartingAir.cs`;第 9 節):以「次」計,沒有空氣瓶壓力(bar)模型;消耗依下令計算(由停俥起動或換向下令各 1 次、`engineStartFailure` 每次自動再試各 1 次),不看實際點火;三個值都是假設(ASSUMED,未經船上確認):FSB2 上限 19 次(交船文件缺值,沿用 No.1)、空壓機由 0 補滿 3600 s、低壓警報門檻 ceil(上限 / 3) = 7 次;全船失電(`blackout`)時空壓機照樣補氣;MMG 模式下軸還在同向轉(停俥後尚未停住就再進車)時主機不經起動直接回到運轉,即使空氣已用完(與既有的「軸還在轉不需起動」相同);教官站沒有補氣指令、學員駕駛台沒有數值顯示(只有警報與主機方塊「故障」);Python 參考實作只輸出上限,不模擬消耗、擋下與補氣;上述行為沒有在 Windows 實機確認。
+- 主機起動空氣(第三十八輪,`Physics/StartingAir.cs`;第 9 節):以「次」計,沒有空氣瓶壓力(bar)模型;消耗依下令計算(由停俥起動或換向下令各 1 次;`engineStartFailure` 每次起動失敗各 1 次 —— 失敗後自動再試用的空氣,連續 3 次失敗造成封鎖的那一次也扣、雖然之後不再試,所以不帶 args 時一次下令共扣 4 次,照修改前的算法),不看實際點火;三個值都是假設(ASSUMED,未經船上確認):FSB2 上限 19 次(交船文件缺值,沿用 No.1)、空壓機由 0 補滿 3600 s、低壓警報門檻 ceil(上限 / 3) = 7 次;全船失電(`blackout`)時空壓機照樣補氣;軸還在同向轉(|rpm| ≥ `ShaftStillRpm`,約最高轉速的 2 %;停俥後尚未停住就再進車)時,MMG 與暫代模型都不經起動直接回到運轉,即使空氣已用完(與既有的「軸還在轉不需起動」相同;下令時照樣扣 1 次,剩 0 時不扣也不擋);教官站沒有補氣指令;實船駕駛台(主機遙控台)有起動空氣壓力表,本模擬器的學員駕駛台沒有(沒有剩餘次數的數值),學員只靠低壓警報與主機方塊的「故障」;Python 參考實作只輸出上限,不模擬消耗、擋下與補氣;上述行為沒有在 Windows 實機確認。
 - 時間倍率只影響即時驅動;高倍率下若物理負荷過高會丟步(`RealtimeRunner.DroppedSteps`)。
 
 ## 8. 情境引擎(`Scenario/`、`Parameters/`、`Assessment/`;設計文件 `docs/design/scenario-engine.md`)
@@ -300,7 +303,7 @@ targets:
 - **警報**(`AlertManager`):17 項目錄(`AlertCatalogue`;順序即 NMEA ALR 編號,新項目只接在尾端),狀態 activeUnacknowledged → activeSilenced(30 s 重響)→ activeAcknowledged → normal / rectifiedUnacknowledged;
   warning 未確認 `alerts.escalate_s`(300 s)升級為 alarm;門檻類(`alerts.offHeading_deg`、`headingMonitor_deg`、`shallowWater_m`)未設即關閉。指令 `alertAcknowledge`/`alertSilence`(`id` 省略 = 全部);
   `state.alerts[]`;事件 `alertRaised/alertSilenced/alertReannunciated/alertAcknowledged/alertRectified/alertEscalated`(source engine、itemId = 警報 id)。
-- **主機起動空氣**(第三十八輪,`Physics/StartingAir.cs`、`SimulationEngine.SetRpmOrder/RefillStartAir`、`ActuatorModel` 點火閘):`state.engine.startsRemaining` 初值 = 上限(particulars `engine.maxConsecutiveStarts`;缺值用 `StartingAir.AssumedMaxConsecutiveStarts` = 19,ASSUMED;`reset`/`loadScenario` 回滿);每次由停俥起動或換向下令減 1、`engineStartFailure` 每次自動再試減 1;剩 0 時需要起動的車令照收(車鐘、轉速令照顯示)但主機不點火:點火閘(MMG 起動閘與暫代模型的 `ExplicitStartGate`)拒絕、`engine.state = failed`、事件 `engineStartNoAir`(source engine,`data {startsRemaining: 0, capacity, rpmOrder, telegraph}`;MMG 在起動時間後、暫代模型在下一步發出);解除只有車令回 STOP 再下令,當時已補回才點火並扣 1,補回時不自動點火,換向不解除也不扣。空壓機補氣:整數累加器每步加上限、滿 `RefillSeconds`(3600,ASSUMED)× 50 時減去並補 1,補滿時歸零(FSB1 約每 189.5 s 一次);凍結時不補。剩餘 ≤ `StartingAir.LowThreshold`(ceil(上限 / 3) = 7,ASSUMED)時警報 `startAirLow`(017,warning、Category B、來源 engine,可轉給機控室),高於門檻解除。快照 `startAirAccumulator` 與致動器 `startAirUnpaid/startAirBlocked`(預設值不寫出;舊快照 = 累加器 0、旗標 false,`startsRemaining` 缺值 = 滿);雜湊只在剩 0 或因此擋下時追加 STARTAIR 區塊(剩餘、累加器、兩個旗標),所以沒有用完空氣的紀錄雜湊與舊版位元一致。
+- **主機起動空氣**(第三十八輪,`Physics/StartingAir.cs`、`SimulationEngine.SetRpmOrder/RefillStartAir`、`ActuatorModel` 點火閘):`state.engine.startsRemaining` 初值 = 上限(particulars `engine.maxConsecutiveStarts`;缺值用 `StartingAir.AssumedMaxConsecutiveStarts` = 19,ASSUMED;`reset`/`loadScenario` 回滿);每次由停俥起動或換向下令減 1、`engineStartFailure` 每次起動失敗減 1(自動再試用的空氣;造成封鎖的第 3 次失敗也減);剩 0 時需要起動的車令照收(車鐘、轉速令照顯示)但主機不點火:點火閘(MMG 起動閘與暫代模型的 `ExplicitStartGate`)拒絕、`engine.state = failed`、事件 `engineStartNoAir`(source engine,`data {startsRemaining: 0, capacity, rpmOrder, telegraph}`,`startsRemaining` 是下令時的剩餘次數、一律 0 —— 下令到點火閘之間補回的次數不算;MMG 在起動時間後(換向則在軸停住之後)、暫代模型在軸靜止後的下一步發出);解除只有車令回 STOP 再下令,當時已補回才點火並扣 1,補回時不自動點火,換向不解除也不扣。空壓機補氣:整數累加器每步加上限、滿 `RefillSeconds`(3600,ASSUMED)× 50 時減去並補 1,補滿時歸零(FSB1 約每 189.5 s 一次);凍結時不補。剩餘 ≤ `StartingAir.LowThreshold`(ceil(上限 / 3) = 7,ASSUMED)時警報 `startAirLow`(017,warning、Category B、來源 engine,可轉給機控室),高於門檻解除。快照 `startAirAccumulator` 與致動器 `startAirUnpaid/startAirBlocked`(預設值不寫出;舊快照 = 累加器 0、旗標 false,`startsRemaining` 缺值 = 滿);雜湊只在剩 0 或因此擋下時追加 STARTAIR 區塊(剩餘、累加器、兩個旗標),所以沒有用完空氣的紀錄雜湊與舊版位元一致。
 - **BNWAS**(`Bnwas`):情境 `bnwas{mode: off|auto|on, dormant_s 180–720, stage2_s 15, stage3_s 90}`(預設 off);指令 `bnwasMode`、`bnwasReset`;舵令/車令/轉速/側推/自動舵/操舵模式/警報確認或靜音視為駕駛台操作而重設;
   `state.bnwas{mode, active, stage, remaining_s, dormant_s}`;事件 `bnwasStage/bnwasReset/bnwasModeChanged`;第 1 階段 caution、第 2 階段起 alarm(警報 `bnwas`)。
 - **評估**:`summary.alerts{raised, acknowledged, unacknowledged, escalations, silences, meanAckTime_s, maxAckTime_s, records[], bnwas{stage1, stage2, stage3, resets}}`;`faultResponses[].alertAckAt_s/alertAckDt_s`;

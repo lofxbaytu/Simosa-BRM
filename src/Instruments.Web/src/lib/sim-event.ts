@@ -494,10 +494,13 @@ export function eventLabel(e: SimEvent, formatTime?: (seconds: number) => string
       return `指令被拒 ${name}${who ? ` ${who}` : ''}${REJECT_REASON_LABEL[ds(e, 'reason')] ? `(${REJECT_REASON_LABEL[ds(e, 'reason')]})` : ds(e, 'reason') ? `(${ds(e, 'reason')})` : ''}`;
     }
     case 'engineStartNoAir': {
-      // 起動空氣用完(第三十八輪):車令照收、主機不點火;回 STOP、待空壓機補氣後再下令
+      // 起動空氣用完(第三十八輪):車令照收、主機不點火;回 STOP、待空壓機補氣後再下令。
+      // data.startsRemaining 是「下令時」的剩餘次數(核心一律 0):下令到點火閘之間(MMG 換向約 110 s)空壓機可能已補回,
+      // 教官站讀數那時顯示補回後的次數,所以文字寫明「下令時」(審查 REV38-1)
       const cap = d(e, 'capacity');
+      const left = d(e, 'startsRemaining');
       const tg = ds(e, 'telegraph');
-      return `起動空氣用完:主機無法起動${tg ? `(車令 ${tg})` : ''} · 剩 0${typeof cap === 'number' ? ` / ${cap}` : ''} 次`;
+      return `起動空氣用完:主機無法起動${tg ? `(車令 ${tg})` : ''} · 下令時剩 ${typeof left === 'number' ? left : 0}${typeof cap === 'number' ? ` / ${cap}` : ''} 次`;
     }
     default:
       return `${e.kind}${item}${target}${e.message ? ` ${e.message}` : ''}`;

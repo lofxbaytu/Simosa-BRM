@@ -19,6 +19,39 @@
 - **確定性**:固定步長 50 Hz RK4、亂數只來自情境種子;`EngineDeterminismTests`/`RecordReplayTests` 以相同輸入紀錄重播比對狀態雜湊。**任何改動不得改變既有情境/夾具/黃金測試的數值**;新功能若動到狀態序列,必須先確認雜湊不變或明確更新夾具並記錄原因。
 - **夾具再生**:`src/Tools.Calibration` 的 `export_reference.py`、`export_external_reference.py` 產生黃金 CSV;核心紀錄夾具由 SimCore.Tests 的情境測試寫出(見各測試註解)。
 
+### 2.1 確定性的範圍:同一種作業系統(2026-12-05 實測)
+
+**結論**:「相同輸入紀錄 → 相同狀態雜湊」保證的範圍是**同一種作業系統(同一套數學函式庫)**。Windows 與 Linux 之間,MMG 模型的狀態雜湊不同;船的運動實際上相同(差在最後 1–3 個位元)。
+
+**原因**:.NET 的 `Math.Sin` 等超越函數直接呼叫作業系統的 C 數學函式庫(Windows 是 UCRT,Linux 是 glibc)。IEEE 754 只要求加減乘除與開根號正確捨入,超越函數的最後一個位元各家可以不同。
+狀態雜湊是鏈(每一步把上一步的雜湊算進去),所以某一步差一個位元,之後的雜湊就一直不同。
+
+**實測**(探針 `CrossPlatformDeterminismProbeTests`;Windows 10.0.26100 / .NET 8.0.34 對 Ubuntu 24.04 / .NET 8.0.33,都是 x64、有 FMA、不變文化):
+
+| 項目 | 結果 |
+|---|---|
+| 數學函式(取樣 203 個引數) | 8 個不同,都剛好差 1 ulp:`Sin` 1/20、`Sinh` 3/16、`Cosh` 3/16、`Asin` 1/14;`Cos`、`Exp`、`Log`、`Log10`、`Atan`、`Atan2`、`Tanh`、`Pow`、`Sqrt` 在取樣範圍內相同 |
+| 暫代模型(最小情境) | 3,000 步逐位元相同 |
+| MMG(E01、E06) | 第 1 步相同;E01 在第 2 步、E06 在第 5 步之前開始不同。只有 u / v / r 最後 1–3 個位元不同(絕對值 ≤ 1e-17),到第 21,000 步(420 s)沒有放大 |
+| 兩次 Windows CI(不同 runner、同一種映像) | E06 第 21,000 步的雜湊相同 |
+
+**影響**:
+
+- 船上與教官筆電都是 Windows:錄製、重播檢視、`--replay` 檢查在正常使用下不受影響(就目前所知;見下一點)。
+- **還不知道**:不同版本的 Windows(UCRT 版本)或不同處理器之間,數學函式的結果是否相同。要在實機各跑一次探針、比對輸出
+  (`build/test-records/platform-diagnostics-determinism.log`;兩台機器的檔案逐位元相同 = 取樣範圍內一致)。拿到實機結果之前,不對「任兩台 Windows 筆電的雜湊相同」做保證。
+- Windows 錄的 MMG 紀錄拿到 Linux 用 `--replay` 重新模擬(或反過來),會回報狀態雜湊不一致。事件序列與評估摘要預期相同:E06 的走廊外時間與事件數在 Windows CI 與 Linux 相同,但沒有逐份紀錄跨作業系統實測。
+  目前只有開發時會遇到(開發容器是 Linux)。
+- 測試在哪裡跑:CI 的 `dotnet test` 只在 Windows 跑;紀錄夾具(`tests/fixtures/`、`src/Instruments.Web/tests/fixtures/`)由 Linux 開發容器產生,
+  `rerecord-core-fixtures.py --check` 也只在 Linux 開發容器跑(CI 不跑)。
+
+**測試規則**(起因:第三十七輪有一項測試把 Linux 算出的完整雜湊寫死,Windows CI 失敗;修正 `7e9e505`):
+
+1. C# 測試**不把完整的狀態雜湊或全精度(15–17 位有效數字)的浮點數寫成字面值**來比對。要驗證確定性,就在同一個測試程序內算兩次互相比(重跑、快照後接續、紀錄重播)。
+2. 需要對照固定參考值時用容差,並寫出容差的依據(突變時的差距至少比容差大一個數量級);逐位元的比對只在 `OperatingSystem.IsLinux()` 時做
+   (例:`RouteTrackerTests.E06WideToNarrowLegChange_BroadcastIsNewLeg_AssessmentAndHashUnchanged`,容差 1e-6,突變時差 2.2e-5 m)。
+3. 探針 `CrossPlatformDeterminismProbeTests` 只收集、不判定;CI 的「.NET 核心(Windows)」工作在 `dotnet test` 之後把輸出印出來,runner 映像換版時可以拿來和前一次比對。
+
 ## 3. 單元與子程序
 
 ```bash
@@ -160,6 +193,7 @@ pnpm --dir tests/e2e report           # 開 HTML 報告(build/e2e/report)
 | | 教官站注入 gyroDrift:學員駕駛台不顯示故障名稱(第三十三輪) | 核心 E05;駕駛台 1366×768、完整教官站 1536×864。注入前記下整頁「故障」字樣的次數(磁羅經 title 的固定說明);教官站故障面板真實點擊 `button[data-fault="gyroDrift"]` → 核心 `faults` 含 gyroDrift、沒有 `alerts`;教官站頁首「故障:gyroDrift」、故障面板「現行 1」、按鈕 `active`。駕駛台(注入 1 s 後與重新整理後):頁首沒有「故障」;整頁文字(各 shadow root)與 title / aria-label / placeholder / document.title 沒有 gyroDrift、「電羅經漂移」、「故障:」,「故障」次數與注入前相同。約 9 秒 |
 | | 只記錄、但有警報的故障:fireAlarmEngineRoom 與 cargoHeatingFailure 進警報面板(第三十三輪) | 核心 E05,駕駛台 1280×720,測試端直接送 `injectFault`。核心 `alerts` 有該 id(015 alarm / 016 warning、來源 fire / cargo、有聲響);面板列 `data-alert` 的文字「機艙火警」/「貨物加熱系統故障」、meta 有「火警」/「貨物」與 015 / 016、靜音鈕可按;標題不折行(高 < 1.5 行)且 `scrollWidth ≤ clientWidth + 1`、meta 不被切;轉移選單沒有「機控室」;頁首沒有「故障」與故障 id;`BRIDGE_LAYOUT` 判定通過。真實點擊「確認」→ 已確認;火警清除故障後警報消失,貨物加熱不清除、以已確認留著。各約 2–4 秒 |
 | | 最壞的頁首(第三十三輪) | 合成狀態(`holdWorstHeader`:以實例屬性蓋過 `brm-app` 的狀態、資料可疑清單與核心位址):擱淺 + 碰撞 + 能見度 0.4 nm + 3 項資料可疑 + 12 筆警報未確認(「警報未確認 12」,兩位數)+ BNWAS 第 3 階段 + `ws://192.168.100.200:18765`。1280×720:頁首兩行、`BRIDGE_LAYOUT` 判定全部通過;1093×614:兩行、非關鍵判定通過;1536×864:≥ 1 行(DejaVu Sans 兩行、本機字型一行)、判定全部通過、位址看得到;行數記在 annotation。來源標籤另見「注入 fireAlarmEngineRoom / cargoHeatingFailure」案例:比 meta 的來源段(`.meta .seg`)恰好是「火警」/「貨物」、meta 沒有 fire / cargo |
+| | 主機起動空氣(第三十八輪;E05 FSB1,駕駛台 1280×720、完整教官站 1366×768) | 重新載入 E05(起動空氣 19 次)。測試端連送 12 組 STOP / DSAH(每組由停俥起動扣 1 次)→ 核心剩 7 次、`alerts` 有 `startAirLow`;駕駛台警報面板列文字「起動空氣低壓」、meta 的來源段「主機」與 017、標題不被切、轉移選單有「機控室」;駕駛台沒有「起動空氣:剩」字樣;`BRIDGE_LAYOUT` 判定通過。再 7 組 + STOP → 剩 0,倍率 10 等主機 `stopped`(軸轉速低於 2 % 才不算同向續轉),回 1 倍、下 DSAH:車令照收(DSAH)、主機 `failed`、恰好一筆 `engineStartNoAir`(`startsRemaining 0`、`capacity 19`、`telegraph DSAH`),主機方塊 `.bottom .alarm` 有「故障」,判定通過。教官站 `brm-sensor-truth [data-start-air]`「起動空氣:剩 0 / 19 次」且標紅。倍率 10(核心上限)等補回 1 次:主機仍 `failed`、文字跟著變、沒有第二筆 `engineStartNoAir`;STOP + DSAH → 主機運轉、剩 0、主機方塊的「故障」消失。`finally` 重新載入原情境。約 26 秒。修改前的建置(鏡像)在「剩 7 次、startAirLow 成立」逾時失敗 |
 | `02-instructor` | 情境清單 → 載入 E07 → 狀態幀情境 id 變更、載入鈕回復 | 清單 ≥ 20 個;核心狀態幀 `scenario.id = E07_steering_failure`;載入鈕回「載入 E07…」、清單「已載入」標籤、header 顯示情境 |
 | | 無效內嵌情境 → 教官站顯示核心拒絕 | 以 WebSocket 送 `loadScenario args.scenario`(多邊形 2 點、hardFail 引用不存在區域)→ 事件框 `scenarioLoadRejected`(origin inline、issueCount ≥ 2)→ 面板 `.rejected` 列出問題;核心情境不變 |
 | | 下舵令 20° → 操船台舵角指示變化 | 舵輪預設鈕「S 20°」→ 狀態幀 `rudderOrder = 20`;`brm-rudder` 舵令「S 20°」、舵角隨舵機速率到「S 20°」;案例結束回正舵 |
@@ -192,6 +226,7 @@ pnpm --dir tests/e2e report           # 開 HTML 報告(build/e2e/report)
 | | 簡化模式「結束練習」後別的連線重設(第三十六輪 R2) | 簡化模式跑一場後按「結束練習」,另一條連線先送 `steeringMode nfu`(駕駛台在結束後的操作;核心已結束仍發 `steeringModeChanged`,審查後補):事件串流的列、`sessionRecord()` 的事件與操作紀錄都不變;再送 `reset`:結束頁的文字、事件串流的列、`sessionRecord()` 的事件與狀態、交給講評報告的紀錄(新分頁的「事件 N 筆」)都維持結束當下;開始下一場才恢復接收 |
 | | 重播檢視的講評引導(E20 核心紀錄夾具;第三十六輪 R3) | `?mode=replay` 1366×768 與 1920×1080、完整教官站的「重播檢視」分頁 1366×768:`details.guide` 預設收合、標題「講評引導(情境簡報)N 題 · 提示 M 條」一行不被切、在面板內;收合與展開(真實點擊)時 `REPLAY_LAYOUT` 判定都無問題,展開後引導問題 ≥ 3 條且可見;鍵盤 Enter / 空白鍵開合。沒有引導內容的紀錄不出現這一段由 vitest `replay-view-guide` 涵蓋;`?mode=replay` 1366×768 展開後再載入 E22a 夾具,新的一段預設收合、標題換成「4 題 · 提示 3 條」(審查後補) |
 | | E02 直航船行動由自動舵改航向記到(第三十七輪 S2) | 教官站完整模式真實點擊載入 E02;開頭在操舵面板把自動舵設定航向改成 030(三艘目標的會遇首次行動都在這時記下 —— 第一個 ≥ 5° 的改向會先發 `encounterFirstAction`,而 X1 的首次行動也在 `standOnAction` 的 `any` 裡、先發者記為達成方式);倍率 10 跑到時間表 `crossingNoAction`(T+10 min,牆上約 60 s)後倒數列「計時中」、條件文字有「自動舵改航向」與「確認:口頭」;再改成 035(5°)→ 核心事件 `requiredEventMet standOnAction`、`by = autopilotHeading`、不逾時、dt < 60 s,倒數列「達成(autopilotHeading)」,這次改向沒有再發 X1 的 `encounterFirstAction`。修改前的核心(基準提交的鏡像,配新網頁):30 s 內等不到 standOnAction 的結果而失敗 |
+| | 簡化模式執行中的起動空氣讀數(第三十八輪;E05,1093×614、1280×720、1366×768) | 真實點擊選 E05、載入、開始練習。下方「凍結 / 結束練習」右邊說明的第二行 `.actions .sum-note > [data-start-air]`「起動空氣:剩 19 / 19 次」、不標紅,整頁只有這一個讀數(頂列沒有);讀數在下方一列裡、在視窗內、不被蓋住(`elementFromPoint`)、一行、讀數與說明不被切、讀數的文字寬(`Range`)不超過說明第一行;下方一列的高度不超過按鈕(說明兩行沒有撐高)。等到模擬 2 s(頂列定下來)後,在**同一個 JS 工作內**量兩次 —— 讀數照常、讀數暫時 `display: none` —— 頂列高度相同、`SIMPLE_RUN_LAYOUT` 的判定項目相同(讀數不讓頂列變高、不多出任何一項;兩次之間不會有狀態幀更新畫面);沒有讀數時頂列是一行的情形(1280 / 1366 兩種字型,1093×614 本機字型)另做絕對判定(頂列 < 45 px、判定 0 項)。DejaVu Sans 的 1093×614 只做比對:模擬約 1 s 後 ROT 出現「→ 0.1」頂列就折成兩行 84 px、VHF PTT 不捲動時被蓋住(修改前就這樣、頂列這一輪沒有改;審查 REV38-2 —— 第一版的斷言能過只是因為開始後 1 s 內量完,在開始後多等 1.5 s 就失敗),本機字型是一行 39 px、判定 0 項(修正時實測)。12 組 STOP / DSAH → 剩 7 且 `startAirLow` 成立:「起動空氣:剩 7 / 19 次」標紅,同樣的位置檢查與「讀數顯示 / 隱藏」比對;絕對判定只在 1280 / 1366(1093×614 有警報時頂列多「警報未確認 1」折成兩行 —— 既有的折行,但低壓警報讓它更常出現)。頂列高度、判定項目與兩行文字寬記在 annotation。`finally` 重新載入。約 9 秒。修改前的建置(鏡像)找不到讀數而失敗。第一版放在頂列(1093×614 時折成兩行、PTT 要捲動)、第二版放在側欄 VHF 之下(1280×720 已在側欄的可見範圍外),見 `web-layout.md` 第 2.3 節 |
 | `03-vhf` | 文字訊息:同頻道互通、不同頻道不互通 | 教官站 CH16 → 操船台(?station=bridge)CH16 收到(RX、CH16);操船台轉 CH12 後雙向都收不到 |
 | | PTT 按住 2 s | 假麥克風 → 面板 TX、對方指示燈「RX bridge CH16」;核心事件 `vhfCall{station: bridge, channel: 16, duration_s ≥ 1.5, endReason: pttEnd}`;教官站事件流與 VHF 面板有通話紀錄 |
 | `04-recording` | 錄影開始 3 s 停止 | `--media-dir` 出現唯一新 `.webm`(> 1 KiB、無 `.part`)與旁檔 `.json`(file/station/sizeBytes/chunks/durationS ≥ 2/sha256/truncated=false);面板清單列出檔名 |
@@ -248,7 +283,7 @@ tools/soak-test.sh         建置(--skip-build 略過)→ 把 build/bin 的三�
                            → 時間到 stop-all.sh(停止檔 → footer)→ report.mjs → 結束碼
 tests/soak/clients.mjs     一個 Node 程序內 N 個客戶端:各一條狀態連線(25 Hz 狀態幀 + 事件框)+ 一條雷達 X 頻連線(SRAD 二進位幀)+ 每 30 s GET index.html;
                            每秒寫幀數、tick 區間、延遲 p50/p95/max、雷達幀數/位元組、斷線/錯誤;結束寫整場延遲直方圖(1 ms 格)
-tests/soak/student.mjs     每 10 s 輪流舵令(±10° 以內)/車令(SAH/DSAH/STOP;每 240 s 只有一次停俥再起動,慢於起動空氣的補氣(約 189.5 s 補 1 次),2 小時內剩餘維持 18–19 次,第三十八輪)、每 60 s 輪流注入/清除感測器故障(gyroDrift、radarDegraded、gpsOffset…)、每 5 min snapshot;
+tests/soak/student.mjs     每 10 s 輪流舵令(±10° 以內)/車令(SAH/DSAH/STOP;每 240 s 只有一次停俥再起動,慢於起動空氣的補氣(約 189.5 s 補 1 次),依補氣規則推算 2 小時內剩餘維持 18–19 次(沒有實跑),第三十八輪)、每 60 s 輪流注入/清除感測器故障(gyroDrift、radarDegraded、gpsOffset…)、每 5 min snapshot;
                            每個指令以後續狀態幀確認(rudderOrder / telegraph / faults[])在 3 s 內生效,計 commandRejected
 tests/soak/report.mjs      讀 meta.json 與 stats/*.jsonl(選配 dotnet-counters 的 counters.csv)→ build/soak/report-<run>.md 與 .json;可匯入(summarise / renderMarkdown)
 tests/soak/lib.mjs         參數解析、JSON Lines、毫秒直方圖、延遲估計器

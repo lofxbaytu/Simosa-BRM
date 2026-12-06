@@ -550,6 +550,16 @@ export class InstructorApp extends LitElement {
         font-size: 13px;
         color: var(--ob-text-secondary);
       }
+      /* 主機起動空氣(第三十八輪):執行中下方說明的第二行(說明本來只有一行,按鈕 56 px 高,兩行放得下,說明的寬度與這一列的高度不變)。
+         不放頂列:頂列在 1093×614 多折一行(39 → 84 px)、航跡圖矮 45 px、VHF PTT 要捲動才點得到;
+         不放側欄:VHF 之下在 1280×720 已在側欄的可見範圍外 */
+      .simple .actions .start-air {
+        display: block;
+        margin-top: 2px;
+        font-size: 14px;
+        color: var(--ob-text);
+        font-variant-numeric: tabular-nums;
+      }
       .simple .list .text {
         font-size: 15px;
       }
@@ -1755,7 +1765,7 @@ export class InstructorApp extends LitElement {
         </div>`;
       case 'running': {
         const simpleOverlay = this.liveOverlay();
-        // 主機起動空氣(第三十八輪;state.engine.startsRemaining,舊紀錄沒有時不顯示)
+        // 主機起動空氣(第三十八輪;state.engine.startsRemaining,舊紀錄沒有時不顯示):下方說明的第二行,與完整教官站的真值面板同一句
         const simpleAir = this.hasReceived ? startAirReadout(s, { reference: !s.truth }) : null;
         return html`<div class="simple">
           <div class="stage running ${this.lastVoice ? 'has-voice' : ''}">
@@ -1766,9 +1776,6 @@ export class InstructorApp extends LitElement {
               <span><span class="l">STW / SOG</span><span class="v">${formatKnots(s.stw)} / ${formatKnots(s.sog)}</span></span>
               <span><span class="l">舵</span><span class="v">${formatRudder(s.rudder)}</span></span>
               <span><span class="l">車鐘</span><span class="v">${s.telegraph}</span></span>
-              ${simpleAir
-                ? html`<span data-start-air title=${simpleAir.title}><span class="l">起動空氣</span><span class="v ${simpleAir.low ? 'alarm' : ''}">${simpleAir.remaining}/${simpleAir.capacity}</span><span class="l">次</span></span>`
-                : nothing}
               <span><span class="l">UKC</span><span class="v ${s.depthBelowKeel <= 1 ? 'alarm' : ''}">${formatMeters(s.depthBelowKeel)} m</span></span>
               ${frozen ? html`<span class="v caution">已凍結</span>` : nothing}
               ${s.flags?.aground ? html`<span class="v alarm">擱淺</span>` : nothing}
@@ -1794,7 +1801,11 @@ export class InstructorApp extends LitElement {
             <div class="actions">
               <button class="freeze ${frozen ? 'frozen' : ''}" @click=${this.simpleToggleFreeze}>${frozen ? '恢復' : '凍結'}</button>
               <button class="end ${this.confirmEnd ? 'danger' : ''}" @click=${this.simpleEnd}>${this.confirmEnd ? '再按一次確認結束' : '結束練習'}</button>
-              <span class="sum-note">${sc?.id} ${sc?.name} · 標記 ${this.markers.length} 筆 · 快速鍵 1–5</span>
+              <span class="sum-note"
+                >${sc?.id} ${sc?.name} · 標記 ${this.markers.length} 筆 · 快速鍵 1–5${simpleAir
+                  ? html`<span class="start-air" data-start-air title=${simpleAir.title}><span class=${simpleAir.low ? 'alarm' : ''}>${simpleAir.text}</span></span>`
+                  : nothing}</span
+              >
             </div>
           </div>
         </div>`;

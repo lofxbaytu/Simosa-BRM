@@ -1742,17 +1742,20 @@ public sealed class SimulationEngine
     }
 
     /// <summary>
-    /// engineStartFailure 起動結果 → 事件(source engine、學員站可見)。失敗的嘗試由遙控系統自動再試,每次再消耗一次起動空氣
-    /// (下令本身已在 <see cref="SetRpmOrder"/> 計一次)。
+    /// engineStartFailure 起動結果 → 事件(source engine、學員站可見)。失敗的嘗試由遙控系統自動再試,每次再試消耗一次起動空氣
+    /// (下令本身已在 <see cref="SetRpmOrder"/> 計一次,付第 1 次嘗試;造成封鎖的失敗之後不再試,不扣)。
     /// </summary>
     private void OnStartOutcome(StartOutcome outcome)
     {
         var telegraph = ContractJson.EnumName(_telegraph);
         if (outcome == StartOutcome.NoAir)
         {
-            // 起動空氣用完:點火閘拒絕點火並封鎖(新事件種類;不沿用 engineStartBlocked,以免觸發以該事件播的語音與故障應變統計)
+            // 起動空氣用完:點火閘拒絕點火並封鎖(新事件種類;不沿用 engineStartBlocked,以免觸發以該事件播的語音與故障應變統計)。
+            // data.startsRemaining = 下令(或 engineStartFailure 自動再試)那一刻的剩餘次數,一律 0(StartAirUnpaid 只在剩 0 時設定);
+            // 不讀目前的 _startsRemaining:下令到點火閘之間(MMG 換向約 110 s、起動 5 s)空壓機可能已補回,但這次車令仍被擋(依下令判斷,
+            // 補回不會自己點火;須回 STOP 再下令),教官站讀數那時顯示補回後的次數(審查 REV38-1)
             Raise(NewEvent(SimEventKinds.EngineStartNoAir, SimEventSources.Engine, null, null, "起動空氣用完,主機無法起動(車令回 STOP,待空壓機補氣後再下令)",
-                new { startsRemaining = _startsRemaining ?? 0, capacity = _startsCapacity, rpmOrder = _act.RpmOrder, telegraph }, visible: true));
+                new { startsRemaining = 0, capacity = _startsCapacity, rpmOrder = _act.RpmOrder, telegraph }, visible: true));
             return;
         }
         if (outcome == StartOutcome.Started)
@@ -1761,9 +1764,13 @@ public sealed class SimulationEngine
                 new { after_s = _act.LastStartAfterSec, failedAttempts = _act.StartFailedAttempts, rpmOrder = _act.RpmOrder, telegraph }, visible: true));
             return;
         }
-        // 失敗的嘗試由遙控系統自動再試,每次再消耗 1 次;已經沒有空氣時,下一次自動再試在嘗試時刻被點火閘拒絕(engineStartNoAir)
-        if (_startsRemaining is { } n && n > 0) _startsRemaining = n - 1;
-        else if (outcome == StartOutcome.Failed) _act.MarkStartAirUnpaid(_faults.Contains(FaultNames.EngineStartFailure));
+        // 失敗(Failed)後遙控系統自動再試,再試用的空氣在這時扣 1 次;已經沒有空氣時標記,下一次自動再試在嘗試時刻被點火閘拒絕(engineStartNoAir)。
+        // 連續 3 次失敗造成封鎖(Blocked)時不再試,所以不扣也不標記:3 次嘗試共扣 3 次(下令 1 + 再試 2;第三十八輪驗收裁決,審查 REV38-6)
+        if (outcome == StartOutcome.Failed)
+        {
+            if (_startsRemaining is { } n && n > 0) _startsRemaining = n - 1;
+            else _act.MarkStartAirUnpaid(_faults.Contains(FaultNames.EngineStartFailure));
+        }
         var blocked = outcome == StartOutcome.Blocked;
         Raise(NewEvent(blocked ? SimEventKinds.EngineStartBlocked : SimEventKinds.EngineStartFailed, SimEventSources.Engine, FaultNames.EngineStartFailure, null,
             blocked ? $"主機連續 {_act.StartConsecutiveFailures} 次起動失敗,起動封鎖(車令回 STOP 後再下令)" : $"主機起動失敗(第 {_act.StartConsecutiveFailures} 次),自動再試",

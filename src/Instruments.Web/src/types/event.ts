@@ -99,7 +99,8 @@ export type VhfEventKind = 'vhfCall' | 'vhfText' | 'vhfDsc';
 
 /**
  * 主機起動事件 kind(source engine;核心 SimEventKinds):engineStartFailure 故障的 engineStartFailed / engineStartBlocked / engineStarted,
- * 與起動空氣用完的 engineStartNoAir(第三十八輪;data {startsRemaining: 0, capacity, rpmOrder, telegraph})。
+ * 與起動空氣用完的 engineStartNoAir(第三十八輪;data {startsRemaining: 0, capacity, rpmOrder, telegraph};startsRemaining 是下令(或自動再試)時的
+ * 剩餘次數,一律 0:下令到點火閘之間空壓機可能已補回,目前的剩餘看 state.engine.startsRemaining)。
  */
 export type EngineEventKind = 'engineStartFailed' | 'engineStartBlocked' | 'engineStarted' | 'engineStartNoAir';
 

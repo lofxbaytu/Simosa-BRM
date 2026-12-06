@@ -1225,8 +1225,8 @@ test('主機起動空氣(第三十八輪,E05 FSB1,1280×720):連續停俥再進�
     await expect(airRow).toHaveText('起動空氣:剩 0 / 19 次');
     await expect(airRow.locator('.alarm')).toHaveCount(1);
 
-    // 空壓機補回 1 次(倍率 20,約 190 s 模擬時間):主機不自己點火、仍 failed;教官站剩 1
-    core.send({ type: 'timeScale', value: 20 });
+    // 空壓機補回 1 次(倍率 10 = 核心 MaxTimeScale 的上限,約 190 s 模擬時間、牆上約 19 s):主機不自己點火、仍 failed;教官站剩 1
+    core.send({ type: 'timeScale', value: 10 });
     const refilled = await core.waitState((s) => starts(s) === 1, 30_000, '補回 1 次');
     core.send({ type: 'timeScale', value: 1 });
     expect(engine(refilled)?.state).toBe('failed');

@@ -50,6 +50,10 @@ public class StartingAirTests
         }
     }
 
+    /// <summary>主機起動結果事件(engineStartFailed / engineStartBlocked / engineStarted / engineStartNoAir),依發生順序;不含同為 source engine 的警報事件。</summary>
+    private static SimEvent[] StartEvents(IEnumerable<SimEvent> events)
+        => events.Where(x => x.Kind is SimEventKinds.EngineStartFailed or SimEventKinds.EngineStartBlocked or SimEventKinds.EngineStarted or SimEventKinds.EngineStartNoAir).ToArray();
+
     private static long Accumulator(SimulationEngine e) => e.CreateSnapshot().StartAirAccumulator;
 
     private static AlertStatus? Alert(SimulationEngine e, string id) => e.BuildState().Alerts?.FirstOrDefault(a => a.Id == id);
@@ -131,6 +135,75 @@ public class StartingAirTests
         Assert.Equal(EngineRunState.Failed, e.BuildState().Engine!.State);
     }
 
+    // ------------------------------------------------------------------ 下令到點火閘之間有補回(審查 REV38-1)
+
+    /// <summary>
+    /// engineStartNoAir 的 data.startsRemaining 是「下令時」的剩餘次數(一律 0):下令後、到點火閘之前空壓機補回 1 次時,
+    /// 這次車令照樣被擋(依下令判斷;補回不會自己點火),事件資料仍是 0,不是點火閘那一刻的 1(修改前讀當下的剩餘而送 1)。
+    /// MMG 由停俥起動:補回前 3 s 下令,點火閘在起動時間(5 s)後 → 補回落在中間。
+    /// </summary>
+    [Fact]
+    public void NoAirEventDataIsZeroWhenRefillLandsBeforeGateMmgStart()
+    {
+        var e = Mmg();
+        var events = TestData.Capture(e);
+        SpendStarts(e, Fsb1Capacity);                                      // tick 0:剩 0;第一次補回在 tick 9474(189.48 s)
+        TestData.RunTo(e, 186.5);
+        Assert.Equal(0, Starts(e));
+        Apply(e, SimCommand.Telegraph(TelegraphOrder.DSAH));               // 下令時剩 0
+        TestData.RunTo(e, 186.5 + StartDelay + 2);
+        var noAir = Assert.Single(events, x => x.Kind == SimEventKinds.EngineStartNoAir);
+        Assert.True(noAir.T > 9474 * 0.02, $"點火閘在補回之後(事件 t = {noAir.T})");
+        Assert.Equal(1, Starts(e));                                        // 已補回 1 次
+        Assert.Equal(0.0, noAir.DataNumber("startsRemaining"));            // 事件資料仍是下令時的 0
+        Assert.True(e.Actuators.StartAirBlocked);
+        Assert.Equal(EngineRunState.Failed, e.BuildState().Engine!.State);
+        Assert.Equal(0.0, e.Actuators.Rpm, 9);
+    }
+
+    /// <summary>MMG 換向(進車中下 DSAS):換向要等軸停住、約 110 s 才到點火閘,期間補回 1 次;事件資料仍是 0,主機仍被擋。</summary>
+    [Fact]
+    public void NoAirEventDataIsZeroWhenRefillLandsDuringMmgReversal()
+    {
+        var e = MmgEngine(MmgScenario(10.0, telegraph: "HAH"));
+        var events = TestData.Capture(e);
+        TestData.RunTo(e, 60);
+        SpendStarts(e, Fsb1Capacity + 1);                                  // 進車中第一次 DSAH 不扣:20 組才用到 0;最後停在 STOP,軸還在進車方向轉
+        Assert.Equal(0, Starts(e));
+        Apply(e, SimCommand.Telegraph(TelegraphOrder.HAH));                // 同一 tick 再進車:軸同向轉,不經點火閘照常運轉(剩 0)
+        TestData.RunTo(e, 200);
+        Assert.Equal(0, Starts(e));
+        Assert.True(e.Actuators.Rpm > 30, $"仍在進車運轉(rpm {e.Actuators.Rpm})");
+        var refillAt = 60 + 9474 * 0.02;                                   // 用完的那一 tick 起算,第一次補回約 249.5 s
+        Apply(e, SimCommand.Telegraph(TelegraphOrder.DSAS));               // 換向,下令時剩 0
+        TestData.RunTo(e, 600);
+        var noAir = Assert.Single(events, x => x.Kind == SimEventKinds.EngineStartNoAir);
+        Assert.True(noAir.T > refillAt, $"點火閘在補回之後(事件 t = {noAir.T},補回 t ≈ {refillAt})");
+        Assert.Equal(0.0, noAir.DataNumber("startsRemaining"));
+        Assert.True(Starts(e) >= 1);
+        Assert.True(e.Actuators.StartAirBlocked);
+        Assert.Equal(EngineRunState.Failed, e.BuildState().Engine!.State);
+    }
+
+    /// <summary>暫代模型:補氣在致動器之前(同一步),所以在「下一步就補回」的那一 tick 下令時,點火閘那一步剩餘已是 1;事件資料仍是 0。</summary>
+    [Fact]
+    public void NoAirEventDataIsZeroWhenRefillLandsInGateStepPlaceholder()
+    {
+        var e = Placeholder();
+        var events = TestData.Capture(e);
+        SpendStarts(e, Fsb1Capacity);
+        var guard = 0;
+        while (Accumulator(e) + Fsb1Capacity < RefillFull && guard++ < 20_000) e.Step();
+        Assert.Equal(0, Starts(e));
+        Apply(e, SimCommand.Telegraph(TelegraphOrder.DSAH));
+        e.Step();
+        Assert.Equal(1, Starts(e));
+        var noAir = Assert.Single(events, x => x.Kind == SimEventKinds.EngineStartNoAir);
+        Assert.Equal(0.0, noAir.DataNumber("startsRemaining"));
+        Assert.True(e.Actuators.StartAirBlocked);
+        Assert.Equal(EngineRunState.Failed, e.BuildState().Engine!.State);
+    }
+
     [Fact]
     public void ReversalOrDirectionChangeWhileBlockedNeitherChargesNorUnblocks()
     {
@@ -189,18 +262,27 @@ public class StartingAirTests
         Assert.Equal(EngineRunState.Failed, e.BuildState().Engine!.State);
     }
 
-    /// <summary>MMG:停俥後軸仍同向轉動時再進車,主機不經點火閘直接回到運轉(不需起動空氣):剩 0 也照常運轉、不發事件(已知行為,文件寫明)。</summary>
-    [Fact]
-    public void MmgShaftStillTurningAheadResumesWithoutAir()
+    /// <summary>
+    /// 停俥後軸仍同向轉動(|rpm| ≥ ShaftStillRpm,約最高轉速的 2 %)時再進車,主機不經點火閘直接回到運轉(不需起動空氣):
+    /// 剩 0 也照常運轉、不發事件(已知行為,文件寫明;MMG 與暫代模型都一樣,審查 REV38-4)。
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ShaftStillTurningAheadResumesWithoutAir(bool mmg)
     {
-        var e = MmgEngine(MmgScenario(10.0, telegraph: "HAH"));
+        var e = mmg ? MmgEngine(MmgScenario(10.0, telegraph: "HAH")) : Placeholder(10.0, "HAH");
         var events = TestData.Capture(e);
         TestData.RunTo(e, 60);
-        SpendStarts(e, Fsb1Capacity);                                      // 最後停在 STOP
+        // 進車中第一次 DSAH 同向、不扣;之後每組 STOP → DSAH 扣 1:19 + 1 組才用到 0(最後停在 STOP)
+        SpendStarts(e, Fsb1Capacity + 1);
+        Assert.Equal(0, Starts(e));
         TestData.RunTo(e, 62);
         Assert.True(e.Actuators.Rpm > 10);
-        Apply(e, SimCommand.Telegraph(TelegraphOrder.HAH));
+        Apply(e, SimCommand.Telegraph(TelegraphOrder.HAH));                // 剩 0:記下「沒有空氣」,但軸同向轉 → 不經點火閘
+        Assert.True(e.Actuators.StartAirUnpaid);
         TestData.RunTo(e, 120);
+        Assert.Equal(0, Starts(e));
         Assert.True(e.Actuators.Rpm > 50);
         Assert.False(e.Actuators.HasStartAirState);
         Assert.DoesNotContain(events, x => x.Kind == SimEventKinds.EngineStartNoAir);
@@ -249,6 +331,11 @@ public class StartingAirTests
         Assert.Equal(1 + 3 * StartDelay, noAir.T, 6);                      // 第 3 次嘗試的時刻被點火閘拒絕
         Assert.Equal(2, events.Count(x => x.Kind == SimEventKinds.EngineStartFailed));
         Assert.DoesNotContain(events, x => x.Kind == SimEventKinds.EngineStartBlocked);
+        // 依序:failed(再試扣到 0)、failed(沒有空氣:標記,不扣)、noAir(第 3 次嘗試被點火閘擋下;不會走到起動失敗的封鎖)
+        var engineEvents = StartEvents(events);
+        Assert.Equal(new[] { SimEventKinds.EngineStartFailed, SimEventKinds.EngineStartFailed, SimEventKinds.EngineStartNoAir },
+            engineEvents.Select(x => x.Kind).ToArray());
+        Assert.Equal(new double?[] { 0.0, 0.0, 0.0 }, engineEvents.Select(x => x.DataNumber("startsRemaining")).ToArray());
         Assert.Equal(0.0, e.Actuators.Rpm, 9);
         Assert.Equal(EngineRunState.Failed, e.BuildState().Engine!.State);
         Assert.Equal(0, Starts(e));
@@ -266,6 +353,52 @@ public class StartingAirTests
         Assert.Single(events, x => x.Kind == SimEventKinds.EngineStarted);
         Assert.Equal(Fsb1Capacity - 3, Starts(e));
         Assert.DoesNotContain(events, x => x.Kind == SimEventKinds.EngineStartNoAir);
+    }
+
+    /// <summary>
+    /// engineStartFailure 不帶 args(每次都失敗):下令 1 次(第 1 次嘗試)+ 兩次自動再試各 1 次 = 19 → 16;第 3 次失敗造成封鎖、不再試,不扣
+    /// (第三十八輪驗收裁決,審查 REV38-6;修改前 ca3b417 與修正階段是 19 → 15,多算封鎖那一次)。
+    /// </summary>
+    [Fact]
+    public void StartFailureBlockingAttemptDoesNotCharge()
+    {
+        var e = Mmg();
+        var events = TestData.Capture(e);
+        TestData.RunTo(e, 1);
+        Apply(e, SimCommand.InjectFault(FaultNames.EngineStartFailure));
+        Apply(e, SimCommand.Telegraph(TelegraphOrder.DSAH));
+        TestData.RunTo(e, 1 + 4 * StartDelay + 5);
+        var engineEvents = StartEvents(events);
+        Assert.Equal(new[] { SimEventKinds.EngineStartFailed, SimEventKinds.EngineStartFailed, SimEventKinds.EngineStartBlocked },
+            engineEvents.Select(x => x.Kind).ToArray());
+        Assert.Equal(new double?[] { 17.0, 16.0, 16.0 }, engineEvents.Select(x => x.DataNumber("startsRemaining")).ToArray());
+        Assert.Equal(Fsb1Capacity - 3, Starts(e));
+    }
+
+    /// <summary>
+    /// 邊界:下令前剩 3 次 = 剛好夠 3 次嘗試(下令 1 + 再試 2)→ 第 3 次照常嘗試、失敗而封鎖(不是 engineStartNoAir),剩 0;
+    /// 下令前剩 4 次 → 封鎖後剩 1(封鎖那一次不扣;修改前會扣到 0)。
+    /// </summary>
+    [Theory]
+    [InlineData(3, 0)]
+    [InlineData(4, 1)]
+    public void StartFailureThreeAttemptsUseThreeStarts(int before, int after)
+    {
+        var e = Mmg();
+        var events = TestData.Capture(e);
+        SpendStarts(e, Fsb1Capacity - before);
+        Assert.Equal(before, Starts(e));
+        Apply(e, SimCommand.InjectFault(FaultNames.EngineStartFailure));
+        TestData.RunTo(e, 1);
+        Apply(e, SimCommand.Telegraph(TelegraphOrder.DSAH));
+        TestData.RunTo(e, 1 + 4 * StartDelay + 5);
+        var engineEvents = StartEvents(events);
+        Assert.Equal(new[] { SimEventKinds.EngineStartFailed, SimEventKinds.EngineStartFailed, SimEventKinds.EngineStartBlocked },
+            engineEvents.Select(x => x.Kind).ToArray());
+        Assert.Equal(after, (int)engineEvents[^1].DataNumber("startsRemaining")!.Value);
+        Assert.Equal(after, Starts(e));
+        Assert.True(e.Actuators.StartBlocked);
+        Assert.False(e.Actuators.HasStartAirState);
     }
 
     // ------------------------------------------------------------------ 補氣

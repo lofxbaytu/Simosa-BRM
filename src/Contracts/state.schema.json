@@ -259,7 +259,7 @@
         },
         "startsRemaining": {
           "type": "integer",
-          "description": "剩餘起動次數(主機起動空氣,以「次」計,沒有空氣瓶壓力;上限 = particulars engine.maxConsecutiveStarts,缺值(No.2)用假設值 19,初值與重設/載入情境時為上限;每次由停俥起動或換向下令計一次,engineStartFailure 的每次自動再試另計一次;剩 0 時需要起動的車令照收但不點火(engine.state = failed、事件 engineStartNoAir);空壓機由 0 補滿約 3600 s(假設值,每 3600 / 上限 秒補 1 次);剩 ≤ ceil(上限 / 3) 時警報 startAirLow。Python 參考實作只輸出上限、不模擬消耗與補氣)"
+          "description": "剩餘起動次數(主機起動空氣,以「次」計,沒有空氣瓶壓力;上限 = particulars engine.maxConsecutiveStarts,缺值(No.2)用假設值 19,初值與重設/載入情境時為上限;每次由停俥起動或換向下令計一次,engineStartFailure 的每次起動失敗另計一次(自動再試用的空氣;連續 3 次失敗造成封鎖的那一次也計);剩 0 時需要起動的車令照收但不點火(engine.state = failed、事件 engineStartNoAir);空壓機由 0 補滿約 3600 s(假設值,每 3600 / 上限 秒補 1 次);剩 ≤ ceil(上限 / 3) 時警報 startAirLow。Python 參考實作只輸出上限、不模擬消耗與補氣)"
         },
         "load_pct": {
           "type": "number"

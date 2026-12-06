@@ -196,7 +196,8 @@ public static class SimEventKinds
     public const string EngineStarted = "engineStarted";
     /// <summary>
     /// 起動空氣用完:需要起動的車令下達時剩餘次數為 0(或 engineStartFailure 的自動再試沒有空氣),點火閘不點火並封鎖,
-    /// 須車令回 STOP、待空壓機補回後再下令(第三十八輪;data {startsRemaining: 0, capacity, rpmOrder, telegraph};itemId 無;
+    /// 須車令回 STOP、待空壓機補回後再下令(第三十八輪;data {startsRemaining: 0, capacity, rpmOrder, telegraph};startsRemaining 是下令(或自動再試)時的
+    /// 剩餘次數,一律 0 —— 下令到點火閘之間補回的次數不算,目前的剩餘看 state.engine.startsRemaining;itemId 無;
     /// 不沿用 engineStartBlocked,以免觸發 E14 以該事件播的語音與故障應變的統計)
     /// </summary>
     public const string EngineStartNoAir = "engineStartNoAir";
