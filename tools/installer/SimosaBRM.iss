@@ -119,6 +119,7 @@ Source: "{#SourceDir}\config\*"; DestDir: "{app}\config"; Flags: recursesubdirs 
 Name: "{group}\Simosa BRM 操船台(WebView2 外殼)"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-ExecutionPolicy Bypass -File ""{app}\app\launch\start-ship-laptop.ps1"" -Shell"; WorkingDir: "{app}"; Comment: "依 config\ship-laptop.json 啟動核心、雷達、網頁、視景、同步服務,並以 kiosk 外殼開啟操船台(第 4.1、4.5 節)"
 Name: "{group}\Simosa BRM 教官站(訪船直連)"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-ExecutionPolicy Bypass -File ""{app}\app\launch\start-instructor-laptop.ps1"" -CheckWifi"; WorkingDir: "{app}"; Comment: "檢查 Wi-Fi 已停用、連線船上核心並開啟教官站、雷達鏡像、講評報告(第 4.2 節)"
 Name: "{group}\停止 Simosa BRM"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-ExecutionPolicy Bypass -File ""{app}\app\launch\stop-all.ps1"""; WorkingDir: "{app}"; Comment: "先寫停止檔讓核心寫完紀錄 footer,再結束全部程序"
+Name: "{group}\確定性自我檢查"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-ExecutionPolicy Bypass -File ""{app}\app\launch\self-check.ps1"""; WorkingDir: "{app}"; Comment: "不開任何埠、不連網路;印出確定性代碼與報告檔位置,與另一台筆電比對(docs\ops\確定性自我檢查.md)"
 Name: "{group}\安裝與啟動說明"; Filename: "{app}\docs\ops\安裝與啟動.md"
 Name: "{group}\解除安裝 Simosa BRM"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\Simosa BRM 操船台"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-ExecutionPolicy Bypass -File ""{app}\app\launch\start-ship-laptop.ps1"" -Shell"; WorkingDir: "{app}"; Tasks: desktopicon

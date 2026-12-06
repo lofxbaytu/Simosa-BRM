@@ -54,7 +54,11 @@ SimCore(類別庫)
 - 快照以 System.Text.Json 的最短往返格式輸出 double,還原後位元一致。
 - **保證的範圍是同一種作業系統**(2026-12-05 實測;`docs/design/testing.md` 2.1):`Math.Sin` 等超越函數由作業系統的 C 數學函式庫計算,Windows(UCRT)與 Linux(glibc)在少數引數上差最後 1 個位元
   (取樣 203 個引數有 8 個:`Sin`、`Sinh`、`Cosh`、`Asin`)。MMG 模型因此從頭幾步起 u / v / r 的最後 1–3 個位元不同(≤ 1e-17,到 420 s 沒有放大),鏈式雜湊跟著不同;暫代模型 3,000 步逐位元相同。
-  Windows 錄的 MMG 紀錄拿到 Linux `--replay`(或反過來)會回報狀態雜湊不一致。不同版本的 Windows 或不同處理器之間是否一致還沒有實機比對(探針 `CrossPlatformDeterminismProbeTests`,輸出 `build/test-records/platform-diagnostics-determinism.log`)。
+  Windows 錄的 MMG 紀錄拿到 Linux `--replay`(或反過來),狀態雜湊不同。
+- **數學函式指紋**(第四十輪;`Platform/MathFingerprint.cs`,`docs/design/testing.md` 2.1.1):對程式用到的 15 個超越函數加 `Sqrt` 對照組,以固定的 33,017 個引數(產生引數不呼叫平台的數學函式)
+  計算結果位元的 SHA-256,格式 `m1-<16 個小寫十六進位>`;每個程序算一次(數十 ms),寫進紀錄標頭 `mathFingerprint`。`--replay` 依它判讀雜湊不同是不是預期的(2.1.2 的判定表)。
+- **確定性自我檢查** `--self-check`(第四十輪;`Platform/PlatformSelfCheck.cs`,2.1.3):不同的 Windows 筆電之間是否一致,事先不知道 —— 兩台各執行一次、比對確定性代碼
+  (使用者說明 `docs/ops/確定性自我檢查.md`)。探針 `CrossPlatformDeterminismProbeTests` 呼叫同一個類別,輸出 `build/test-records/platform-diagnostics-determinism.log`。
 
 ### 1.3 座標與單位(規劃書第 11.3 節)
 
@@ -70,10 +74,12 @@ dotnet run --project src/SimCore.Host -- [選項]
   --loading full|ballast|intermediate
   --scenario <path.yaml>       預設 data/scenarios/E01_baseline.yaml
   --record [<file.jsonl>]      紀錄到 build/records/<yyyyMMdd-HHmmss>-<scenario>.jsonl(或指定路徑;loadScenario 時另開新檔)
-  --replay <file.jsonl>        離線重播並比對雜湊、事件序列與 summary(結束碼 0 = 一致)
+  --replay <file.jsonl>        離線重播並比對雜湊、事件序列與 summary(結束碼 0 = 一致,或數學函式指紋不同而只有雜湊不同;判定表 docs/design/testing.md 2.1.2)
   --parameters <path.yaml>     公司程序參數集(預設 data/parameters/company-procedures.yaml 或情境 assessment.parameterSet)
   --validate                   只做情境靜態檢查(error/warning)後結束
   --rescore                    與 --replay 併用:以 --parameters 的參數集重新評分(雜湊與事件序列不變,印出新 summary)
+  --self-check [--out <路徑>]  確定性自我檢查(不開埠、不連網路):印出環境、數學函式指紋、引擎探針與確定性代碼 XXXX-XXXX-XXXX,
+                               報告檔預設 build/records/self-check/self-check-<UTC>.txt(結束碼 0;缺少情境時代碼標「不完整」仍為 0;其他錯誤 2,含情境檔內容有誤)
   --port 8765                  WebSocket 埠
   --timescale 1                初始時間倍率
   --duration <秒>              模擬時間到達後結束(煙霧測試)
@@ -98,8 +104,8 @@ dotnet run --project src/SimCore.Host -- [選項]
 ## 4. 情境與紀錄
 
 - 情境 YAML 最小內容見 `src/Contracts/scenario.schema.json` 與 `data/scenarios/E01_baseline.yaml`(麥寮外海、FSB1 壓載、HAH 7.8 kn、風 15 kn NE、流 0.5 kn、水深 30 m、種子 20260101;另含 1 艘對遇、1 艘錨泊的目標船)。`initial.rpm`(選填)直接指定初始軸轉速;未指定車鐘與轉速時 MMG 取該航速的直航平衡轉速(與 Python `reset()` 相同),暫代模型取航速最接近的車令。`data/scenarios/E05_pilot_traffic.yaml`:高雄港外 Charlie 引水站附近,3 艘交通(對遇、橫越直航、不守規則的漁船)+ 自船接近引水站 1.5 nm 時出現並跟隨的引水船。目標船格式見第 6.2 節。
-- 紀錄檔(JSON Lines,UTF-8/LF;`header.version` 2):`header`(完整情境—參數引用已代入、動力學模型名稱、`parameterSet{id, version, path, sha256, resolved[]}`)、`input`(每個套用的教官/學員指令與其 tick,含 `targetControl`、`triggerTimeline`、`acknowledge`、`endExercise`;時間表自動動作**不**進 input 行)、`state`(25 Hz,含 `targets[]`、`scenario`、`route`、`visibility_nm`)、`event`(`SimEvent`:交通、時間表、評估、教官、引擎事件;`seq` 遞增)、`snapshot`(每 10 s 與手動;`EngineSnapshot.Version` 2 含 `timeline`/`assessment`)、`summary`(評估摘要;`endExercise` 時一行、關閉時再一行 `final: true`,講評站取最後一行)、`session`(紀錄開啟後收到 `sessionInfo` 時追加:`tick`、`t`、`participants[]`、`restHoursConfirmation`、`course`;不進狀態雜湊鏈,重播略過)、`vhf`(主控程序內建 VHF 角色扮演頻道的通話/文字/DSC:`event` 為 SimEvent 形狀 `vhfCall|vhfText|vhfDsc`、source `vhf`;帶外,不進雜湊鏈與事件序列,重播略過;`src/Contracts/vhf-protocol.md`)、`footer`(最終 tick、狀態雜湊、footer 之前所有位元組的 SHA-256、`summaryLines`、`closedUtc`)。header 選填 `participants / restHoursConfirmation / course`(開檔前已收到 `sessionInfo`,或情境切換另開新檔時沿用);`RecordFile.SessionInfo` 取 header,無則最後一行 `session`。
-- 重播:`Replayer.Replay(path, shipLoader)` 依 header 情境重建引擎,依序在相同 tick 送入指令並推進到相同 tick:`HashMatches`、`EventSequenceMatches`(逐事件 seq/kind/tick/itemId/targetId)、`SummaryMatches`(JSON 相等)必須為真;動力學模型不同時會警告(雜湊預期不一致)。執行中以指令新增的目標船不在 header 情境內,由 `input` 行重播還原;時間表動作由重播引擎在相同 tick 重新產生。`rescore:` 參數以另一參數集代入 header `parameterSet.resolved` 的欄位得到重新評分情境,引擎仍以 header 情境執行(物理/交通/時間表/雜湊/事件序列不變),另建影子評估模組(`SimulationEngine.EnableRescore`、`RescoreAssessment`)產生新門檻的 summary(第 8.6 節)。重播時指令在引擎 tick 等於紀錄 tick 時立即套用(與主控程序等價),`restore`/`reset` 倒帶後的指令各自套在紀錄的 tick。`loadScenario` 不寫 input 行:紀錄器在情境切換前自動關閉(`ScenarioLoading` 事件;footer 為舊情境的最終 tick/雜湊),主控程序為新情境另開新檔;重播遇到舊紀錄的 `loadScenario` 行時中止並 Warning。以新版核心重播舊版錄的紀錄時,有幾種已知、預期的不一致(第三十輪的 summary 格式;第三十七輪:會遇中剛好 5°、而當時算成不到 5° 的自動舵改航向 → 事件序列不一致,內建情境雜湊相同,自編情境有時間表接在首次避讓行動或其必要事件結果後面時雜湊也可能不同;時間表 `xtd` 條件在換航段那一秒真假不同 → 雜湊不一致),判讀與實測見 `docs/design/scenario-engine.md` 第 11 節。
+- 紀錄檔(JSON Lines,UTF-8/LF;`header.version` 2):`header`(完整情境—參數引用已代入、動力學模型名稱、`parameterSet{id, version, path, sha256, resolved[]}`)、`input`(每個套用的教官/學員指令與其 tick,含 `targetControl`、`triggerTimeline`、`acknowledge`、`endExercise`;時間表自動動作**不**進 input 行)、`state`(25 Hz,含 `targets[]`、`scenario`、`route`、`visibility_nm`)、`event`(`SimEvent`:交通、時間表、評估、教官、引擎事件;`seq` 遞增)、`snapshot`(每 10 s 與手動;`EngineSnapshot.Version` 2 含 `timeline`/`assessment`)、`summary`(評估摘要;`endExercise` 時一行、關閉時再一行 `final: true`,講評站取最後一行)、`session`(紀錄開啟後收到 `sessionInfo` 時追加:`tick`、`t`、`participants[]`、`restHoursConfirmation`、`course`;不進狀態雜湊鏈,重播略過)、`vhf`(主控程序內建 VHF 角色扮演頻道的通話/文字/DSC:`event` 為 SimEvent 形狀 `vhfCall|vhfText|vhfDsc`、source `vhf`;帶外,不進雜湊鏈與事件序列,重播略過;`src/Contracts/vhf-protocol.md`)、`footer`(最終 tick、狀態雜湊、footer 之前所有位元組的 SHA-256、`summaryLines`、`closedUtc`)。header 選填 `participants / restHoursConfirmation / course`(開檔前已收到 `sessionInfo`,或情境切換另開新檔時沿用)與 `mathFingerprint`(第四十輪:錄製電腦的數學函式指紋 `m1-…`;`version` 仍是 2,舊紀錄沒有;網頁與 Python 端接受並忽略);`RecordFile.SessionInfo` 取 header,無則最後一行 `session`。
+- 重播:`Replayer.Replay(path, shipLoader)` 依 header 情境重建引擎,依序在相同 tick 送入指令並推進到相同 tick:`HashMatches`、`EventSequenceMatches`(逐事件 seq/kind/tick/itemId/targetId)、`SummaryMatches`(JSON 相等)必須為真;動力學模型不同時會警告(雜湊預期不一致)。`MathFingerprintRecorded/Local/Comparison/Matches` 與 `Verdict`(`ReplayVerdicts.Decide`)給出判定與結束碼:指紋不同(同版本、值不同)、完整性與事件序列一致時,雜湊不同判為預期(結束碼 0),評估摘要以相對容差 1e-9 比;紀錄的指紋格式不正確或引數表版本不同時「無法比較」(`MathFingerprint.Compare`),判讀同紀錄沒有指紋(`docs/design/testing.md` 2.1.2)。執行中以指令新增的目標船不在 header 情境內,由 `input` 行重播還原;時間表動作由重播引擎在相同 tick 重新產生。`rescore:` 參數以另一參數集代入 header `parameterSet.resolved` 的欄位得到重新評分情境,引擎仍以 header 情境執行(物理/交通/時間表/雜湊/事件序列不變),另建影子評估模組(`SimulationEngine.EnableRescore`、`RescoreAssessment`)產生新門檻的 summary(第 8.6 節)。重播時指令在引擎 tick 等於紀錄 tick 時立即套用(與主控程序等價),`restore`/`reset` 倒帶後的指令各自套在紀錄的 tick。`loadScenario` 不寫 input 行:紀錄器在情境切換前自動關閉(`ScenarioLoading` 事件;footer 為舊情境的最終 tick/雜湊),主控程序為新情境另開新檔;重播遇到舊紀錄的 `loadScenario` 行時中止並 Warning。以新版核心重播舊版錄的紀錄時,有幾種已知、預期的不一致(第三十輪的 summary 格式;第三十七輪:會遇中剛好 5°、而當時算成不到 5° 的自動舵改航向 → 事件序列不一致,內建情境雜湊相同,自編情境有時間表接在首次避讓行動或其必要事件結果後面時雜湊也可能不同;時間表 `xtd` 條件在換航段那一秒真假不同 → 雜湊不一致),判讀與實測見 `docs/design/scenario-engine.md` 第 11 節。
 
 ## 5. MMG 完整模型(`Physics/Mmg`,ModelName `mmg/1`)
 

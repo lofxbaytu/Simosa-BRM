@@ -38,9 +38,11 @@
 **影響**:
 
 - 船上與教官筆電都是 Windows:錄製、重播檢視、`--replay` 檢查在正常使用下不受影響(就目前所知;見下一點)。
-- **還不知道**:不同版本的 Windows(UCRT 版本)或不同處理器之間,數學函式的結果是否相同。要在實機各跑一次探針、比對輸出
-  (`build/test-records/platform-diagnostics-determinism.log`;兩台機器的檔案逐位元相同 = 取樣範圍內一致)。拿到實機結果之前,不對「任兩台 Windows 筆電的雜湊相同」做保證。
-- Windows 錄的 MMG 紀錄拿到 Linux 用 `--replay` 重新模擬(或反過來),會回報狀態雜湊不一致。事件序列與評估摘要預期相同:E06 的走廊外時間與事件數在 Windows CI 與 Linux 相同,但沒有逐份紀錄跨作業系統實測。
+- **不同的 Windows 之間**(UCRT 版本、處理器不同)數學函式的結果是否相同,事先不知道,所以第四十輪起**用自我檢查比對**:兩台筆電各執行
+  `SimCore.Host --self-check`(開始功能表「確定性自我檢查」),確定性代碼相同 = 在檢查涵蓋的範圍內同一份紀錄重新模擬會得到相同的狀態雜湊
+  (使用者的說明見 `docs/ops/確定性自我檢查.md`)。代碼相同不是絕對保證(取樣以外的引數仍可能不同),代碼不同也不影響使用。
+- Windows 錄的 MMG 紀錄拿到 Linux 用 `--replay` 重新模擬(或反過來),狀態雜湊不同。第四十輪起紀錄標頭帶數學函式指紋,`--replay` 看得出「錄製的電腦與本機的數學函式不同」,
+  完整性與事件序列一致時判定為「預期」(結束碼 0;判定表見下)。事件序列與評估摘要預期相同:逐份的跨作業系統實測由 CI 的 Windows 工作補(下面「重播的實際資料」)。
   目前只有開發時會遇到(開發容器是 Linux)。
 - 測試在哪裡跑:CI 的 `dotnet test` 只在 Windows 跑;紀錄夾具(`src/Instruments.Web/tests/fixtures/`)由 Linux 開發容器產生,
   `rerecord-core-fixtures.py --check` 也只在 Linux 開發容器跑(CI 不跑)。
@@ -51,6 +53,61 @@
 2. 需要對照固定參考值時用容差,並寫出容差的依據(突變時的差距至少比容差大一個數量級);逐位元的比對只在 `OperatingSystem.IsLinux()` 時做
    (例:`RouteTrackerTests.E06WideToNarrowLegChange_BroadcastIsNewLeg_AssessmentAndHashUnchanged`,容差 1e-6,突變時差 2.2e-5 m)。
 3. 探針 `CrossPlatformDeterminismProbeTests` 只收集、不判定;CI 的「.NET 核心(Windows)」工作在 `dotnet test` 之後把輸出印出來,runner 映像換版時可以拿來和前一次比對。
+4. 數學函式指紋與確定性代碼的**值**依作業系統而不同,同樣不寫成字面值;可以寫死的只有與平台無關的東西(例:指紋的引數表摘要 `MathFingerprintTests.ArgumentTable_IsPinned_PlatformIndependent`)。
+
+#### 2.1.1 數學函式指紋(第四十輪)
+
+`SimosaBRM.SimCore.Platform.MathFingerprint`:對 `src/` 的 C# 程式用到的每一個超越函數(`Math.Sin/Cos/Tan/Asin/Acos/Atan/Atan2/Sinh/Cosh/Tanh/Exp/Log/Log10/Pow`、
+`MathF.Log10`,外加 `Sqrt` 當對照組;`MathFingerprintCoverageTests` 掃描原始碼,出現不在清單、也不在算術白名單(`Abs`、`Max`、`Round`…)的函式就失敗)
+計算一組固定的引數,把結果的位元做 SHA-256:
+
+- 引數 = 探針原本的固定表(加上 `Tan`、`Acos`、`MathF.Log10` 各 10–11 個)+ 每個函式 2,048 個虛擬亂數引數,範圍照實際用途(角度 ±4π 並混入大角度、`Asin/Acos` 在 [-1, 1]、
+  `Exp` ±50、`Log` 2^-40–2^40、`Pow` 的底數與指數分四類…)。亂數用 SplitMix64,引數只用整數與 2 的次方的乘法組成(結果是精確的),**產生引數不呼叫任何平台的數學函式**;
+  引數表本身的摘要寫死在測試裡(每個平台都相同)。共 16 個函式、33,017 個引數。
+- 格式:`m1-` 加 16 個小寫十六進位(SHA-256 的前 8 位元組);完整 64 個十六進位寫在自我檢查的報告裡。引數表或函式清單改了就升成 `m2`。
+  升版之後,舊版(`m1`)錄的紀錄與本機(`m2`)的指紋**無法比較**(同一台電腦也會不同):`--replay` 照「紀錄沒有指紋」那一列判讀(雜湊不同 → 結束碼 1 加提示),
+  不判為「預期」—— 否則同一台電腦上真正的程式回歸造成的雜湊不同會被蓋掉。格式不正確的值(空字串、亂寫)也一樣(`MathFingerprint.Compare`;審查後修正)。
+- 每個程序第一次用到時計算一次(執行緒安全),Linux 開發容器約 20–32 ms(`--self-check` 印出的計算時間,多次執行的範圍)。
+- `RecordWriter` 把它寫進紀錄標頭的選填欄位 `mathFingerprint`(標頭 `version` 仍是 2;舊紀錄沒有這個欄位)。網頁、講評站與 Python 端接受並忽略;Python 參考伺服器不寫紀錄,所以沒有指紋。
+- 紀錄夾具在 Linux 開發容器重錄,標頭帶 Linux 的指紋(刻意的:容器的數學函式庫換版時,`rerecord-core-fixtures.py --check` 會先在標頭看到不同,提醒要重新確認雜湊)。
+
+#### 2.1.2 `--replay` 的判定(第四十輪)
+
+`ReplayVerdicts.Decide`(純函式,`ReplayVerdictTests` 每一列都有測試;主控台多一行「數學函式指紋:紀錄 … / 本機 …,相同 / 不同」或「紀錄沒有(2026.12.40 之前錄的)」):
+
+| 指紋 | 狀態雜湊 | 完整性與事件序列 | 結果行 | 結束碼 |
+|---|---|---|---|---|
+| 相同,或紀錄沒有 | 一致 | 一致 | 「結果:狀態雜湊、完整性與事件序列一致」(與之前相同) | 0 |
+| 相同 | 不一致 | 任意 | 「結果:狀態雜湊不一致」+ 提示:指紋相同而雜湊不同,不是已知的數學函式差異,在兩台電腦各執行 `--self-check` 比對 | 1 |
+| 紀錄沒有 | 不一致 | 任意 | 「結果:狀態雜湊不一致」+ 提示:沒有指紋,錄製的電腦若與本機的作業系統不同,雜湊不同是預期的 | 1 |
+| 不同 | 一致 | 一致 | 一致(另註明指紋不同) | 0 |
+| 不同 | 不一致 | 一致 | 「結果:完整性與事件序列一致;狀態雜湊不同 —— 預期(錄製的電腦與本機的數學函式不同)」 | **0** |
+| 不同 | 任意 | 不一致 | 「結果:…不一致」並註明「指紋不同;可能是數學函式的差異造成,也可能不是」 | 1 |
+
+另外,指紋相同或沒有、雜湊一致、完整性或事件序列不一致:「結果:狀態雜湊一致,但完整性或事件序列不一致」,結束碼 1(與之前相同)。
+紀錄有指紋但**無法比較**(格式不正確,或引數表版本不同如 `m2` 對本機 `m1`;審查後修正):指紋行寫「…,無法比較(引數表版本不同)」或「(格式不正確)」,
+判讀同「紀錄沒有」那一列 —— 雜湊一致而全部一致時是第 1 列的結果行(結束碼 0;夾具工具仍不接受,因為指紋行不是「相同」),雜湊不同時結束碼 1 加提示
+「紀錄的數學函式指紋無法與本機比較…在兩台電腦各執行 --self-check 比對確定性代碼」(`ReplayVerdictKind.HashMismatchFingerprintIncomparable`),評估摘要不用容差。
+指紋不同時,評估摘要的比對改成數值以相對容差 1e-9 比(主控台寫明);指紋相同或沒有時照舊逐字比。`--rescore` 的行為不變。
+夾具重錄工具 `rerecord-core-fixtures.py` **只接受第一列**(結果行逐字相同、指紋行以「,相同」結尾、沒有任何「不一致」;`test_rerecord_gate.py` 核對結果行與 C# 常數相同)。
+
+#### 2.1.3 確定性自我檢查 `SimCore.Host --self-check`(第四十輪)
+
+不開任何埠、不連網路(在建立任何伺服器之前執行並結束;Linux 開發容器約 1.4–1.5 s)。印出並寫成報告檔(預設 `build/records/self-check/self-check-<UTC>.txt`,`--out` 可指定,
+受本機資料守則檢查):環境(作業系統、架構、.NET、處理器數、FMA / AVX2、文化;報告另含電腦名稱與版本,不進代碼)、指紋(短的、完整的、探針格式的固定表每一行)、
+引擎探針(E06 MMG 21,000 步、最小情境暫代模型 3,000 步、E01 MMG 3,000 步,探針的檢查點)與**確定性代碼** `XXXX-XXXX-XXXX`
+(SHA-256(完整指紋 ‖ 各檢查點的狀態雜湊)前 12 個十六進位,大寫)。缺少情境檔時照實寫「缺少」、代碼標「不完整」,結束碼仍是 0;其他錯誤結束碼 2(含情境檔存在但內容有誤 —— YAML 語法錯誤、欄位型別不符:
+stderr 一行「自我檢查失敗(InvalidDataException):情境檔 data/scenarios/… 讀不進來…」;原本 YAML 語法錯誤沒有被接住,程式崩潰、結束碼 134,審查後修正)。
+同一台連跑兩次,報告除了 `generatedUtc`、`elapsedMs` 兩行以外逐位元相同。報告放在紀錄資料夾的 `self-check/` 子資料夾,紀錄包不會打包它(只打包第一層的 `*.jsonl`、`reports/`、`media/`)。
+程式在 `PlatformSelfCheck`;探針測試 `CrossPlatformDeterminismProbeTests` 改成呼叫它(仍寫 `platform-diagnostics-determinism.log`,多了指紋與代碼)。
+捷徑:`tools/launch/self-check.ps1`(安裝程式的開始功能表「確定性自我檢查」)與 `self-check.sh`,把代碼以方塊字大大地印出來、印報告檔位置、停在「按 Enter 關閉」。
+
+#### 2.1.4 重播的實際資料(第四十輪;`CrossPlatformReplayDiagnosticsTests`)
+
+對每一份核心紀錄夾具(38 份,Linux 錄的)呼叫 `Replayer.Replay`,每份一行寫到 `build/test-records/platform-diagnostics-replay.log`
+(ASCII、LF、內容不隨執行而變;CI 的「.NET 核心(Windows)」工作以 `platform-diagnostics*.log` 一起印出)。夾具是縮短過的,footer 的檔案雜湊對不上,
+所以測試先把夾具複製到測試資料夾、只重算 `footer.sha256` 再重播。**只斷言與作業系統無關的事**:複本的完整性一致;指紋相同 ⇒ 狀態雜湊與事件序列一致。
+指紋不同(Windows CI)只記錄、不斷言 —— 看過 Windows 的輸出後再決定要不要把「事件序列一致」改成斷言。Linux 開發容器 38 份約 5–8 s(測試輸出的重播耗時;單獨跑 5.3 s,與其他測試一起跑時較長)。
 
 ## 3. 單元與子程序
 

@@ -9,7 +9,7 @@
 每個情境的步驟:
   1. Host --validate(情境驗證器);
   2. Host --duration <秒> --timescale 10 --record build/tmp/fixtures/<id>.jsonl(無 WebSocket / UDP / NMEA / VHF / 錄影上傳);
-  3. Host --replay(狀態雜湊、事件序列、summary 必須一致);
+  3. Host --replay(只接受判定表第 1 列:狀態雜湊、完整性、事件序列一致,且數學函式指紋相同;summary 必須一致);
   4. 縮短後寫入夾具,並報告與舊夾具相比哪些種類的行變了(只改簡報時應該只有 header 與 footer 不同)。
 
 用法(在儲存庫根目錄;先 dotnet build src/SimCore.Host -c Release):
@@ -43,6 +43,29 @@ DEFAULT_STATE_TICKS = [2 + 500 * i for i in range(6)]
 DEFAULT_SNAPSHOT_TICKS = [500]
 # 比較新舊夾具時忽略的頂層欄位(每次錄製都不同):標頭的建立時刻、footer 的關閉時刻與檔案雜湊(檔案雜湊涵蓋標頭)
 VOLATILE = {'header': {'createdUtc'}, 'footer': {'closedUtc', 'sha256'}}
+
+
+# 重播的判定(第四十輪,docs/design/testing.md 2.1):夾具只接受判定表第 1 列 —— 本機剛錄、剛重播,數學函式指紋必定相同,
+# 狀態雜湊、完整性與事件序列都要一致。結果行與 C# 的 ReplayVerdicts.AllConsistent 逐字相同(pytest 的 test_rerecord_gate.py 核對);
+# 第 4、5 列(指紋不同,結束碼也是 0)與其他文字一律不接受,所以不能只看結束碼或只找「不一致」三個字。
+REPLAY_OK_LINE = '結果:狀態雜湊、完整性與事件序列一致'
+FINGERPRINT_PREFIX = '數學函式指紋:'
+FINGERPRINT_SAME_SUFFIX = ',相同'
+
+
+def replay_problem(output: str) -> str | None:
+    """Host --replay 的輸出 → None(第 1 列、指紋相同)或問題說明。"""
+    lines = [l.strip() for l in output.splitlines()]
+    results = [l for l in lines if l.startswith('結果:')]
+    if results != [REPLAY_OK_LINE]:
+        return f'結果行應該只有一行「{REPLAY_OK_LINE}」,實際:{results}'
+    fingerprints = [l for l in lines if l.startswith(FINGERPRINT_PREFIX)]
+    if len(fingerprints) != 1 or not fingerprints[0].endswith(FINGERPRINT_SAME_SUFFIX):
+        return f'數學函式指紋行應該只有一行且以「{FINGERPRINT_SAME_SUFFIX}」結尾,實際:{fingerprints}'
+    mismatched = [l for l in lines if '不一致' in l]  # 評估摘要不一致不影響結束碼,但夾具不接受(第四十輪之前就是如此)
+    if mismatched:
+        return f'有不一致的項目:{mismatched}'
+    return None
 
 
 def tick_of(line: dict):
@@ -138,8 +161,9 @@ def rerecord(plan: Plan, scenario_dir: pathlib.Path, timescale: int, check: bool
     run_host(['--scenario', rel, '--duration', str(plan.duration_s), '--timescale', str(timescale), '--record', str(full),
               '--no-ws', '--no-udp', '--no-nmea', '--no-vhf', '--no-media', '--no-stop-file'], f'{plan.scenario_id} 錄製')
     replay = run_host(['--replay', str(full)], f'{plan.scenario_id} 重播')
-    if '不一致' in replay:
-        raise RuntimeError(f'{plan.scenario_id} 重播不一致:\n' + '\n'.join(replay.strip().splitlines()[-8:]))
+    problem = replay_problem(replay)
+    if problem:
+        raise RuntimeError(f'{plan.scenario_id} 重播:{problem}\n' + '\n'.join(replay.strip().splitlines()[-10:]))
     kept: list[str] = []
     counts: collections.Counter[str] = collections.Counter()
     seen_state: set[int] = set()

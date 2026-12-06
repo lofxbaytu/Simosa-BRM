@@ -33,7 +33,30 @@ public sealed record ReplayResult
     public string? ManoeuvreTargetsSource { get; init; }
     /// <summary>目標值相關提示(舊紀錄無標頭目標值而改讀目前檔案、目前檔案與標頭 sha256 不同等;不影響雜湊判定)</summary>
     public IReadOnlyList<string> Notes { get; init; } = Array.Empty<string>();
+    /// <summary>事件序列第一個不一致處(結構化;<see cref="FirstEventMismatch"/> 的資料;事件數不同而前面都相同時 Index = 較短一方的長度、缺的一方為 null)</summary>
+    public EventMismatch? FirstEventMismatchDetail { get; init; }
+    /// <summary>紀錄標頭的數學函式指紋(2026.12.40 之前錄的紀錄沒有:null)</summary>
+    public string? MathFingerprintRecorded { get; init; }
+    /// <summary>本機的數學函式指紋</summary>
+    public string MathFingerprintLocal { get; init; } = "";
+    /// <summary>紀錄與本機的指紋比較(<see cref="Platform.MathFingerprint.Compare"/>;格式不正確或引數表版本不同時「無法比較」)</summary>
+    public Platform.MathFingerprintComparison MathFingerprintComparison => Platform.MathFingerprint.Compare(MathFingerprintRecorded, MathFingerprintLocal);
+    /// <summary>紀錄與本機的指紋相同 true、不同 false、紀錄沒有或無法比較(格式不正確、引數表版本不同)null</summary>
+    public bool? MathFingerprintMatches => MathFingerprintComparison switch
+    {
+        Platform.MathFingerprintComparison.Same => true,
+        Platform.MathFingerprintComparison.Different => false,
+        _ => null,
+    };
+    /// <summary>評估摘要以相對容差(<see cref="SummaryComparison.RelativeTolerance"/>)比對(指紋不同時);false = 逐字比對</summary>
+    public bool SummaryComparedWithTolerance { get; init; }
+    /// <summary>判定(結束碼與結果行;<see cref="ReplayVerdicts.Decide"/>)</summary>
+    public ReplayVerdict Verdict => ReplayVerdicts.Decide(IntegrityOk, HashMatches, EventSequenceMatches, MathFingerprintMatches,
+        fingerprintIncomparable: MathFingerprintComparison is Platform.MathFingerprintComparison.Malformed or Platform.MathFingerprintComparison.VersionDiffers);
 }
+
+/// <summary>事件序列第一個不一致處:紀錄與重播在第 <see cref="Index"/> 個事件的 kind、tick、itemId(或 targetId);缺少的一方為 null。</summary>
+public sealed record EventMismatch(int Index, string? RecordedKind, long? RecordedTick, string? RecordedItem, string? ReplayedKind, long? ReplayedTick, string? ReplayedItem);
 
 /// <summary>
 /// 重播:以紀錄檔標頭的情境重建引擎,依序在相同 tick 套用相同指令(與主控程序相同:在該 tick 推進前立即套用,倒帶指令因此立即生效),
@@ -49,11 +72,13 @@ public static class Replayer
     /// 影子評估沿用標頭參數值,只換目標值</param>
     /// <param name="rescore">以另一參數集重新評分:物理、交通、時間表與雜湊仍依紀錄的原情境執行(雜湊與事件序列不變),
     /// 另以新參數集的門檻建立影子評估模組,<see cref="ReplayResult.Summary"/> 為其評分(情境引擎設計第 7.4 節)</param>
+    /// <param name="localMathFingerprint">本機的數學函式指紋;null(預設)= <see cref="Platform.MathFingerprint.Short"/>(只有測試會給別的值)</param>
     public static ReplayResult Replay(string path, Func<string, ShipParticulars> shipLoader,
         Func<ShipParticulars, LoadingCondition, IShipDynamics>? dynamicsFactory = null,
         Action<SimulationEngine>? configure = null, Action<SimulationEngine>? onStep = null, Parameters.ParameterSet? rescore = null,
-        bool rescoreTargets = false)
+        bool rescoreTargets = false, string? localMathFingerprint = null)
     {
+        var localFingerprint = localMathFingerprint ?? Platform.MathFingerprint.Short;
         // 重播不用快照行(只用標頭、指令、事件、footer 與 summary):不保留,以免整份紀錄的快照常駐於重播全程(第三十輪 ENG-C3)
         var rec = RecordReader.Read(path, includeSnapshots: false);
         var notes = new List<string>();
@@ -86,6 +111,7 @@ public static class Replayer
         // 事件序列比對(seq、kind、tick、itemId、targetId)
         var recorded = rec.Events.Select(e => e.Event).ToList();
         string? mismatch = null;
+        EventMismatch? mismatchDetail = null;
         var n = Math.Min(recorded.Count, replayedEvents.Count);
         for (var i = 0; i < n; i++)
         {
@@ -94,10 +120,21 @@ public static class Replayer
             if (a.Seq != b.Seq || a.Kind != b.Kind || a.Tick != b.Tick || a.ItemId != b.ItemId || a.TargetId != b.TargetId)
             {
                 mismatch = $"事件 #{i}:紀錄 {a.Kind}@{a.Tick}({a.ItemId ?? a.TargetId}) / 重播 {b.Kind}@{b.Tick}({b.ItemId ?? b.TargetId})";
+                mismatchDetail = new EventMismatch(i, a.Kind, a.Tick, a.ItemId ?? a.TargetId, b.Kind, b.Tick, b.ItemId ?? b.TargetId);
                 break;
             }
         }
-        if (mismatch is null && recorded.Count != replayedEvents.Count) mismatch = $"事件數不同:紀錄 {recorded.Count} / 重播 {replayedEvents.Count}";
+        if (mismatch is null && recorded.Count != replayedEvents.Count)
+        {
+            mismatch = $"事件數不同:紀錄 {recorded.Count} / 重播 {replayedEvents.Count}";
+            var ra = n < recorded.Count ? recorded[n] : null;
+            var rb = n < replayedEvents.Count ? replayedEvents[n] : null;
+            mismatchDetail = new EventMismatch(n, ra?.Kind, ra?.Tick, ra?.ItemId ?? ra?.TargetId, rb?.Kind, rb?.Tick, rb?.ItemId ?? rb?.TargetId);
+        }
+        // 數學函式指紋(第四十輪):不同時摘要的數值以相對容差比(最後位元的差異不報成不一致);相同、紀錄沒有或無法比較
+        // (格式不正確、引數表版本不同;審查後修正 F-B)時照舊逐字比
+        var recordedFingerprint = rec.Header.MathFingerprint;
+        var tolerant = Platform.MathFingerprint.Compare(recordedFingerprint, localFingerprint) == Platform.MathFingerprintComparison.Different;
 
         Assessment.AssessmentSummary? summary = null;
         bool? summaryMatches = null;
@@ -105,7 +142,12 @@ public static class Replayer
         {
             summary = engine.Ended ? assessment.LatestSummary : assessment.BuildSummary(engine.Tick, final: true);
             if (rec.Summary is { } recSummary && rescore is null && !rescoreTargets && summary is not null)
-                summaryMatches = string.Equals(ContractJson.Serialize(recSummary.Summary), ContractJson.Serialize(summary), StringComparison.Ordinal);
+            {
+                var recordedJson = ContractJson.Serialize(recSummary.Summary);
+                var replayedJson = ContractJson.Serialize(summary);
+                summaryMatches = string.Equals(recordedJson, replayedJson, StringComparison.Ordinal)
+                    || (tolerant && SummaryComparison.EqualWithin(recordedJson, replayedJson, SummaryComparison.RelativeTolerance));
+            }
         }
 
         return new ReplayResult
@@ -123,7 +165,11 @@ public static class Replayer
             EventsReplayed = replayedEvents.Count,
             EventSequenceMatches = mismatch is null,
             FirstEventMismatch = mismatch,
+            FirstEventMismatchDetail = mismatchDetail,
             SummaryMatches = summaryMatches,
+            SummaryComparedWithTolerance = tolerant && summaryMatches is not null,
+            MathFingerprintRecorded = recordedFingerprint,
+            MathFingerprintLocal = localFingerprint,
             Summary = summary,
             ManoeuvreTargetsSource = engine.Assessment?.Manoeuvres is { Enabled: true } mt ? (mt.Targets?.Origin ?? "none") : null,
             Notes = notes,

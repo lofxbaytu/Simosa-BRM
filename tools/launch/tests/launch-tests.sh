@@ -13,6 +13,7 @@
 #   狀態檔的跨行程鎖(第三十一輪;test_state_locks):兩個真實的 simosa-pkg 行程同時動同一個紀錄庫 / 同一個安裝根目錄 —
 #   兩支隨身碟同時匯入帳冊兩筆都在、匯入的同時標記備份兩邊的結果都在、同時 device init 只有一個產生金鑰、鎖被佔住時 records pack 與 trust add
 #   等待(並印一行「注意:…」)而 status 與已在紀錄庫的紀錄包再匯入一次不被擋住、鎖定檔不被 store backup 複製也不被 verify-install 當成多出的檔。
+#   確定性自我檢查的捷徑(第四十輪;test_self_check):self-check.sh 在假安裝根目錄的報告檔位置、方塊字代碼、--out、缺少情境時標「不完整」。
 # 用法:tools/launch/tests/launch-tests.sh [--only <測試名>] [--list]
 #   所有輸出留在專案內:build/test-tmp/launch/(設定檔、假 PID 檔)、build/logs-test*/(各測試的 log);埠自 LAUNCH_TEST_PORT_BASE(預設 18760)起。
 #   Windows 版(launch-common.ps1、stop-all.ps1)另見 launch-common.tests.ps1(pwsh 7 於 Linux 亦可執行)。
@@ -1205,7 +1206,37 @@ while not os.path.exists(sys.argv[3]) and time.time() - t < 120: time.sleep(0.05
   return 0
 }
 
-TESTS=(test_port_busy_fails test_simcore_death_detected test_stop_all_keep_sync test_instructor_ship_ip test_web_sigint_exit0 test_logs_alt_cleanup test_instructor_check_wifi_flag test_stop_file_graceful test_console_loopback test_port_busy_vhf_media_fails test_nmea_options_passed test_traceability_numbers test_git_info test_web_status_file test_web_status_cors test_instructor_ship_web test_release_status_write test_release_status_launch test_sync_release_reminder test_state_locks)
+# 確定性自我檢查的捷徑(第四十輪;self-check.sh → SimCore.Host --self-check):在只有 tools/launch、data 與已建置主控程序的假安裝根目錄執行 ——
+#   預設報告檔寫在該根目錄的 build/records/self-check/、代碼大大地印出(方塊字)且與報告檔相同、--out 的相對路徑以根目錄為準、
+#   拿掉 data/scenarios 時仍結束碼 0 並標「不完整」;拿掉腳本本身時本測試失敗。
+test_self_check() {
+  local d="$TMP/self-check-root" dll="$ROOT/build/bin/SimCore.Host/Release/net8.0"
+  rm -rf "$d"; mkdir -p "$d/tools/launch" "$d/build/bin/SimCore.Host/Release"
+  [[ -f "$LAUNCH/self-check.sh" ]] || fail "找不到 tools/launch/self-check.sh" || return 1
+  [[ -f "$dll/SimosaBRM.SimCore.Host.dll" ]] || fail "找不到已建置的 SimCore.Host($dll)" || return 1
+  cp "$LAUNCH/self-check.sh" "$LAUNCH/launch-common.sh" "$d/tools/launch/" && cp -r "$ROOT/data" "$d/data" && cp -r "$dll" "$d/build/bin/SimCore.Host/Release/net8.0" || fail "建立假安裝根目錄失敗" || return 1
+  run_launch "$TMP/self-check.out" "$d/tools/launch/self-check.sh" --no-wait
+  [[ $CODE == 0 ]] || fail "self-check.sh 結束碼應為 0(實際 $CODE):$OUT" || return 1
+  local code; code="$(sed -n 's/^DETERMINISM-CODE \([0-9A-F]\{4\}-[0-9A-F]\{4\}-[0-9A-F]\{4\}\)$/\1/p' <<<"$OUT")"
+  [[ -n "$code" ]] || fail "輸出應有 DETERMINISM-CODE XXXX-XXXX-XXXX(完整、不標 INCOMPLETE):$OUT" || return 1
+  local reports=("$d"/build/records/self-check/self-check-*Z.txt)
+  [[ ${#reports[@]} == 1 && -f "${reports[0]}" ]] || fail "預設報告檔應在假根目錄的 build/records/self-check/ 下且只有一份:$(ls -la "$d/build/records" 2>&1)" || return 1
+  grep -qx "determinism-code $code" "${reports[0]}" || fail "報告檔的 determinism-code 應與主控台相同($code)" || return 1
+  grep -qF "報告檔:${reports[0]}" <<<"$OUT" || fail "應印出報告檔位置 ${reports[0]}:$OUT" || return 1
+  grep -qxF "   $code" <<<"$OUT" || fail "方塊字下方應再印一行代碼:$OUT" || return 1
+  [[ "$(grep -c '^   #' <<<"$OUT")" -ge 3 ]] || fail "應以方塊字大大地印出代碼:$OUT" || return 1
+  run_launch "$TMP/self-check-out.out" "$d/tools/launch/self-check.sh" --no-wait --out build/sc-out.txt
+  [[ $CODE == 0 && -f "$d/build/sc-out.txt" ]] && grep -qx "determinism-code $code" "$d/build/sc-out.txt" \
+    || fail "--out 的相對路徑應以安裝根目錄為準,代碼相同(結束碼 $CODE):$OUT" || return 1
+  rm -rf "$d/data/scenarios"
+  run_launch "$TMP/self-check-missing.out" "$d/tools/launch/self-check.sh" --no-wait --out build/sc-missing.txt
+  [[ $CODE == 0 ]] && grep -q "^DETERMINISM-CODE .* INCOMPLETE$" <<<"$OUT" && grep -qF "(不完整:缺少情境檔" <<<"$OUT" \
+    || fail "缺少 data/scenarios 時應結束碼 0 並標不完整(結束碼 $CODE):$OUT" || return 1
+  rm -rf "$d"
+  return 0
+}
+
+TESTS=(test_port_busy_fails test_simcore_death_detected test_stop_all_keep_sync test_instructor_ship_ip test_web_sigint_exit0 test_logs_alt_cleanup test_instructor_check_wifi_flag test_stop_file_graceful test_console_loopback test_port_busy_vhf_media_fails test_nmea_options_passed test_traceability_numbers test_git_info test_web_status_file test_web_status_cors test_instructor_ship_web test_release_status_write test_release_status_launch test_sync_release_reminder test_state_locks test_self_check)
 if [[ $LIST == 1 ]]; then printf '%s\n' "${TESTS[@]}"; exit 0; fi
 command -v dotnet >/dev/null || { echo "找不到 dotnet" >&2; exit 2; }
 cleanup_helpers

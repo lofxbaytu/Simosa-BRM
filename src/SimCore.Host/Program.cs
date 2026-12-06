@@ -30,6 +30,10 @@ if (options.Help)
 }
 
 var root = RepositoryPaths.FindRoot();
+// --self-check(第四十輪;docs/ops/確定性自我檢查.md):環境、數學函式指紋、引擎探針與確定性代碼,寫報告檔後結束。
+// 在建立任何伺服器、停止檔、紀錄之前執行:不開任何埠、不連網路,可與即時模式的核心同時執行
+if (options.SelfCheck)
+    return SelfCheckCommand.Run(options, root, Console.Out, Console.Error, LocalDataEnvironment.FromProcess());
 // --record <路徑>:相對路徑以專案根目錄為準;在根目錄外的 Windows 系統磁碟時拒絕(本機資料守則;經同意設 SIMOSA_ALLOW_SYSTEM_DRIVE=1)。
 // 與 --nmea-file 相同,在建立任何伺服器/紀錄之前驗證
 string? recordPathFull;
@@ -158,7 +162,19 @@ if (options.Replay is { } replayPath)
     Console.WriteLine($"  紀錄雜湊:{result.ExpectedHash}");
     Console.WriteLine($"  重播雜湊:{result.ActualHash}");
     Console.WriteLine($"  事件序列:紀錄 {result.EventsRecorded} / 重播 {result.EventsReplayed},{(result.EventSequenceMatches ? "一致" : "不一致:" + result.FirstEventMismatch)}");
-    if (result.SummaryMatches is { } sm) Console.WriteLine($"  評估摘要:{(sm ? "與紀錄一致" : "與紀錄不一致")}");
+    // 數學函式指紋(第四十輪):錄製的電腦與本機的數學函式是否相同(不同時狀態雜湊不同是預期的;docs/design/testing.md 2.1)
+    // 格式不正確或引數表版本不同(m2 對 m1)時「無法比較」,判讀同紀錄沒有指紋(審查後修正 F-B)
+    Console.WriteLine(result.MathFingerprintRecorded is { } recFp
+        ? $"  數學函式指紋:紀錄 {(recFp.Length == 0 ? "(空字串)" : recFp)} / 本機 {result.MathFingerprintLocal}," + result.MathFingerprintComparison switch
+        {
+            SimosaBRM.SimCore.Platform.MathFingerprintComparison.Same => "相同",
+            SimosaBRM.SimCore.Platform.MathFingerprintComparison.Different => "不同",
+            SimosaBRM.SimCore.Platform.MathFingerprintComparison.VersionDiffers => "無法比較(引數表版本不同)",
+            _ => "無法比較(格式不正確)",
+        }
+        : $"  數學函式指紋:紀錄沒有(2026.12.40 之前錄的)/ 本機 {result.MathFingerprintLocal}");
+    if (result.SummaryMatches is { } sm)
+        Console.WriteLine($"  評估摘要:{(sm ? "與紀錄一致" : "與紀錄不一致")}{(result.SummaryComparedWithTolerance ? $"(數學函式指紋不同:數值以相對容差 {SummaryComparison.RelativeTolerance:0e0} 比較)" : "")}");
     if (result.ManoeuvreTargetsSource is { } mts)
         Console.WriteLine($"  試俥目標值:{(mts == "header" ? "紀錄標頭" : mts == "file" ? "目前檔案" : "無")}{(options.Rescore ? "(重新評分改用目前檔案)" : "")}");
     foreach (var note in result.Notes.Concat(replayNotes)) Console.WriteLine($"  警告:{note}");
@@ -169,9 +185,11 @@ if (options.Replay is { } replayPath)
         Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(rs, ContractJson.Indented));
     }
     if (result.Warning is not null) Console.WriteLine($"  警告:{result.Warning}");
-    var ok = result.HashMatches && result.IntegrityOk && result.EventSequenceMatches;
-    Console.WriteLine(ok ? "結果:狀態雜湊、完整性與事件序列一致" : result.HashMatches ? "結果:狀態雜湊一致,但完整性或事件序列不一致" : "結果:狀態雜湊不一致");
-    return ok ? 0 : 1;
+    // 判定(ReplayVerdicts.Decide;判定表見 docs/design/testing.md 2.1):指紋不同而完整性與事件序列一致時,雜湊不同是預期的(結束碼 0)
+    var verdict = result.Verdict;
+    Console.WriteLine(verdict.ResultLine);
+    foreach (var hint in verdict.Hints) Console.WriteLine($"  {hint}");
+    return verdict.ExitCode;
 }
 
 // ---------------------------------------------------------------- 即時模式

@@ -9,7 +9,7 @@
     完全相同 — 發行清單若列了安裝程式排除的檔案(例如 *.pdb),安裝後 release verify --installed 會報「檔案缺少」;兩邊要一起改
   - [InstallDelete](重新安裝前清空程式目錄)只允許 {app}\\app 與 {app}\\tools\\updater 兩項、Type: filesandordirs(白名單;
     = InstalledPaths.ProgramPrefixes,Tools.Packaging.Tests 對照):不得動到 config、data、state、store、build,不得用萬用字元或刪上層
-  - 捷徑:start-ship-laptop.ps1 -Shell、start-instructor-laptop.ps1、stop-all.ps1
+  - 捷徑:start-ship-laptop.ps1 -Shell、start-instructor-laptop.ps1、stop-all.ps1、self-check.ps1(第四十輪)
   - 防火牆:8765、8766、8767、8768、7300 各有規則,remoteip 限 DirectLinkSubnet、profile=any
   - WebView2 離線安裝檔在 [Run] 中以 FileExists 條件納入並 Check: not WebView2RuntimeInstalled
   - [UninstallDelete] 只允許刪 {app}\\build\\logs 與 {app}\\build\\tmp(白名單;不得刪 records、state、store、config、data,
@@ -280,7 +280,7 @@ def check(path):
 
     # [Icons]
     icon_params = ' '.join(p.get('Parameters', '') + ' ' + p.get('Filename', '') for _, p in parsed['Icons'])
-    for need, desc in [('start-ship-laptop.ps1" -Shell', '操船台外殼捷徑(start-ship-laptop.ps1 -Shell)'), ('start-instructor-laptop.ps1', '教官站捷徑'), ('stop-all.ps1', '停止捷徑')]:
+    for need, desc in [('start-ship-laptop.ps1" -Shell', '操船台外殼捷徑(start-ship-laptop.ps1 -Shell)'), ('start-instructor-laptop.ps1', '教官站捷徑'), ('stop-all.ps1', '停止捷徑'), ('self-check.ps1', '確定性自我檢查捷徑(第四十輪;self-check.ps1)')]:
         if need not in icon_params:
             errs.append(f'[Icons] 缺少{desc}')
     if not any(p.get('Name', '').startswith('{autodesktop}') and p.get('Tasks') == 'desktopicon' for _, p in parsed['Icons']):

@@ -331,3 +331,35 @@ describe('核心紀錄(E05_pilot_traffic,MMG,300 s,無參數集)', () => {
     expect(parseAssessmentSummary(summaryLine)?.final).toBe(true);
   });
 });
+
+// 第四十輪:核心紀錄標頭的選填欄位 mathFingerprint(數學函式指紋,SimCore.Host --replay 判讀用;docs/design/testing.md 2.1)。
+// 網頁端接受並忽略:有沒有這個欄位,解析結果完全相同,也不出現錯誤或未知欄位的提示。
+describe('核心紀錄標頭的數學函式指紋(第四十輪)', () => {
+  const header = e07Lines[0]!;
+  const withoutFingerprint = e07Text
+    .split('\n')
+    .map((l, i) => {
+      if (i !== 0) return l;
+      const o = JSON.parse(l) as Record<string, unknown>;
+      delete o['mathFingerprint'];
+      return JSON.stringify(o);
+    })
+    .join('\n');
+
+  it('重錄後的夾具標頭帶 mathFingerprint(m1- 加 16 個小寫十六進位;值依作業系統而不同,不寫死)', () => {
+    expect(header['kind']).toBe('header');
+    expect(header['version']).toBe(2);
+    expect(header['mathFingerprint']).toMatch(/^m1-[0-9a-f]{16}$/);
+    expect(withoutFingerprint).not.toContain('mathFingerprint');
+  });
+
+  it('有沒有 mathFingerprint 解析結果都相同(接受並忽略)', () => {
+    const a = parseReplay(e07Text);
+    const b = parseReplay(withoutFingerprint);
+    expect(a.errors).toEqual([]);
+    expect(a.unknownKinds).toEqual({});
+    expect(a).toEqual(b);
+    expect('mathFingerprint' in a.header).toBe(false);
+  });
+});
+

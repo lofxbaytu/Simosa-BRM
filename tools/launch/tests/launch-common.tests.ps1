@@ -13,7 +13,8 @@
   Write-LaunchReleaseStatus(以真實的 simosa-pkg status --json 寫出狀態檔;失敗、逾時、輸出不是 JSON 都不丟例外並刪掉舊檔)與啟動腳本的 -CheckOnly 輸出、
   船上筆電的網頁位址(第三十一輪;教官筆電的教官站向船上取發行版狀態):Get-LaunchShipWebUrl(直連而且有設 ports.shipWeb 才有)、
   Get-LaunchShipWebPort(只有整數是埠;8081.0、陣列、物件、true 警告並略過)、Add-LaunchShipWebParam(只有教官站頁面加 shipWeb 參數;
-  帶 # 片段時加在片段之前)與 start-instructor-laptop.ps1 的接法(Linux 的 pwsh 另外實際啟動:直連模式與 -Standalone)。
+  帶 # 片段時加在片段之前)與 start-instructor-laptop.ps1 的接法(Linux 的 pwsh 另外實際啟動:直連模式與 -Standalone)、
+  確定性自我檢查 self-check.ps1(第四十輪;假安裝根目錄的報告檔位置、方塊字代碼、-Out、缺少情境時標不完整)。
   所有輸出留在 build\test-tmp\launch-ps\。
   用法:pwsh -NoProfile -File tools\launch\tests\launch-common.tests.ps1(tools\launch\tests\launch-tests.sh 為 .sh 版測試;
   容器/開發機沒有 pwsh 時以 tools\run-ps-tests.sh 自 .cache\dotnet-tools 取用 dotnet 全域工具版 PowerShell)
@@ -736,6 +737,47 @@ Invoke-Test '船上筆電的網頁位址:實際啟動 start-instructor-laptop.ps
     Assert-True ($out.Contains("http://127.0.0.1:$web/instructor.html?ws=ws://{ship}:{stateWs}")) "-Standalone 應照常印出教官站頁面:$out"
     Assert-True (-not $out.Contains('shipWeb=') -and -not $out.Contains('船上筆電的版本')) "-Standalone 不應加 shipWeb 參數、不應提示船上版本的來源:$out"
     Assert-True (-not $out.Contains('SimCore.Host 未開啟')) "-Standalone 的本機核心應已啟動:$out"
+}
+
+Invoke-Test '確定性自我檢查 self-check.ps1(第四十輪):假安裝根目錄的預設報告檔位置、方塊字代碼、-Out 相對路徑、缺少情境時標不完整' {
+    $dll = Join-Path $root 'build\bin\SimCore.Host\Release\net8.0'
+    if (-not (Test-Path (Join-Path $dll 'SimosaBRM.SimCore.Host.dll'))) { Write-Host "    (略過:沒有已建置的 SimCore.Host,$dll)"; return }
+    $d = Join-Path $tmp 'self-check-root'
+    if (Test-Path $d) { Remove-Item -Recurse -Force $d }
+    $launchDir = Join-Path $d 'tools\launch'
+    New-Item -ItemType Directory -Force -Path $launchDir, (Join-Path $d 'build\bin\SimCore.Host\Release') | Out-Null
+    $script = Join-Path $launch 'self-check.ps1'
+    Assert-True (Test-Path $script) "找不到 $script"
+    Copy-Item $script, (Join-Path $launch 'launch-common.ps1') -Destination $launchDir
+    Copy-Item -Recurse (Join-Path $root 'data') -Destination (Join-Path $d 'data')
+    Copy-Item -Recurse $dll -Destination (Join-Path $d 'build\bin\SimCore.Host\Release\net8.0')
+    # 子程序執行(腳本最後 exit 會結束所在的工作階段);dotnet 全域工具版的 pwsh 本身是 dotnet 程序,所以從 $PSHOME 取 pwsh
+    $pwshExe = Join-Path $PSHOME $(if ($IsWindows) { 'pwsh.exe' } else { 'pwsh' })
+    function Invoke-SelfCheck([string[]]$Extra) {
+        $o = & $pwshExe -NoProfile -File (Join-Path $launchDir 'self-check.ps1') -NoWait @Extra *>&1 | Out-String
+        return @{ Out = $o; Code = $LASTEXITCODE }
+    }
+    $r = Invoke-SelfCheck @()
+    Assert-True ($r.Code -eq 0) "self-check.ps1 結束碼應為 0(實際 $($r.Code)):$($r.Out)"
+    $m = [regex]::Match($r.Out, '(?m)^DETERMINISM-CODE ([0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4})\r?$')
+    Assert-True $m.Success "輸出應有 DETERMINISM-CODE XXXX-XXXX-XXXX(完整):$($r.Out)"
+    $code = $m.Groups[1].Value
+    $reports = @(Get-ChildItem -Path (Join-Path $d 'build\records\self-check') -Filter 'self-check-*Z.txt' -File -ErrorAction SilentlyContinue)
+    Assert-True ($reports.Count -eq 1) "預設報告檔應在假根目錄的 build\records\self-check\ 下且只有一份(實際 $($reports.Count))"
+    Assert-True ((Get-Content -Path $reports[0].FullName -Encoding UTF8) -contains "determinism-code $code") "報告檔的 determinism-code 應與主控台相同($code)"
+    # 只比對 ASCII 的部分:Windows 上子程序的輸出以主控台字碼頁解讀,中文字可能變亂碼(主控程序最後兩行 DETERMINISM-CODE / REPORT 就是為此而設)
+    Assert-True ($r.Out -match "(?m)^REPORT $([regex]::Escape($reports[0].FullName))\r?$") "應印出報告檔位置 $($reports[0].FullName):$($r.Out)"
+    Assert-True ($r.Out -match "(?m)^   ${code}\r?$") "方塊字下方應再印一行代碼:$($r.Out)"
+    Assert-True (([regex]::Matches($r.Out, '(?m)^   #')).Count -ge 3) "應以方塊字大大地印出代碼:$($r.Out)"
+    # 相對路徑用本機的分隔字元(Linux 的 pwsh 把 build\x 原樣交給主控程序,會變成檔名含反斜線的檔案)
+    $r = Invoke-SelfCheck @('-Out', [System.IO.Path]::Combine('build', 'sc-out.txt'))
+    $outFile = Join-Path $d 'build\sc-out.txt'
+    Assert-True ($r.Code -eq 0 -and (Test-Path $outFile)) "-Out 的相對路徑應以安裝根目錄為準(結束碼 $($r.Code)):$($r.Out)"
+    Assert-True ((Get-Content -Path $outFile -Encoding UTF8) -contains "determinism-code $code") '-Out 的報告檔代碼應相同'
+    Remove-Item -Recurse -Force (Join-Path $d 'data\scenarios')
+    $r = Invoke-SelfCheck @('-Out', [System.IO.Path]::Combine('build', 'sc-missing.txt'))
+    Assert-True ($r.Code -eq 0 -and $r.Out -match '(?m)^DETERMINISM-CODE \S+ INCOMPLETE\r?$' -and $r.Out -match '(?m)^   [0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}\S') "缺少 data\scenarios 時應結束碼 0、標不完整(代碼後面接著註明)(結束碼 $($r.Code)):$($r.Out)"
+    Remove-Item -Recurse -Force $d
 }
 
 Write-Host "通過 $pass,失敗 $fail$(if ($failed) { '(' + ($failed -join '、') + ')' })"

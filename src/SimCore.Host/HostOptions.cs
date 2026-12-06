@@ -56,6 +56,13 @@ public sealed class HostOptions
     /// <summary>每段錄影的上傳上限(MB;--media-max-mb,預設 2048);超過即回 413 停止接收並在旁檔標 truncated</summary>
     public long MediaMaxMb { get; set; } = MediaUploadServer.DefaultMaxMb;
     public bool Help { get; set; }
+    /// <summary>
+    /// --self-check:確定性自我檢查(環境、數學函式指紋、三個引擎探針、確定性代碼;不開任何埠、不連網路)後結束;
+    /// 報告檔預設 build/records/self-check/self-check-&lt;UTC&gt;.txt(docs/ops/確定性自我檢查.md)
+    /// </summary>
+    public bool SelfCheck { get; set; }
+    /// <summary>--out &lt;路徑&gt;:--self-check 的報告檔路徑(相對路徑以專案根目錄為準;本機資料守則同 --record)</summary>
+    public string? OutPath { get; set; }
 
     public const string Usage = """
         用法:SimosaBRM.SimCore.Host [選項]
@@ -93,6 +100,9 @@ public sealed class HostOptions
           --nmea-bind <ip>                  NMEA 送出 socket 綁定的本機位址,多播由該介面送出(船上直連介面 192.168.77.11)
           --nmea-file <路徑>                同時把送出的 NMEA 句型寫檔(每句 CR LF;須在專案資料夾內,例如 build/nmea/E05.nmea;
                                             供 uv run python -m simosa_brm.nmea_check --file 檢驗與 OpenCPN VDR 外掛離線重播;--no-nmea 時只寫檔)
+          --self-check [--out <路徑>] 確定性自我檢查後結束(不開任何埠、不連網路):印出環境、數學函式指紋、引擎探針與確定性代碼,
+                                      報告檔寫到 build/records/self-check/self-check-<UTC>.txt(或 --out 指定;規則同 --record)。
+                                      兩台電腦各跑一次比對確定性代碼(docs/ops/確定性自我檢查.md);結束碼 0(缺少情境檔時代碼標「不完整」),其他錯誤 2
           -h | --help
         """;
 
@@ -157,12 +167,24 @@ public sealed class HostOptions
                     break;
                 }
                 case "--nmea-file": o.NmeaFile = Next(); break;
+                case "--self-check": o.SelfCheck = true; break;
+                case "--out": o.OutPath = Next(); break;
                 case "-h": case "--help": o.Help = true; break;
                 default: throw new ArgumentException($"未知參數:{a}\n{Usage}");
             }
         }
+        if (o.OutPath is not null && !o.SelfCheck) throw new ArgumentException("--out 只能與 --self-check 併用");
         return o;
     }
+
+    /// <summary>
+    /// --self-check 報告檔的完整路徑:--out 給了就依 --record 的規則(相對路徑以 <paramref name="root"/> 為準;在根目錄外而且位於 Windows 系統磁碟時
+    /// 丟 <see cref="LocalDataRejectedException"/>);沒給則為 <c>&lt;root&gt;/build/records/self-check/self-check-&lt;yyyyMMdd-HHmmss&gt;Z.txt</c>(安裝版在安裝資料夾內)。
+    /// </summary>
+    public string ResolveSelfCheckOutPath(string root, LocalDataEnvironment env, DateTime utcNow, Action<string>? notice = null)
+        => OutPath is { } op
+            ? LocalDataGuard.Require("--out", op, root, new[] { root }, env, notice)
+            : Path.Combine(RepositoryPaths.RecordsDirectory(root), "self-check", $"self-check-{utcNow.ToUniversalTime().ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture)}Z.txt");
 
     /// <summary>
     /// --record 的完整路徑(null = 未指定路徑,用預設 build/records/…,在根目錄內):相對路徑以 <paramref name="root"/>(專案根目錄)為準;

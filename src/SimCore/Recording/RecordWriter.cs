@@ -41,7 +41,9 @@ public sealed class RecordWriter : IDisposable
     }
 
     /// <param name="session">開檔前已收到的參與者與休息時間確認(sessionInfo 指令;寫進 header 的 participants / restHoursConfirmation / course)</param>
-    public RecordWriter(string path, SimulationEngine engine, bool includeStates = true, RecordSessionInfo? session = null)
+    /// <param name="mathFingerprint">寫進 header 的數學函式指紋;null(預設)= 本機的 <see cref="Platform.MathFingerprint.Short"/>。
+    /// 只有測試會給別的值(造出「另一台電腦錄的」紀錄,完整性雜湊照常由本類別計算)</param>
+    public RecordWriter(string path, SimulationEngine engine, bool includeStates = true, RecordSessionInfo? session = null, string? mathFingerprint = null)
     {
         Path = path;
         _engine = engine;
@@ -64,6 +66,7 @@ public sealed class RecordWriter : IDisposable
             Participants = session?.Participants,
             RestHoursConfirmation = session?.RestHoursConfirmation,
             Course = session?.Course,
+            MathFingerprint = mathFingerprint ?? Platform.MathFingerprint.Short,
         });
 
         engine.CommandApplied += OnCommand;

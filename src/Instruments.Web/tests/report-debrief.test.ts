@@ -217,6 +217,24 @@ describe('由核心紀錄 E07 產生講評報告', () => {
   });
 });
 
+// 第四十輪:核心紀錄標頭的 mathFingerprint(數學函式指紋)只給 SimCore.Host --replay 判讀用;講評站接受並忽略,報告內容與沒有這個欄位時相同。
+describe('紀錄標頭的數學函式指紋(第四十輪):講評報告不受影響', () => {
+  it('有沒有 mathFingerprint,報告物件與列印頁相同,也不印出指紋', () => {
+    const lines = E07.split('\n');
+    const h = JSON.parse(lines[0]!) as Record<string, unknown>;
+    expect(h['mathFingerprint']).toMatch(/^m1-[0-9a-f]{16}$/);
+    delete h['mathFingerprint'];
+    const without = [JSON.stringify(h), ...lines.slice(1)].join('\n');
+    const a = buildDebriefReport({ data: parseReplay(E07), now: NOW });
+    const b = buildDebriefReport({ data: parseReplay(without), now: NOW });
+    expect(a).toEqual(b);
+    const ha = html(renderReportDoc(a)).innerHTML;
+    expect(ha).toBe(html(renderReportDoc(b)).innerHTML);
+    expect(ha).not.toContain(String(JSON.parse(lines[0]!).mathFingerprint));
+    expect(ha).not.toContain('mathFingerprint');
+  });
+});
+
 describe('F01 操縱量測與試俥目標比較', () => {
   it('summary.manoeuvres[] 解析為比較表;無此段時為空', () => {
     const data = parseReplay(withManoeuvres(E07));

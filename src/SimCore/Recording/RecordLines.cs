@@ -60,6 +60,11 @@ public sealed record RecordHeader
     [JsonPropertyName("restHoursConfirmation")] public RecordRestHoursConfirmation? RestHoursConfirmation { get; init; }
     /// <summary>課程資訊(同上;選填)</summary>
     [JsonPropertyName("course")] public RecordCourse? Course { get; init; }
+    /// <summary>
+    /// 錄製那台機器的數學函式指紋(<see cref="Platform.MathFingerprint"/>;<c>m1-&lt;16 個十六進位字元&gt;</c>;version 2 選填欄位,2026.12.40 起寫入)。
+    /// <c>--replay</c> 以它判讀狀態雜湊不同是否預期(錄製的電腦與本機的數學函式不同;docs/design/testing.md 2.1)。舊紀錄沒有這個欄位,照常讀取。
+    /// </summary>
+    [JsonPropertyName("mathFingerprint")] public string? MathFingerprint { get; init; }
 
     /// <summary>標頭內的參與者資訊(無 participants 與 restHoursConfirmation 時為 null)。</summary>
     [JsonIgnore] public RecordSessionInfo? SessionInfo => Participants is null && RestHoursConfirmation is null ? null
