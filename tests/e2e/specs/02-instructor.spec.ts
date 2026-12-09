@@ -3287,3 +3287,105 @@ test('簡化教官模式執行中的頂列(第三十九輪;1093×614、1280×720
     await ensureRunning(core);
   }
 });
+
+/**
+ * 簡化模式練習結束頁的幾何(第四十三輪 D):講評摘要內容(元件 shadow DOM 裡所有可見元素的外框聯集,含溢出)、
+ * 講評引導問題 / 同儕評估提示兩段的外框,與左側面板的可見範圍。在 page.evaluate 的字串裡用:`(${DEBRIEF_GEOMETRY})()`。
+ */
+const DEBRIEF_GEOMETRY = `(() => {
+  const root = document.querySelector('brm-instructor-app').shadowRoot;
+  const panel = root.querySelector('.stage.ended .panel');
+  const sum = panel.querySelector('brm-debrief-summary');
+  const bb = panel.querySelector('brm-briefing-block');
+  const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 ? r : null; };
+  const rects = Array.from(sum.shadowRoot.querySelectorAll('*')).map(vis).filter(Boolean);
+  const sumBottom = Math.max(...rects.map((r) => r.bottom));
+  const sumTop = Math.min(...rects.map((r) => r.top));
+  const secs = bb ? Array.from(bb.shadowRoot.querySelectorAll('details')).map((d) => {
+    const r = d.getBoundingClientRect();
+    return { title: d.querySelector('summary').textContent.trim(), top: r.top, bottom: r.bottom };
+  }) : [];
+  const p = panel.getBoundingClientRect();
+  return { sumTop, sumBottom, sumHostBottom: sum.getBoundingClientRect().bottom, secs, panelTop: p.top, panelBottom: p.bottom, scrollHeight: panel.scrollHeight, clientHeight: panel.clientHeight };
+})`;
+type DebriefGeometry = {
+  sumTop: number;
+  sumBottom: number;
+  sumHostBottom: number;
+  secs: { title: string; top: number; bottom: number }[];
+  panelTop: number;
+  panelBottom: number;
+  scrollHeight: number;
+  clientHeight: number;
+};
+
+test('簡化教官模式練習結束頁(第四十三輪;1280×720、1280×800、1366×768、1093×614、1600×900、1920×1080):講評摘要、講評引導問題、同儕評估提示上下排不重疊,面板捲動後每一段的標題與最後一條都看得到', async ({ page, env, core }) => {
+  // 第四十二輪審查 F2:左側面板是直向 flex,講評摘要元件被壓到比內容矮,內容溢出外框,與下面的講評引導問題、同儕評估提示疊在一起。
+  const errors = new PageErrors(page);
+  const id = 'E01_baseline';
+  await ensureRunning(core);
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto(instructorUrl(env, { mode: 'simple', vhf: false }));
+  await waitConnected(page);
+  try {
+    const item = page.locator('brm-scenario-panel .list .item').filter({ hasText: id });
+    await item.scrollIntoViewIfNeeded();
+    await item.click();
+    await page.locator('brm-scenario-panel button.load').click();
+    await core.waitState((s) => s.scenario?.id === id && s.t < 5, 30_000, `${id} 的狀態幀`);
+    await page.locator('.stage.briefing .actions button.start').click();
+    await core.waitState((s) => s.flags?.frozen === false, 10_000, '開始練習後恢復');
+    await core.waitState((s) => s.t > 3, 30_000, '練習跑到 3 s');
+    const end = page.locator('.stage.running .actions button.end');
+    await end.click();
+    await end.click();
+    await expect(page.locator('.stage.ended')).toBeVisible();
+    await expect(page.locator('.stage.ended brm-briefing-block')).toBeVisible();
+    for (const [w, h] of [[1280, 720], [1280, 800], [1366, 768], [1093, 614], [1600, 900], [1920, 1080]] as const) {
+      const what = `${w}×${h}`;
+      await page.setViewportSize({ width: w, height: h });
+      await page.evaluate(`(() => { document.querySelector('brm-instructor-app').shadowRoot.querySelector('.stage.ended .panel').scrollTop = 0; })()`);
+      await page.waitForTimeout(150);
+      const g = (await page.evaluate(`(${DEBRIEF_GEOMETRY})()`)) as DebriefGeometry;
+      expect(g.secs.map((s) => s.title.replace(/\d+ 條$/, '').trim()), `${what}:結束頁列出講評引導問題與同儕評估提示`).toEqual(['講評引導問題', '同儕評估提示']);
+      // 摘要內容(含溢出)不超出自己的元件、也不伸進下面的兩段;兩段彼此也不重疊
+      expect(Math.round(g.sumBottom - g.sumHostBottom), `${what}:講評摘要內容沒有溢出元件外框`).toBeLessThanOrEqual(1);
+      expect(Math.round(g.sumBottom - g.secs[0]!.top), `${what}:講評摘要與「講評引導問題」不重疊`).toBeLessThanOrEqual(0);
+      expect(Math.round(g.secs[0]!.bottom - g.secs[1]!.top), `${what}:「講評引導問題」與「同儕評估提示」不重疊`).toBeLessThanOrEqual(0);
+      // 每一段的標題捲動後看得到(在面板的可見範圍內),捲到底看得到最後一條
+      for (const k of [0, 1] as const) {
+        const box = (await page.evaluate(`(() => {
+          const root = document.querySelector('brm-instructor-app').shadowRoot;
+          const panel = root.querySelector('.stage.ended .panel');
+          const s = panel.querySelector('brm-briefing-block').shadowRoot.querySelectorAll('details > summary')[${k}];
+          s.scrollIntoView({ block: 'nearest' });
+          const r = s.getBoundingClientRect();
+          const p = panel.getBoundingClientRect();
+          return { top: r.top, bottom: r.bottom, pTop: p.top, pBottom: p.bottom };
+        })()`)) as { top: number; bottom: number; pTop: number; pBottom: number };
+        expect(box.top >= box.pTop - 1 && box.bottom <= box.pBottom + 1, `${what}:第 ${k + 1} 段的標題捲動後在面板內 ${JSON.stringify(box)}`).toBe(true);
+      }
+      const last = (await page.evaluate(`(() => {
+        const root = document.querySelector('brm-instructor-app').shadowRoot;
+        const panel = root.querySelector('.stage.ended .panel');
+        panel.scrollTop = panel.scrollHeight;
+        const items = panel.querySelector('brm-briefing-block').shadowRoot.querySelectorAll('details li');
+        const r = items[items.length - 1].getBoundingClientRect();
+        const p = panel.getBoundingClientRect();
+        return { bottom: r.bottom, pBottom: p.bottom, winH: window.innerHeight };
+      })()`)) as { bottom: number; pBottom: number; winH: number };
+      expect(last.bottom <= last.pBottom + 1 && last.bottom <= last.winH, `${what}:捲到底看得到最後一條 ${JSON.stringify(last)}`).toBe(true);
+      // 下方的【下載紀錄 JSON】【講評報告】【新練習】不必捲動就點得到
+      await page.locator('.stage.ended .actions button.open-report').click({ trial: true });
+      await page.locator('.stage.ended .actions button.download').click({ trial: true });
+    }
+    errors.expectNone();
+  } finally {
+    // 結束練習後核心停在已結束(恢復不會再跑):重新載入預設情境再確認執行中(同頂列徽章案例)
+    await page.setViewportSize({ width: 1366, height: 768 });
+    const back = 'E05_pilot_traffic';
+    core.send({ type: 'loadScenario', value: scenarioPath(back), args: { id: back, path: scenarioPath(back) } });
+    await core.waitState((s) => s.scenario?.id === back && s.t < 5, 30_000, `重新載入 ${back}`);
+    await ensureRunning(core);
+  }
+});

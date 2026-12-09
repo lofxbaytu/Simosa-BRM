@@ -2,7 +2,8 @@
 // 左/右錨各一卡:狀態、鏈長(節與公尺)/最大鏈長、錨鏈孔張力與水平張力、躺底長、抓地力(水平張力對抓地力的比例條)、剎車與鏈端;
 // 目標鏈長(節)輸入與 拋錨 letGo / 鬆鏈 veer / 起錨 heave / 剎車 brake / 鬆剎車 release 五鈕,送 anchor 指令。
 // 目標空白時:letGo、veer 送到鏈端,heave 收妥(核心語意);明顯會被拒的動作(收存時鬆鏈/起錨/剎車、鏈端時鬆鏈/鬆剎車)停用並附提示。
-// compact 屬性(操船台以外的精簡顯示用):只顯示讀數與 拋錨/剎車/起錨 三鈕。
+// compact 屬性(簡化教官模式用,第四十三輪):只顯示讀數與 拋錨/鬆鏈/剎車/起錨 四鈕(沒有目標節數欄:拋錨、鬆鏈送到鏈端,
+// 帶領者看「鏈長」到船長要的節數時按剎車;E12 走錨時的鬆鏈是講評看的反應之一)。
 
 import { LitElement, html, css, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
@@ -163,7 +164,7 @@ export class AnchorPanel extends LitElement {
     const ratio = a.holding_t && a.holding_t > 0 ? Math.min(1.2, h / a.holding_t) : 0;
     const level = anchorLevel(a);
     const maxSh = a.maxLength_m !== undefined ? a.maxLength_m / SHACKLE_LENGTH_M : undefined;
-    const actions: readonly AnchorAction[] = this.compact ? ['letGo', 'brake', 'heave'] : ANCHOR_ACTIONS;
+    const actions: readonly AnchorAction[] = this.compact ? ['letGo', 'veer', 'brake', 'heave'] : ANCHOR_ACTIONS;
     return html`<div class="anchor ${a.status}" data-side=${a.side}>
       <div class="name"><span>${ANCHOR_SIDE_LABEL[a.side]}</span><span class="status ${a.status}">${ANCHOR_STATUS_LABEL[a.status]}</span></div>
       <div class="read">

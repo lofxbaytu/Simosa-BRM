@@ -2,6 +2,8 @@
 //  - 由情境 YAML 解析的 timeline[] 列出 id/名稱/條件摘要/動作摘要與狀態(待觸發、已觸發 n 次、已停用);
 //    狀態來源:timelineTriggered/timelineArmed/timelineDisarmed 事件 + state.scenario.timelineFired/Pending;
 //  - 手動觸發鈕:manual 項目直接送 triggerTimeline;其他項目需按住「強制」0.8 s(force: true);
+//  - compact(簡化教官模式,第四十三輪):不列整張時間表,只在最上面列「帶領者要按的項目」= 情境的 manual 項目(照情境檔順序;
+//    名稱 + 狀態 + 【觸發】,送出的指令與完整模式的【觸發】相同、不加強制);情境沒有 manual 項目時整段不出現;
 //  - acknowledge 快速鈕列(口頭辨識/通知機控室/呼叫船長/報告/切換操舵模式/備錨)含角色與備註;
 //  - 必要事件倒數:after 事件(例如 faultInjected)發生後依 assessment.required 的 within_s 倒數,
 //    requiredEventMet/Missed 事件更新為達成/逾時。within_s 為參數引用(教官站不解析)時改由事件 data 取得:
@@ -52,6 +54,13 @@ export interface RequiredCountdown {
 }
 
 /** 由事件推得每個時間表項目的狀態。 */
+/** 項目狀態文字(完整模式的時間表與簡化模式的「帶領者要按的項目」共用):已停用 / 已觸發 N 次 @時間 / 待手動 / 待觸發。 */
+export function timelineItemStatusText(s: TimelineItemStatus): string {
+  if (!s.armed) return '已停用';
+  if (s.fireCount > 0) return `已觸發 ${s.fireCount} 次${s.lastFiredAt_s !== null ? ` @${shortTime(s.lastFiredAt_s)}` : ''}`;
+  return s.item.manual ? '待手動' : '待觸發';
+}
+
 export function timelineStatuses(timeline: readonly TimelineItem[], events: readonly SimEvent[]): TimelineItemStatus[] {
   return timeline.map((item) => {
     let fireCount = 0;
@@ -245,6 +254,40 @@ export class TimelinePanel extends LitElement {
         color: var(--ob-text-secondary);
         margin-top: 4px;
       }
+      /* 簡化教官模式的「帶領者要按的項目」(第四十三輪 A):名稱可換行、狀態與【觸發】靠右;觸發鈕高 36 px(觸控) */
+      .leader-items {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .leader-item {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto auto;
+        gap: 6px;
+        align-items: center;
+        font-size: 14px;
+        padding: 3px 4px;
+        border: 1px solid var(--ob-border);
+        border-radius: 4px;
+        background: var(--ob-bg-surface-raised);
+      }
+      .leader-item.fired {
+        border-color: var(--ob-ok-ink);
+      }
+      .leader-item .name {
+        overflow-wrap: anywhere;
+      }
+      .leader-item .status {
+        font-size: 12px;
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+      }
+      .leader-item .trigger {
+        min-height: 36px;
+        font-size: 15px;
+        font-weight: 600;
+        padding: 2px 14px;
+      }
       .ack-row {
         display: grid;
         grid-template-columns: repeat(4, 1fr);
@@ -406,7 +449,7 @@ export class TimelinePanel extends LitElement {
           <span class="zh">${this.timeline.length === 0 ? '情境無時間表' : `已觸發 ${fired} · 待觸發 ${pending}`}${delayed > 0 ? ` · 延遲動作 ${delayed}` : ''}${st?.phase && st.phase !== 'normal' ? html` · <span class="warning">階段 ${st.phase}</span>` : nothing}${this.unsupported ? ' · 核心不支援,僅顯示' : ''}</span>
         </div>
         ${this.compact
-          ? nothing
+          ? this.renderLeaderItems(statuses)
           : html`<div class="list" aria-label="時間表項目">
               ${statuses.map((s) => this.renderItem(s))}
             </div>`}
@@ -437,7 +480,7 @@ export class TimelinePanel extends LitElement {
 
   private renderItem(s: TimelineItemStatus) {
     const it = s.item;
-    const statusText = !s.armed ? '已停用' : s.fireCount > 0 ? `已觸發 ${s.fireCount} 次${s.lastFiredAt_s !== null ? ` @${shortTime(s.lastFiredAt_s)}` : ''}` : it.manual ? '待手動' : '待觸發';
+    const statusText = timelineItemStatusText(s);
     const repeat = it.repeat.mode === 'always' ? '每次' : it.repeat.mode === 'every' ? `每 ${it.repeat.every_s} s${it.repeat.max !== undefined ? ` ≤ ${it.repeat.max}` : ''}` : '';
     return html`<div class="item ${s.fireCount > 0 ? 'fired' : ''} ${s.armed ? '' : 'disarmed'} ${it.manual ? 'manual' : ''}" data-item=${it.id} title=${it.description || it.name}>
       <div class="head">
@@ -461,6 +504,23 @@ export class TimelinePanel extends LitElement {
       <div class="cond">條件:${it.manual && !it.when ? '手動觸發' : conditionSummary(it.when)}${it.holdFor_s > 0 ? `(需持續 ${it.holdFor_s} s)` : ''}${it.delay_s > 0 ? `,延遲 ${it.delay_s} s` : ''}</div>
       <div class="acts">動作:${it.actions.map(actionSummary).join(';')}</div>
     </div>`;
+  }
+
+  /** 簡化教官模式的「帶領者要按的項目」:只列 manual 項目;沒有時整段不出現(第四十三輪 A)。 */
+  private renderLeaderItems(statuses: readonly TimelineItemStatus[]) {
+    const manual = statuses.filter((s) => s.item.manual);
+    if (manual.length === 0) return nothing;
+    return html`<div class="section">帶領者要按的項目</div>
+      <div class="leader-items" role="group" aria-label="帶領者要按的項目">
+        ${manual.map((s) => {
+          const it = s.item;
+          return html`<div class="leader-item ${s.fireCount > 0 ? 'fired' : ''} ${s.armed ? '' : 'disarmed'}" data-item=${it.id} title=${it.description || it.name}>
+            <span class="name">${it.name}</span>
+            <span class="status ${s.rejected ? 'bad' : s.fireCount > 0 ? 'ok' : 'muted'}">${s.rejected ? '核心拒絕' : timelineItemStatusText(s)}</span>
+            <button class="trigger" ?disabled=${this.unsupported || !s.pending} @click=${() => this.trigger(it.id, false)}>觸發</button>
+          </div>`;
+        })}
+      </div>`;
   }
 
   private renderCountdown(c: RequiredCountdown) {

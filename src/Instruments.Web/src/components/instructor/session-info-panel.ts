@@ -261,7 +261,7 @@ export class SessionInfoPanel extends LitElement {
         <div class="hint">確認時刻取${this.simUtc ? `核心時鐘 ${this.simUtc}` : '瀏覽器 UTC(核心未回報 state.utc)'};送出後寫入教官站紀錄,核心同時寫入紀錄標頭</div>
         ${this.showIssues && this.issues.length > 0 ? html`<div class="issues">${this.issues.map((i) => html`<span class="hint bad">${i}</span>`)}</div>` : nothing}
         <div class="btn-row">
-          <button class="primary submit" @click=${this.submit}>確認並送出 sessionInfo</button>
+          <button class="primary submit" @click=${this.submit}>確認並送出</button>
           <button class="clear" @click=${this.clear}>清除</button>
         </div>
         ${rest

@@ -60,6 +60,7 @@ import { VoiceScriptPlayer, voiceLine, voiceRecordLabel } from './lib/voice-scri
 import { eventMarks, overlayFromScenario, overlayHasContent, type PlotOverlay } from './lib/plot-overlay.js';
 import { builtinParameterSet } from './lib/parameter-set.js';
 import { berthGeometry, type ScenarioMooringLineDef, type ScenarioTugDef } from './lib/external-forces.js';
+import { simpleAnchorPanelVisible, simpleMooringPanelVisible } from './lib/simple-controls.js';
 import { CpaAlarmTracker } from './lib/targets.js';
 import { parseSteering } from './lib/steering.js';
 import { PLAYED_BY_LABEL } from './lib/timeline.js';
@@ -633,6 +634,13 @@ export class InstructorApp extends LitElement {
       .simple .stage.ended .panel {
         min-height: 0;
         overflow: auto;
+      }
+      /* 講評摘要、講評引導問題、同儕評估提示取自然高度、在正常文件流裡上下排,放不下時整個面板捲動(第四十三輪 D)。
+         根因:共用的 tileStyles 給每個元件 :host { min-height: 0 },在這個直向 flex 面板裡元件可以被壓到比內容矮(flex-shrink 1),
+         內容溢出外框、和下一段疊在一起(1280×720 時摘要元件只有 106 px 高、內容約 1,300 px)。
+         不採「摘要區給上限高度 + 內部捲動」:兩層捲動在觸控螢幕上難用,摘要的各表也會被切成小窗 */
+      .simple .stage.ended .panel > * {
+        flex: 0 0 auto;
       }
       .simple .sum-note {
         font-size: 13px;
@@ -2018,6 +2026,8 @@ export class InstructorApp extends LitElement {
         </div>`;
       case 'running': {
         const simpleOverlay = this.liveOverlay();
+        // 纜繩與錨的精簡面板(第四十三輪 B、C;出現規則見 lib/simple-controls.ts):帶領者扮演船艏 / 船艉 / 錨作業人員,照學員的口令按
+        const simpleMoor = this.mooringContext(simpleOverlay);
         // 主機起動空氣(第三十八輪;state.engine.startsRemaining,舊紀錄沒有時不顯示):下方說明的第二行,與完整教官站的真值面板同一句
         const simpleAir = this.hasReceived ? startAirReadout(s, { reference: !s.truth }) : null;
         // 頂列右側的狀態徽章(第三十九輪):擱淺 → 警報未確認 → BNWAS → 已凍結 → 階段 → 故障,放不下的收成「+N」
@@ -2053,6 +2063,8 @@ export class InstructorApp extends LitElement {
               ${this.vhfUrl && this.sourceMode === 'live' ? html`<brm-vhf compact dualWatch .url=${this.vhfUrl} .station=${this.vhfStation}></brm-vhf>` : nothing}
               <div class="ctl-stack">
                 ${s.tugs && s.tugs.length > 0 ? html`<brm-tug-panel compact .tugs=${s.tugs} .defs=${simpleOverlay?.tugDefs ?? sc?.tugs ?? []} .epoch=${this.exerciseEpoch}></brm-tug-panel>` : nothing}
+                ${simpleMooringPanelVisible(s.berth) ? html`<brm-mooring-panel compact .berth=${s.berth ?? null} .geometry=${simpleMoor.geometry ?? null} .lineDefs=${simpleMoor.lines} .events=${this.events} .simTime=${s.t}></brm-mooring-panel>` : nothing}
+                ${simpleAnchorPanelVisible(sc, s.anchors) ? html`<brm-anchor-panel compact .anchors=${s.anchors ?? []}></brm-anchor-panel>` : nothing}
                 <brm-steering-panel compact .state=${this.hasReceived ? s : null}></brm-steering-panel>
                 <brm-recording-panel compact .status=${this.recStatus} .summaries=${this.recSummaries} .settings=${this.recSettings} .supported=${this.recSupported} .baseUrl=${this.mediaUrl}></brm-recording-panel>
               </div>

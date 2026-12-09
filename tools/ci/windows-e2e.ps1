@@ -236,12 +236,25 @@ function Read-SelfCheckReport([string]$Output, [string]$Dir, [datetime]$After, [
     return [pscustomobject]@{ Path = $path; Name = $fi.Name; Fingerprint = ($fp[0] -replace '^fingerprint ', ''); Env = $envMap }
 }
 
-# 開始功能表的文件捷徑(install 階段;第四十二輪「船上帶領者手冊」):判斷寫成純函式,.lnk 的解析(WScript.Shell)只在 Check 裡做。
+# 開始功能表的文件捷徑(install 階段;第四十二輪「船上帶領者手冊」):判斷寫成純函式,.lnk 的解析(Shell.Application,見 Get-ShortcutTargetPath)只在 Check 裡做。
 # 名稱完全相同的捷徑(BaseName,不含 .lnk):找不到時丟例外並列出現有的名稱
 function Find-ShortcutByName([string[]]$Names, [string]$Title) {
     $hit = @($Names | Where-Object { $_ -ceq $Title })
     if ($hit.Count -eq 0) { throw "沒有「${Title}」捷徑:$($Names -join '、')" }
     return $hit[0]
+}
+# 讀捷徑目標(第四十三輪修正):目標路徑含中文(docs\訓練\…)時 WScript.Shell 的 TargetPath 在英文系統地區設定的電腦上讀成空字串
+# (CI 實測;WshShortcut 不支援系統字碼頁以外的字元),改用 Shell.Application 的 ShellLinkObject(Unicode);讀不到時才退回 WScript.Shell
+function Get-ShortcutTargetPath([string]$Dir, [string]$LnkName) {
+    $target = ''
+    try {
+        $item = (New-Object -ComObject Shell.Application).NameSpace($Dir).ParseName($LnkName)
+        if ($null -ne $item -and $item.IsLink) { $target = "$($item.GetLink.Path)" }
+    } catch { $target = '' }
+    if ([string]::IsNullOrWhiteSpace($target)) {
+        $target = "$((New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $Dir $LnkName)).TargetPath)"
+    }
+    return $target
 }
 # 捷徑目標:必須是 $Expected(完整路徑,不分大小寫)且檔案存在
 function Assert-ShortcutTarget([string]$Target, [string]$Expected) {
@@ -338,8 +351,7 @@ if ($Stage -contains 'install') {
                 $dir = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\Simosa BRM'
                 $names = @(Get-ChildItem -LiteralPath $dir -Filter '*.lnk' -ErrorAction Stop | ForEach-Object { $_.BaseName })
                 $name = Find-ShortcutByName $names '船上帶領者手冊'
-                $shell = New-Object -ComObject WScript.Shell
-                $target = $shell.CreateShortcut((Join-Path $dir "${name}.lnk")).TargetPath
+                $target = Get-ShortcutTargetPath $dir "${name}.lnk"
                 $file = Assert-ShortcutTarget $target (Join-Path $expected 'docs\訓練\船上帶領者手冊.md')
                 $title = Assert-DocFirstLine $file '# Simosa BRM 船上帶領者手冊'
                 return "${file}:${title}"

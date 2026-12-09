@@ -13,6 +13,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseScenario } from '../src/lib/scenario.js';
+import { scenarioUsesAnchors } from '../src/lib/simple-controls.js';
 import { ROLE_LABEL } from '../src/lib/sim-event.js';
 import { PLAYED_BY_LABEL } from '../src/lib/timeline.js';
 
@@ -59,7 +60,7 @@ const SCREEN_TEXT_FILES: ReadonlyMap<string, readonly string[]> = new Map<string
   // 簡報:參與者與休息時間確認、規劃時間、講評引導
   ['參與者與休息時間確認', ['components/instructor/session-info-panel.ts']],
   ['新增參與者', ['components/instructor/session-info-panel.ts']],
-  ['確認並送出 sessionInfo', ['components/instructor/session-info-panel.ts']],
+  ['確認並送出', ['components/instructor/session-info-panel.ts']],
   ['清除', ['components/instructor/session-info-panel.ts']],
   ['船長', ['lib/session-info.ts']],
   ['當值船副', ['lib/session-info.ts']],
@@ -97,6 +98,19 @@ const SCREEN_TEXT_FILES: ReadonlyMap<string, readonly string[]> = new Map<string
   ['警報 / BNWAS', ['components/instructor/alert-monitor.ts']],
   ['代為確認', ['components/instructor/alert-monitor.ts']],
   ['拖船 TUGS', ['components/instructor/tug-panel.ts']],
+  // 簡化教官模式執行中(第四十三輪):帶領者要按的項目、精簡纜繩與錨面板
+  ['帶領者要按的項目', ['components/instructor/timeline-panel.ts']],
+  ['觸發', ['components/instructor/timeline-panel.ts']],
+  ['繫纜 MOORING', ['components/instructor/mooring-panel.ts']],
+  ['帶纜', ['lib/external-forces.ts']],
+  ['解纜', ['lib/external-forces.ts']],
+  ['全部帶纜', ['components/instructor/mooring-panel.ts']],
+  ['全部解纜', ['components/instructor/mooring-panel.ts']],
+  ['錨 ANCHORS', ['components/instructor/anchor-panel.ts']],
+  ['拋錨', ['lib/external-forces.ts']],
+  ['鬆鏈', ['lib/external-forces.ts']],
+  ['剎車', ['lib/external-forces.ts']],
+  ['起錨', ['lib/external-forces.ts']],
   // 駕駛台
   ['無效', ['components/heading-display.ts']],
   // 講評報告頁(report.html)
@@ -348,16 +362,41 @@ describe('船上帶領者手冊', () => {
     for (const s of ['確定性自我檢查']) if (manual.includes(`「${s}」`)) expect(shortcuts.has(s)).toBe(true);
   });
 
-  it('第 4.9 節列出所有簡化教官模式帶不完的情境(有教官手動項目、或有泊位纜繩)', () => {
-    // 簡化教官模式的時間表(compact)不列項目、沒有【觸發】鈕,也沒有纜繩與錨的面板(instructor-app.ts renderSimple;
-    // timeline-panel.test.ts 釘住 compact 不列項目)。情境檔新增手動項目或泊位時,這裡會要求手冊一起更新。
-    const expected = new Set(scenarios().filter((s) => s.timeline.some((t) => t.manual) || s.berth !== undefined).map((s) => scenarioCode(s.id)));
+  it('第 4.9 節:有帶領者要按的項目、泊位纜繩或用得到錨的情境各有一小節,項目名稱一字不差', () => {
+    // 簡化教官模式執行中:manual 項目列在時間表的「帶領者要按的項目」(timeline-panel.ts compact)、有泊位纜繩時出現精簡纜繩面板、
+    // 用得到錨時出現精簡錨面板(lib/simple-controls.ts 的 scenarioUsesAnchors,與畫面同一個判斷)。
+    // 情境檔新增手動項目、泊位或錨的評估時,這裡會要求手冊一起更新。
+    const all = scenarios();
+    const needs = all.filter((s) => s.timeline.some((t) => t.manual) || s.berth !== undefined || scenarioUsesAnchors(s));
+    const expected = new Set(needs.map((s) => scenarioCode(s.id)));
     expect(expected.size).toBeGreaterThan(0);
     const sec = section(lines, '4.9');
     expect(sec, '缺第 4.9 節').not.toBe('');
-    const listed = new Set([...sec.matchAll(/\b([A-Z]\d+[a-z]?)\b/g)].map((m) => m[1] ?? ''));
-    expect([...expected].filter((c) => !listed.has(c)).sort(), '第 4.9 節漏列').toEqual([]);
-    expect([...listed].filter((c) => !expected.has(c)).sort(), '第 4.9 節多列(情境已不需要完整教官站)').toEqual([]);
+    // 小節標題「#### E14、E17、E17b 離泊」:標題裡的情境代號
+    const headed = new Set(sec.split('\n').filter((l) => /^#### /.test(l)).flatMap((l) => [...l.matchAll(/\b([A-Z]\d+[a-z]?)\b/g)].map((m) => m[1] ?? '')));
+    expect([...expected].filter((c) => !headed.has(c)).sort(), '第 4.9 節漏列').toEqual([]);
+    expect([...headed].filter((c) => !expected.has(c)).sort(), '第 4.9 節多列(情境已沒有要帶領者按的東西)').toEqual([]);
+    // 每個 manual 項目的名稱(畫面上顯示的字)以「…」一字不差出現在該情境的小節裡
+    const sub = (code: string): string => {
+      const ls = sec.split('\n');
+      const i = ls.findIndex((l) => /^#### /.test(l) && new RegExp(`\\b${code}\\b`).test(l));
+      if (i < 0) return '';
+      const j = ls.findIndex((l, k) => k > i && /^#{2,4} /.test(l));
+      return ls.slice(i, j < 0 ? undefined : j).join('\n');
+    };
+    const missing: string[] = [];
+    for (const s of all) for (const t of s.timeline.filter((x) => x.manual)) if (!sub(scenarioCode(s.id)).includes(`「${t.name}」`)) missing.push(`${s.id}:「${t.name}」`);
+    expect(missing, '第 4.9 節的小節沒有寫出這些項目名稱(要和畫面一字不差)').toEqual([]);
+    // 有泊位的情境寫到纜繩鈕、用得到錨的情境寫到錨(小節本身或指回上面的「錨」做法)
+    for (const s of needs) {
+      const t = sub(scenarioCode(s.id));
+      if (s.berth !== undefined) expect(/【(全部)?(帶纜|解纜)】|纜/.test(t), `${s.id} 的小節沒寫纜繩`).toBe(true);
+      if (scenarioUsesAnchors(s)) expect(t.includes('錨'), `${s.id} 的小節沒寫錨`).toBe(true);
+    }
+  });
+
+  it('第 4.9 節與第 2.3、4.4、11 章不再說「簡化教官模式帶不完 / 按不到」', () => {
+    for (const bad of ['帶不完', '按不到', '只能帶前半段', '疊字']) expect(manual.includes(bad), `手冊仍有「${bad}」`).toBe(false);
   });
 
   it('第 10.1 節解釋畫面上沒有翻成中文的代碼(簡報角色、階段)', () => {
