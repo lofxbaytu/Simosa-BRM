@@ -221,7 +221,7 @@ http.sys 的行為、`FileShare` 的共用模式、三種失敗是否不再出�
 
 ### 3.2 船上帶領者手冊與畫面文字(第四十二輪,2026-12-06;審查後改寫)
 
-`src/Instruments.Web/tests/leader-manual.test.ts` 防止 `docs/訓練/船上帶領者手冊.md` 與畫面脫節(屬於 `pnpm test`,16 個案例):
+`src/Instruments.Web/tests/leader-manual.test.ts` 防止 `docs/訓練/船上帶領者手冊.md` 與畫面脫節(屬於 `pnpm test`,17 個案例;第四十三輪起):
 
 - 手冊用【…】寫的按鈕、標題、標示,每一個都要列在測試的 `SCREEN_TEXT_FILES`,指定「手冊描述的那個畫面」的原始檔
   (簡化教官模式 `instructor-app.ts`、職務選項 `lib/session-info.ts`、講評報告 `report/report-app.ts`、`report/report-views.ts`…),
@@ -232,8 +232,11 @@ http.sys 的行為、`FileShare` 的共用模式、三種失敗是否不再出�
   但同一個檔裡別處還有同樣字面時,改掉手冊描述的那一處也擋不住。位置與順序靠實際走一遍;第一版寫的「改了畫面上的字就一定失敗」說得太滿,已更正。
   位置有一項由端對端補:「結束練習」鈕在左下角、凍結鈕右邊同一列(`tests/e2e/specs/02-instructor.spec.ts`「主機起動空氣」那一案,對應手冊第 4.5 節)。
 - 由資料推導、不靠手抄的檢查:
-  - 第 4.9 節「簡化教官模式帶不完的情境」必須正好列出情境檔(`parseScenario`)裡有教官手動項目或有泊位纜繩的情境(簡化模式的時間表是精簡版,沒有手動項目與【觸發】鈕;
-    新增這類情境而沒補手冊會失敗);
+  - 第 4.9 節「帶領者要按的項目、纜繩與錨」(第四十三輪改寫;第四十二輪時是「簡化教官模式帶不完的情境」):情境檔(`parseScenario`)裡有 manual 時間表項目、
+    有泊位纜繩、或用得到錨(`lib/simple-controls.ts` 的 `scenarioUsesAnchors`,與畫面同一個判斷)的情境,每個都要有自己的 `####` 小節(標題裡的情境代號,
+    可以一節寫多個,例如「E14、E17、E17b 離泊」),不能多也不能少;每個 manual 項目的名稱(畫面上顯示的字)要以「…」一字不差寫在該情境的小節裡;
+    有泊位的小節要寫到纜繩、用得到錨的小節要寫到錨。另一案要求手冊不再出現「帶不完」「按不到」「只能帶前半段」「疊字」(第四十二輪的已知限制已修正)。
+    突變確認(第四十三輪):把「錨已抓住(教官確認)」改一個字、把 E21 小節標題的代號拿掉、把「E14、E17、E17b」改成「E14、E17」,三種各自失敗,還原後通過;
   - 第 10.1 節必須解釋簡報上會出現、但 `ROLE_LABEL` / `PLAYED_BY_LABEL` 沒有中文標籤的角色代碼,以及情境檔用到的階段代碼;
   - 第 5.1 節的主機起動空氣次數照 `data/ships/*/particulars.json` 的 `engine.maxConsecutiveStarts`:有值的船寫那個數,沒有值的船(目前 No.2)要寫明「假設值」。
   - 第 4.4 節「沒按凍結也是凍結 1 次」的前提:`instructor-app.ts` 簡化模式載入後送凍結指令;程式不再自動凍結時失敗。
@@ -254,6 +257,10 @@ http.sys 的行為、`FileShare` 的共用模式、三種失敗是否不再出�
 安裝程式那一端:`tools/installer/check-iss.py` 要求開始功能表有「船上帶領者手冊」捷徑、指向 `{app}\docs\訓練\船上帶領者手冊.md`,且該檔在儲存庫存在;
 `tools/ci/windows-e2e.ps1` 的 install 階段在 Windows 執行器上核對捷徑目標存在、第一行(UTF-8)是手冊標題
 (判斷寫成純函式 `Find-ShortcutByName`、`Assert-ShortcutTarget`、`Assert-DocFirstLine`;正反案例只在 Linux 的 pwsh 7 試過,Windows 由下一次 CI 實測)。
+**第四十二輪的 CI 實測失敗(提交 `8c46525`,「Windows 實機端到端」工作)**:捷徑存在(7 個捷徑都列出),但 `WScript.Shell` 的 `CreateShortcut(...).TargetPath`
+讀成空字串(「捷徑沒有目標」)。目標路徑含中文(`docs\訓練\…`),執行器的系統地區設定是英文;WshShortcut 對系統字碼頁以外的字元讀不出來。
+第四十三輪改用 `Shell.Application` 的 `ShellLinkObject.Path`(Unicode;`Get-ShortcutTargetPath`),讀不到時才退回 `WScript.Shell`;結果看第四十三輪提交的 CI。
+這是檢查方法的問題,不是捷徑壞了(安裝程式以 Unicode 建捷徑);實機上點捷徑能不能打開手冊,仍列在手冊第 11.2 節第 12 項。
 
 ## 4. 端對端(Playwright)
 
@@ -354,6 +361,7 @@ pnpm --dir tests/e2e report           # 開 HTML 報告(build/e2e/report)
 顏色(第三十九輪之三):最高未確認等級 emergencyAlarm / alarm / warning / caution / null 各自的 tone 與 title、階段 emergency 與其他、「+N」收了哪一種階段時的顏色、收起來的項目同時有 warning 與 alarm 時是 alarm(warning 在前與 alarm 在前兩種先後、三種都有、經 `fitStripBadges` 收成「+4」;審查 REV39c-2:C2 之後 ALL 的階段也是 alarm,原本的「+4」分不出 alarm 與 warning 的先後,把排序改成 warning 最高的突變擋不住)、顏色不改變排法;
 `instructor-app.test.ts`「簡化教官模式執行中頂列徽章的顏色…」以示範模式的真元件直接給狀態:只有 warning 等級 → `warning`、加 alarm 等級 → `alarm`、確認掉 alarm 那一筆 → 回到 `warning`、階段 emergency → `alarm`,完整教官站頁首的規則不變;
 四種狀態組合 × 兩種字寬、徽章區寬 400 → 8 px 逐 px 掃描:固定的徽章與畫出來的「+N」都在前兩小行、「+N」只有在任何位置都排不進時才不畫、收起來的每一項都在某個 title;happy-dom 掛上執行階段)。量測與餘裕見 `web-layout.md` 第 2.3 節 |
+| `02-instructor` | 簡化教官模式練習結束頁(第四十三輪;1280×720、1280×800、1366×768、1093×614、1600×900、1920×1080) | E01 簡化模式開始 → 跑過 3 s → 按兩次【結束練習】:各視窗的講評摘要內容沒有超出自己的 host(≤ 1 px)、與講評引導問題 / 同儕評估提示互不重疊,各段標題捲入後在面板內、捲到底最後一項看得到,【講評報告】【下載紀錄 JSON】試點得到。修改前的建置失敗(摘要 host 被壓到約 106 px、內容約 1,300 px 蓋住下面兩段;`web-layout.md` 第 2.3 節) |
 | `03-vhf` | 文字訊息:同頻道互通、不同頻道不互通 | 教官站 CH16 → 操船台(?station=bridge)CH16 收到(RX、CH16);操船台轉 CH12 後雙向都收不到 |
 | | PTT 按住 2 s | 假麥克風 → 面板 TX、對方指示燈「RX bridge CH16」;核心事件 `vhfCall{station: bridge, channel: 16, duration_s ≥ 1.5, endReason: pttEnd}`;教官站事件流與 VHF 面板有通話紀錄 |
 | `04-recording` | 錄影開始 3 s 停止 | `--media-dir` 出現唯一新 `.webm`(> 1 KiB、無 `.part`)與旁檔 `.json`(file/station/sizeBytes/chunks/durationS ≥ 2/sha256/truncated=false);面板清單列出檔名 |
@@ -367,6 +375,15 @@ pnpm --dir tests/e2e report           # 開 HTML 報告(build/e2e/report)
 | | 一般的檔案輸入選的紀錄在選取後被改動(第三十一輪) | 不靠時機(`selectThenModify`:攔下 `change` → `setInputFiles` → 先把這個 `File` 讀一段,確定瀏覽器已經記下修改時間 → 附加一行 → 放行 `change`):狀態列是中文說明「無法載入「…」:檔案在選取後被改動或無法讀取(…請重新選取一次…)」,沒有「network error」「TypeError」;原本載入的紀錄與 `record:last` 不動;照說明重新選取一次就載入,筆數含附加的那一行(修改前這裡顯示英文的原始錯誤) |
 | `08-scenario-editor` | 開啟範本、改 Hs、驗證通過、YAML 預覽含 waves | 套用範本 E05 → 勾浪、Hs 2.5 → 「結構檢查通過」、`pre.yaml` 含 `waves:`/`significantHeight_m: 2.5`;Hs −1 → 錯誤且載入鈕停用 |
 | | 版面(每個範本一案:E17b / E13 / E20 / E08) | 套用範本、展開各區段(兩種互斥組合)後在 1100 / 1366 / 1536 / 1920 / 2560 寬(高 = 寬 × 9/16)量測:面板/欄不水平溢出、面板不重疊、控制項點得到、標籤不逐字換行、輸入框不被擠壓或裁切、頁面無水平捲軸;1100 一欄、1366 / 1536 兩欄、1920 / 2560 三欄、每欄 ≥ 560 px(`probeEditorLayout`;規則見 `scenario-engine.md` 第 6.1 節「版面」) |
+
+| `09-simple-leader` | E04 帶領者要按的項目(第四十三輪) | 簡化模式 E04:「引水人登船(教官)」【觸發】→ 核心 `timelineTriggered`、狀態「已觸發 1 次 @…」、鈕停用;「下風舷確認(教官)」的鈕仍可按 |
+| | E12 精簡錨面板 | 錨面板四鈕【拋錨】【鬆鏈】【剎車】【起錨】;「主機失效(教官:緊急下錨)」【觸發】→ 核心故障數增加;【拋錨】→ 核心的錨不再是收存 |
+| | E14 精簡纜繩面板(凍結中操作) | 單條【解纜】只動那一條;【全部解纜】→「解纜 3 條」、四條「已解纜」;【全部帶纜】→「帶纜 4 條」、四條「已繫」、沒有被拒;核心四條都受力、繫船柱 P6 / P3 / P4 / P1 |
+| | E13 離碼頭還遠時帶纜、繫纜完成結束練習 | 有拖船面板、沒有錨面板;【全部帶纜】→「帶纜 4 條」,等核心對四條都有結果(繫上或 `commandRejected`),至少一條被拒,面板逐條寫出「<纜名> 被拒:繫船柱超出纜長」、各列狀態與核心一致(走查:艏纜被拒、其他三條繫上);「繫纜完成(教官)」【觸發】→ 核心 `exerciseEnded`、頁首【練習已結束】→ 按兩次【結束練習】進講評 |
+| | E01 沒有多出的區塊 | 執行中沒有帶領者項目、纜繩、錨面板 |
+| | 區塊最多時的版面(E20 高雄、E13 × 1093×614、1280×720、1366×768) | `SIMPLE_RUN_LAYOUT` 判定沒有失敗;凍結 / 結束、PTT 試點得到;截圖 |
+
+修改前的建置(第四十三輪,`build/tmp/r43a/base/`)跑 `09-simple-leader` 與 02 的結束頁案例:E04、E12、E14、E13 與結束頁失敗,E01 通過(預期,畫面沒變)。
 
 容器不可行而略過的項目會以 `test.skip(條件, 原因)` 標示並在報告列為 skipped(目前只有雷達服務未啟動一種)。
 

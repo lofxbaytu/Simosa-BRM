@@ -53,7 +53,6 @@ export interface RequiredCountdown {
   by?: string;
 }
 
-/** 由事件推得每個時間表項目的狀態。 */
 /** 項目狀態文字(完整模式的時間表與簡化模式的「帶領者要按的項目」共用):已停用 / 已觸發 N 次 @時間 / 待手動 / 待觸發。 */
 export function timelineItemStatusText(s: TimelineItemStatus): string {
   if (!s.armed) return '已停用';
@@ -61,6 +60,7 @@ export function timelineItemStatusText(s: TimelineItemStatus): string {
   return s.item.manual ? '待手動' : '待觸發';
 }
 
+/** 由事件推得每個時間表項目的狀態。 */
 export function timelineStatuses(timeline: readonly TimelineItem[], events: readonly SimEvent[]): TimelineItemStatus[] {
   return timeline.map((item) => {
     let fireCount = 0;
