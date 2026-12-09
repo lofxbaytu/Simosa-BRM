@@ -2840,6 +2840,13 @@ test('簡化教官模式執行中的下方說明第二行顯示主機起動空�
         actionsHeight: Math.round(ar.height * 10) / 10,
         buttonHeight: Math.round(end.getBoundingClientRect().height * 10) / 10,
         stripHeight: Math.round(strip.getBoundingClientRect().height * 10) / 10,
+        // 船上帶領者手冊第 4.5 節「按左下角、【凍結】旁邊的【結束練習】」(第四十二輪審查 F4:手冊原寫右下角):
+        // 結束鈕在畫面左半、緊接在凍結鈕右邊(同一列、間隔 ≤ 20 px)
+        endButton: (() => {
+          const fr = (app.querySelector('.stage.running .actions button.freeze') as HTMLElement).getBoundingClientRect();
+          const er = end.getBoundingClientRect();
+          return { leftHalf: er.right <= innerWidth / 2, rightOfFreeze: er.left >= fr.right - 0.5 && er.left - fr.right <= 20, sameRow: Math.abs(er.top - fr.top) <= 1 };
+        })(),
       };
     });
   // 同一個 JS 工作內量兩次 —— 讀數照常顯示、讀數暫時 display: none —— 中間不會有狀態幀更新畫面,兩次量的是同一個狀態(審查 REV38-2:
@@ -2866,6 +2873,7 @@ test('簡化教官模式執行中的下方說明第二行顯示主機起動空�
     expect(g.clipped, `${what} 讀數與說明不被切(px)`).toBeLessThanOrEqual(1);
     // 下方一列仍是按鈕的高度(說明兩行沒有把這一列撐高)
     expect(g.actionsHeight, `${what} 下方一列高度(px)`).toBeLessThanOrEqual(g.buttonHeight + 0.5);
+    expect(g.endButton, `${what}「結束練習」在左下角、凍結鈕旁邊(船上帶領者手冊第 4.5 節)`).toEqual({ leftHalf: true, rightOfFreeze: true, sameRow: true });
     return g;
   };
   let sawWarningTone = false;

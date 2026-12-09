@@ -5,7 +5,7 @@
   容器(Linux)無法驗證的 Windows 行為,在這裡以內建的 Windows PowerShell 5.1 實際執行:
     build     :tools\build-release.ps1 -Installer -SkipGodot(完整發行組裝 + Inno Setup 編譯安裝程式)
     install   :靜默安裝 — (a) 指定系統磁碟而未帶 /ALLOWSYSTEMDRIVE=1 時必須不安裝(也不可卡住);(b) 不指定位置時裝到預設位置(D: → G: → 系統磁碟);
-               安裝後核對檔案、開始功能表捷徑(含「確定性自我檢查」)、防火牆規則、start-ship-laptop.ps1 -CheckOnly、simosa-pkg release verify(一般與 --installed);
+               安裝後核對檔案、開始功能表捷徑(含「確定性自我檢查」與「船上帶領者手冊」:目標檔存在、第一行是手冊標題)、防火牆規則、start-ship-laptop.ps1 -CheckOnly、simosa-pkg release verify(一般與 --installed);
                再以 5.1 執行 self-check.ps1 -NoWait 兩次(確定性代碼完整且兩次相同、方塊字、報告檔的版本 / 代碼 / 指紋;指紋、代碼與環境記成 INFO)
     launch    :從安裝位置啟動 — (a) -Duration 短跑(核心 50 Hz、紀錄 footer);(b) -NoWait + 專屬 Edge 設定檔(各埠、網頁 200、Edge 設定檔與下載位置、
                發行版狀態:build\run\release-status.json 的版本 = 安裝的版本、網頁 /_status/release.json 只含發行版本、軟體更新包版次與降版資訊)
@@ -236,6 +236,30 @@ function Read-SelfCheckReport([string]$Output, [string]$Dir, [datetime]$After, [
     return [pscustomobject]@{ Path = $path; Name = $fi.Name; Fingerprint = ($fp[0] -replace '^fingerprint ', ''); Env = $envMap }
 }
 
+# 開始功能表的文件捷徑(install 階段;第四十二輪「船上帶領者手冊」):判斷寫成純函式,.lnk 的解析(WScript.Shell)只在 Check 裡做。
+# 名稱完全相同的捷徑(BaseName,不含 .lnk):找不到時丟例外並列出現有的名稱
+function Find-ShortcutByName([string[]]$Names, [string]$Title) {
+    $hit = @($Names | Where-Object { $_ -ceq $Title })
+    if ($hit.Count -eq 0) { throw "沒有「${Title}」捷徑:$($Names -join '、')" }
+    return $hit[0]
+}
+# 捷徑目標:必須是 $Expected(完整路徑,不分大小寫)且檔案存在
+function Assert-ShortcutTarget([string]$Target, [string]$Expected) {
+    if ([string]::IsNullOrWhiteSpace($Target)) { throw '捷徑沒有目標' }
+    $t = [System.IO.Path]::GetFullPath($Target)
+    $e = [System.IO.Path]::GetFullPath($Expected)
+    if (-not [string]::Equals($t, $e, [System.StringComparison]::OrdinalIgnoreCase)) { throw "捷徑目標是 ${t}(預期 ${e})" }
+    if (-not (Test-Path -LiteralPath $t -PathType Leaf)) { throw "目標檔不存在:${t}" }
+    return $t
+}
+# 手冊檔的第一行(以 UTF-8 讀,去掉 BOM)必須是 $Title(例如「# Simosa BRM 船上帶領者手冊」);讀成亂碼或空檔時丟例外
+function Assert-DocFirstLine([string]$Path, [string]$Title) {
+    $first = @(Get-Content -LiteralPath $Path -Encoding UTF8 -TotalCount 1)
+    $line = if ($first.Count -gt 0) { ("$($first[0])").TrimStart([char]0xFEFF).TrimEnd() } else { '' }
+    if ($line -cne $Title) { throw "第一行是「${line}」(預期「${Title}」)" }
+    return $line
+}
+
 Write-Host "Simosa BRM Windows 端到端檢查 — 版本 $version;專案 $root;系統磁碟 $($env:SystemDrive);PowerShell $($PSVersionTable.PSVersion);階段 $($Stage -join ',')"
 
 # ======================================================================================================================
@@ -309,6 +333,16 @@ if ($Stage -contains 'install') {
                 if ($lnk.Count -lt 4) { throw "$dir 只有 $($lnk.Count) 個捷徑" }
                 if (@($lnk | Where-Object { $_.BaseName -like '*確定性自我檢查*' }).Count -eq 0) { throw "沒有名稱含「確定性自我檢查」的捷徑:$(($lnk | ForEach-Object { $_.BaseName }) -join '、')" }
                 return "$($lnk.Count) 個:$(($lnk | ForEach-Object { $_.BaseName }) -join '、')"
+            })
+            [void](Check '開始功能表捷徑:船上帶領者手冊(目標檔存在、第一行是標題)' {
+                $dir = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\Simosa BRM'
+                $names = @(Get-ChildItem -LiteralPath $dir -Filter '*.lnk' -ErrorAction Stop | ForEach-Object { $_.BaseName })
+                $name = Find-ShortcutByName $names '船上帶領者手冊'
+                $shell = New-Object -ComObject WScript.Shell
+                $target = $shell.CreateShortcut((Join-Path $dir "${name}.lnk")).TargetPath
+                $file = Assert-ShortcutTarget $target (Join-Path $expected 'docs\訓練\船上帶領者手冊.md')
+                $title = Assert-DocFirstLine $file '# Simosa BRM 船上帶領者手冊'
+                return "${file}:${title}"
             })
             [void](Check '防火牆規則已登錄' {
                 $rules = @(Get-NetFirewallRule -ErrorAction Stop | Where-Object { $_.DisplayName -like 'Simosa BRM*' })

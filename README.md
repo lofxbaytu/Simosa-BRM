@@ -85,6 +85,7 @@ pnpm build && pnpm test
 建置全部(sln Release、網頁)、`dotnet publish`(framework-dependent)到 `build\release\<版本>\`:`app\{simcore,radar,web,web-server,launch,visual}`、`tools\updater`(simosa-pkg)、`data\`(不含 `ships\*\confidential`)、`contracts\`、`docs\`、`config\` 範例、`manifest.json`(每檔 SHA-256、git 版次、元件版本)與簽章軟體更新包 `packages\*.sbupd`(開發金鑰,僅供測試);Godot 視景在有匯出範本時匯出,否則記入清單註記。啟動腳本 `tools\launch\start-ship-laptop.ps1`、`start-instructor-laptop.ps1`、`stop-all.ps1`(與 `.sh` 版)依 `config\ship-laptop.json`、`config\instructor-laptop.json` 啟動核心、雷達、網頁、視景與直連同步服務(啟動前檢查埠占用;`stop-all -KeepSync`/`--keep-sync` 於推送軟體更新包時保留同步服務);啟動腳本測試:`tools/launch/tests/launch-tests.sh`、`pwsh -File tools/launch/tests/launch-common.tests.ps1`。
 
 - 安裝與啟動(船上筆電、教官筆電、更新包與紀錄回傳、故障排除):[docs/ops/安裝與啟動.md](docs/ops/安裝與啟動.md)
+- 船上帶領者手冊(船上帶練習的逐步說明;草案 v0.1,待訓練負責人核准;安裝後在開始功能表「船上帶領者手冊」):[docs/訓練/船上帶領者手冊.md](docs/訓練/船上帶領者手冊.md)
 - 需求追溯表(R1–R14、第 14 章驗收表 → 模組/測試/狀態、需實機項目):[docs/驗收/需求追溯表.md](docs/驗收/需求追溯表.md)
 - 更新包、紀錄包與直連同步設計:[docs/design/packaging-sync.md](docs/design/packaging-sync.md)
 - 修改指南(想改什麼 → 改哪裡 → 跑哪個測試;三級分類、契約同步清單、夾具重錄、熱點檔導覽):[docs/修改指南.md](docs/修改指南.md)

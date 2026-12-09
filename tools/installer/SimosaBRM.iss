@@ -121,6 +121,7 @@ Name: "{group}\Simosa BRM 教官站(訪船直連)"; Filename: "{sys}\WindowsPowe
 Name: "{group}\停止 Simosa BRM"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-ExecutionPolicy Bypass -File ""{app}\app\launch\stop-all.ps1"""; WorkingDir: "{app}"; Comment: "先寫停止檔讓核心寫完紀錄 footer,再結束全部程序"
 Name: "{group}\確定性自我檢查"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-ExecutionPolicy Bypass -File ""{app}\app\launch\self-check.ps1"""; WorkingDir: "{app}"; Comment: "不開任何埠、不連網路;印出確定性代碼與報告檔位置,與另一台筆電比對(docs\ops\確定性自我檢查.md)"
 Name: "{group}\安裝與啟動說明"; Filename: "{app}\docs\ops\安裝與啟動.md"
+Name: "{group}\船上帶領者手冊"; Filename: "{app}\docs\訓練\船上帶領者手冊.md"; Comment: "船上帶練習的步驟:開課前、啟動、帶一個練習、講評、紀錄、關閉、出問題時(第四十二輪)"
 Name: "{group}\解除安裝 Simosa BRM"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\Simosa BRM 操船台"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-ExecutionPolicy Bypass -File ""{app}\app\launch\start-ship-laptop.ps1"" -Shell"; WorkingDir: "{app}"; Tasks: desktopicon
 Name: "{autodesktop}\Simosa BRM 教官站"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-ExecutionPolicy Bypass -File ""{app}\app\launch\start-instructor-laptop.ps1"" -CheckWifi"; WorkingDir: "{app}"; Tasks: desktopicon

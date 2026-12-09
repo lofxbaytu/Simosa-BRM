@@ -10,6 +10,8 @@
   - [InstallDelete](重新安裝前清空程式目錄)只允許 {app}\\app 與 {app}\\tools\\updater 兩項、Type: filesandordirs(白名單;
     = InstalledPaths.ProgramPrefixes,Tools.Packaging.Tests 對照):不得動到 config、data、state、store、build,不得用萬用字元或刪上層
   - 捷徑:start-ship-laptop.ps1 -Shell、start-instructor-laptop.ps1、stop-all.ps1、self-check.ps1(第四十輪)
+  - 文件捷徑「船上帶領者手冊」(第四十二輪):{group} 下有此名稱、Filename 為 {app}\\docs\\訓練\\船上帶領者手冊.md,且該檔在儲存庫存在
+    (docs/訓練/船上帶領者手冊.md;發行版由 tools/build-release.* 複製 docs/訓練/*.md)
   - 防火牆:8765、8766、8767、8768、7300 各有規則,remoteip 限 DirectLinkSubnet、profile=any
   - WebView2 離線安裝檔在 [Run] 中以 FileExists 條件納入並 Check: not WebView2RuntimeInstalled
   - [UninstallDelete] 只允許刪 {app}\\build\\logs 與 {app}\\build\\tmp(白名單;不得刪 records、state、store、config、data,
@@ -73,6 +75,9 @@ def strip_pascal(code, keep_strings=False):
     return ''.join(out), []
 
 
+# 文件捷徑:捷徑名稱 → 安裝目錄內的目標({app} 之後的相對路徑,反斜線);目標檔須存在於儲存庫(第四十二輪)
+REPO_ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
+DOC_SHORTCUTS = [('船上帶領者手冊', r'docs\訓練\船上帶領者手冊.md')]
 # 安裝程式排除樣式的單一出處(C# 常數;release manifest 遇到符合的檔案會失敗):本腳本位於 tools/installer/,往上兩層是專案根目錄
 RELEASE_MANIFEST_CS = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'src', 'Tools.Packaging', 'Release', 'ReleaseManifest.cs')
 # [InstallDelete] 白名單 = simosa-pkg 的 InstalledPaths.ProgramPrefixes(app/、tools/updater/;src/Tools.Packaging/Common/InstalledPaths.cs)。
@@ -283,6 +288,14 @@ def check(path):
     for need, desc in [('start-ship-laptop.ps1" -Shell', '操船台外殼捷徑(start-ship-laptop.ps1 -Shell)'), ('start-instructor-laptop.ps1', '教官站捷徑'), ('stop-all.ps1', '停止捷徑'), ('self-check.ps1', '確定性自我檢查捷徑(第四十輪;self-check.ps1)')]:
         if need not in icon_params:
             errs.append(f'[Icons] 缺少{desc}')
+    for title, target in DOC_SHORTCUTS:
+        hits = [p for _, p in parsed['Icons'] if p.get('Name', '') == '{group}\\' + title]
+        if not hits:
+            errs.append(f'[Icons] 缺少文件捷徑「{title}」')
+        elif hits[0].get('Filename', '') != '{app}\\' + target:
+            errs.append(f'[Icons] 文件捷徑「{title}」應指向 {{app}}\\{target}(目前 {hits[0].get("Filename", "")})')
+        if not os.path.isfile(os.path.join(REPO_ROOT, *target.split('\\'))):
+            errs.append(f'[Icons] 文件捷徑「{title}」的目標 {target} 不在儲存庫(發行版會缺檔)')
     if not any(p.get('Name', '').startswith('{autodesktop}') and p.get('Tasks') == 'desktopicon' for _, p in parsed['Icons']):
         errs.append('[Icons] 桌面捷徑應綁 Tasks: desktopicon')
     for no, p in parsed['Icons']:
