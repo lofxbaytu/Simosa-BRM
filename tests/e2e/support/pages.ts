@@ -93,8 +93,10 @@ const overlappingText = (bar: ConningReport): string[] => bar.tiles.flatMap((t) 
 
 /**
  * conning 條裡沒有顯示的內容:寬或高不到 8 px 的圖形(svg)與沒有畫出來的文字。
- * 允許的例外只有一種,第三十一輪之前就有:船速方塊 125 px 以下(單列只有 13 格、視窗約 1980 px 以下)標籤只留英文縮寫
- * (STW / SOG / COG),中文部分「對水 / 對地 / 航跡向」不顯示(speed-readout.ts)。
+ * 允許的例外有兩種:船速方塊 125 px 以下(單列只有 13 格、視窗約 1980 px 以下)標籤只留英文縮寫
+ * (STW / SOG / COG),中文部分「對水 / 對地 / 航跡向」不顯示(speed-readout.ts;第三十一輪之前就有);
+ * 時間方塊不到 172 px 寬(兩列、1093×614 13 格)時自動凍結的原因「:擱淺 / :碰撞 / :碰岸」不顯示,只寫「凍結」,原因在 title
+ * (clock-readout.ts;第四十四輪 —— 兩列的行高固定不能換行,「凍結:碰岸」在 CI 的字型下比這一列寬 3 px;頁首與 UKC 方塊另有「擱淺」)。
  */
 export function conningHiddenContent(bar: ConningReport): string[] {
   const out: string[] = [];
@@ -102,6 +104,7 @@ export function conningHiddenContent(bar: ConningReport): string[] {
     for (const g of t.graphics) if (g.width < 8 || g.height < 8) out.push(`${t.tag} 的圖形「${g.label}」沒有顯示(${g.width.toFixed(0)}×${g.height.toFixed(0)} px)`);
     for (const text of t.hiddenText) {
       if (t.tag === 'brm-speed' && t.width <= 125 && ['對水', '對地', '航跡向'].includes(text)) continue;
+      if (t.tag === 'brm-clock' && t.width < 174 && [':', '擱淺', '碰撞', '碰岸'].includes(text)) continue;
       out.push(`${t.tag} 的文字「${text}」沒有顯示(方塊寬 ${t.width.toFixed(1)} px)`);
     }
   }

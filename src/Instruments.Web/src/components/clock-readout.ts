@@ -4,7 +4,7 @@ import { LitElement, html, css, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { conningTileStyles, tileStyles } from './shared.js';
 import { formatClock, formatLatitude, formatLongitude, formatSimTime } from '../lib/format.js';
-import { autoFreezeCauseLabel, autoFreezeText } from '../lib/auto-freeze.js';
+import { autoFreezeText, autoFreezeTileLabel } from '../lib/auto-freeze.js';
 
 @customElement('brm-clock')
 export class ClockReadout extends LitElement {
@@ -61,6 +61,14 @@ export class ClockReadout extends LitElement {
         .pos .value.small {
           font-size: clamp(11px, min(1.1vw, 10cqi, 16cqb), 20px);
         }
+        /* 自動凍結的原因(第四十四輪):兩列的行高固定、不能換行;方塊不到 172 px 寬(1093×614 13 格約 164 px)時「凍結:碰岸」
+           比這一列寬(CI 的 DejaVu 字型多 3 px),只寫「凍結」,原因留在 title(頁首與 UKC 方塊另有「擱淺」)。
+           1366×768、1536×864 的 10 至 13 格與 1093×614 12 格以下都寫得下(端對端 01-bridge / 02-instructor 兩列案例) */
+        @container (max-width: 171.98px) {
+          .row.sim .cause {
+            display: none;
+          }
+        }
       }
     `,
   ];
@@ -70,7 +78,7 @@ export class ClockReadout extends LitElement {
   @property({ type: Number }) lat: number | undefined = undefined;
   @property({ type: Number }) lon: number | undefined = undefined;
   @property({ type: Boolean }) frozen = false;
-  /** 自動凍結的原因(state.flags.autoFreezeCause;第四十四輪):凍結標示寫「凍結:擱淺」 */
+  /** 自動凍結的原因(state.flags.autoFreezeCause;第四十四輪):凍結標示寫「凍結:擱淺」(兩字原因,碰觸碼頭寫「碰岸」;完整的字在 title) */
   @property({ attribute: false }) autoFreezeCause: string | null = null;
   /** GNSS 無效(sensors.positionValid = false):位置為最後有效值 */
   @property({ type: Boolean }) posInvalid = false;
@@ -95,7 +103,7 @@ export class ClockReadout extends LitElement {
         <div class="tile-title"><span>TIME / POS</span><span class="zh">時間與位置${this.posInvalid ? html` <span class="alarm" title="GNSS 無效:顯示最後有效位置">GNSS 無效</span>` : nothing}</span></div>
         <div class="rows">
           <div class="row"><span class="label">時鐘</span><span class="value small">${formatClock(this.now)}</span></div>
-          <div class="row sim"><span class="label">模擬</span><span class="value small ${this.frozen ? 'caution' : ''}"><span class="nb">${formatSimTime(this.simTime)}</span>${this.frozen ? html` <span class="label caution" data-auto-freeze=${this.autoFreezeCause ?? nothing} title=${this.autoFreezeCause ? autoFreezeText(this.autoFreezeCause) : nothing}>凍結${this.autoFreezeCause ? `:${autoFreezeCauseLabel(this.autoFreezeCause)}` : ''}</span>` : nothing}</span></div>
+          <div class="row sim"><span class="label">模擬</span><span class="value small ${this.frozen ? 'caution' : ''}"><span class="nb">${formatSimTime(this.simTime)}</span>${this.frozen ? html` <span class="label caution" data-auto-freeze=${this.autoFreezeCause ?? nothing} title=${this.autoFreezeCause ? autoFreezeText(this.autoFreezeCause) : nothing}>凍結${this.autoFreezeCause ? html`<span class="cause">:${autoFreezeTileLabel(this.autoFreezeCause)}</span>` : nothing}</span>` : nothing}</span></div>
           <div class="row pos"><span class="label">LAT</span><span class="value small" style=${this.posInvalid ? 'opacity:0.45' : ''}>${formatLatitude(this.lat)}</span></div>
           <div class="row pos"><span class="label">LON</span><span class="value small" style=${this.posInvalid ? 'opacity:0.45' : ''}>${formatLongitude(this.lon)}</span></div>
         </div>

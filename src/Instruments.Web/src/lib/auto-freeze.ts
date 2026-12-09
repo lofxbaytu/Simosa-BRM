@@ -15,6 +15,22 @@ export const AUTO_FREEZE_CAUSE_LABEL: Readonly<Record<string, string>> = {
   quayContact: '碰觸碼頭',
 };
 
+/**
+ * 學員駕駛台時鐘方塊用的兩字原因(第四十四輪):時鐘方塊在 1093×614 兩列 13 格時只多放得下兩個字,
+ * 「凍結:碰觸碼頭」會被方塊邊界裁掉約 15 px(端對端 01-bridge 量測),所以碰觸碼頭寫「碰岸」;完整的字在方塊的 title
+ */
+export const AUTO_FREEZE_CAUSE_TILE_LABEL: Readonly<Record<string, string>> = {
+  grounding: '擱淺',
+  collision: '碰撞',
+  quayContact: '碰岸',
+};
+
+/** 時鐘方塊的兩字原因(未知的原因照 autoFreezeCauseLabel;空值 → '') */
+export function autoFreezeTileLabel(cause: string | null | undefined): string {
+  if (!cause) return '';
+  return AUTO_FREEZE_CAUSE_TILE_LABEL[cause] ?? autoFreezeCauseLabel(cause);
+}
+
 /** 原因的短字(未知的原因照原字;空值 → '') */
 export function autoFreezeCauseLabel(cause: string | null | undefined): string {
   if (!cause) return '';

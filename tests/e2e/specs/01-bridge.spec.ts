@@ -738,7 +738,9 @@ test('操船台 1366×768、1536×864 與 1093×614(conning 條兩列 10 至 13 
         const label = `操船台 ${size.width}×${size.height} ${combo.name}`;
         // 各種狀態同時出現:感測器無效、凍結、擱淺、主機故障並 EFAS、艏側推不可用、最長的流場來源標示、99:59:59、西經
         expect(await page.evaluate(overrideConning, { patch: { ...none, ...CONNING_TWO_ROW_STATUSES, ...combo.extra }, config: { rudderMax_deg: 35 }, setHeading: 288 })).toBe(combo.cells);
-        await expect(page.locator('brm-clock .row.sim .value')).toHaveText('99:59:59 凍結:碰觸碼頭');
+        await expect(page.locator('brm-clock .row.sim .value')).toHaveText('99:59:59 凍結:碰岸');
+        // 第四十四輪:自動凍結的原因(碰觸碼頭寫「碰岸」)在 1366×768、1536×864 的 10 至 13 格都直接顯示
+        await expect(page.locator('brm-clock .row.sim .cause'), `${label}:時鐘方塊顯示自動凍結的原因`).toBeVisible();
         await expect(page.locator('brm-clock .tile-title .zh')).toHaveText('時間與位置 GNSS 無效');
         await expect(page.locator('brm-current .tile-title .zh')).toHaveText('流(流場網格·流場表)');
         await expect(page.locator('brm-depth .rows .row').last()).toHaveText('吃水 F/A5.7 / 6.1');
@@ -809,6 +811,11 @@ test('操船台 1366×768、1536×864 與 1093×614(conning 條兩列 10 至 13 
   for (const [name, values, config] of [['各種狀態', CONNING_TWO_ROW_STATUSES, { rudderMax_deg: 35 }], ['倒俥滿舵', CONNING_TWO_ROW_ASTERN, { rudderMax_deg: 70 }]] as const) {
     expect(await page.evaluate(overrideConning, { patch: { ...none, ...values, route, visibility_nm: 0.2, ...sea, roll }, config, setHeading: 288 })).toBe(13);
     await expectConningTwoRows(page, BRIDGE_LAYOUT, `操船台 1093×614 13 格、${name}`, { cells: 13, scope: 'conning' });
+    if (name === '各種狀態') {
+      // 第四十四輪:方塊最窄(約 164 px)時「凍結:碰岸」比這一列寬,只寫「凍結」,原因在 title(clock-readout.ts 的 @container 172 px)
+      await expect(page.locator('brm-clock .row.sim .cause'), '1093×614 13 格:時鐘方塊不寫原因').toBeHidden();
+      await expect(page.locator('brm-clock .row.sim .label.caution'), '1093×614 13 格:原因在 title').toHaveAttribute('title', '碰觸碼頭,自動凍結');
+    }
   }
   // 第三十二輪:方塊最矮(107 px)、13 格最窄時電羅經無效 —— 磁羅經讀數放在航向帶的方框裡(航向帶最矮 24 px)
   await expectHeadingGyroInvalid(page, '操船台 1093×614 13 格', { patch: { ...none, ...CONNING_TWO_ROW_STATUSES, route, visibility_nm: 0.2, ...sea, roll }, config: { rudderMax_deg: 35 }, setHeading: 288 }, { set: '288', mag: '288' }, 'conning');

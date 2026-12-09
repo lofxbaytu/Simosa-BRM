@@ -8,7 +8,8 @@
 
 每個情境的步驟:
   1. Host --validate(情境驗證器);
-  2. Host --duration <秒> --timescale 10 --record build/tmp/fixtures/<id>.jsonl(無 WebSocket / UDP / NMEA / VHF / 錄影上傳);
+  2. Host --duration <秒> --timescale 10 --record build/tmp/fixtures/<id>.jsonl(無 WebSocket / UDP / NMEA / VHF / 錄影上傳;
+     --no-auto-freeze:擱淺 / 碰撞自動凍結後模擬時間不走、--duration 永遠到不了,而且夾具要錄完整段;第四十四輪);
   3. Host --replay(只接受判定表第 1 列:狀態雜湊、完整性、事件序列一致,且數學函式指紋相同;summary 必須一致);
   4. 縮短後寫入夾具,並報告與舊夾具相比哪些種類的行變了(只改簡報時應該只有 header 與 footer 不同)。
 
@@ -159,7 +160,7 @@ def rerecord(plan: Plan, scenario_dir: pathlib.Path, timescale: int, check: bool
     rel = os.path.relpath(scenario, ROOT)
     run_host(['--scenario', rel, '--validate'], f'{plan.scenario_id} --validate')
     run_host(['--scenario', rel, '--duration', str(plan.duration_s), '--timescale', str(timescale), '--record', str(full),
-              '--no-ws', '--no-udp', '--no-nmea', '--no-vhf', '--no-media', '--no-stop-file'], f'{plan.scenario_id} 錄製')
+              '--no-ws', '--no-udp', '--no-nmea', '--no-vhf', '--no-media', '--no-stop-file', '--no-auto-freeze'], f'{plan.scenario_id} 錄製')
     replay = run_host(['--replay', str(full)], f'{plan.scenario_id} 重播')
     problem = replay_problem(replay)
     if problem:

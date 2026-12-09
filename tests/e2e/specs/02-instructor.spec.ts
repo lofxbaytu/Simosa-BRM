@@ -1098,7 +1098,7 @@ test('完整教官站 1366×768 與 1536×864(conning 條兩列 11 與 13 格;�
         const label = `完整教官站 ${size.width}×${size.height} ${name}`;
         // 各種狀態同時出現:感測器無效、凍結、擱淺、主機故障並 EFAS、艏側推不可用、最長的流場來源標示、99:59:59、西經
         expect(await page.evaluate(overrideConning, { patch: { ...CONNING_NONE, ...CONNING_TWO_ROW_STATUSES, ...extra }, config: { rudderMax_deg: 35 }, setHeading: 288 })).toBe(cells);
-        await expect(tile('brm-clock').locator('.row.sim .value')).toHaveText('99:59:59 凍結:碰觸碼頭');
+        await expect(tile('brm-clock').locator('.row.sim .value')).toHaveText('99:59:59 凍結:碰岸');
         const bar = await expectConningTwoRows(page, INSTRUCTOR_LAYOUT, `${label}、各種狀態`, { cells });
         // 大字(航向、主機轉速、UKC)在這個高度以方塊高度設上限,不比修改前(3.2vw)小超過 10 %
         const big = 0.9 * 3.2 * (size.width / 100);

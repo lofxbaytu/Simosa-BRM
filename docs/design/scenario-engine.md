@@ -1585,7 +1585,11 @@ assessment:
 - 時間表有 `groundingEnd`(`when: event grounding`、`delay_s: 2`、`endExercise`)的情境(E06、E06b、E10、E12、E13、E14、E16、E17、E17b、E18、E18b、E20 ×2、E21):
   擱淺時先自動凍結;凍結期間模擬時間不走,按恢復後約 2 秒練習結束。
 - `--duration`:以模擬時間為終點,自動凍結或練習結束後模擬時間不再前進,所以不會到;批次執行要不停住就加 `--no-auto-freeze`。
+  夾具重錄工具(`tools/fixtures/rerecord-core-fixtures.py`)因此加 `--no-auto-freeze`(夾具標頭維持沒有 `autoFreeze`)。其他不看管的主控程序:
+  啟動腳本測試、`PortInUseTests` 只跑 1–3 s 的 E01 / E05;穩定性測試(soak,E05 25 分鐘)維持產品設定(自動凍結開),
+  第四十一輪的 25 分鐘紀錄沒有擱淺、碰撞、碰觸碼頭事件(0 筆),學員腳本不會觸發。
 - Python 參考實作(`mmg.py`)沒有情境、時間表與評估,不需要對應(擱淺時 Python 讓船停住,與 C# 不同,既有差異)。
 - 網頁:教官站頂列「已凍結:擱淺」(徽章與頁首)、事件「自動凍結:擱淺」、操作紀錄「自動凍結:碰撞」、講評「凍結 N 次 · 自動凍結 M 次(擱淺 1)」;
-  學員駕駛台時鐘方塊「凍結:碰觸碼頭」(原因是事故,不是故障名稱;學員端仍不顯示故障名稱)。共用文字在 `lib/auto-freeze.ts`。
+  學員駕駛台時鐘方塊「凍結:擱淺」(兩字原因,碰觸碼頭寫「碰岸」:1093×614 兩列 13 格時「凍結:碰觸碼頭」被方塊裁掉約 15 px;完整的字在 title。
+  原因是事故,不是故障名稱;學員端仍不顯示故障名稱)。共用文字在 `lib/auto-freeze.ts`。端對端的兩列 / 單列最壞狀態(`support/conning-values.ts`)帶 `autoFreezeCause`。
 - 測試:`tests/SimCore.Tests/AutoFreezeTests.cs`(10 案)、`src/Instruments.Web/tests/auto-freeze.test.ts`、端對端 `02-instructor.spec.ts`「擱淺自動凍結」。

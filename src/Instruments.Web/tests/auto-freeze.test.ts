@@ -1,7 +1,7 @@
 // 擱淺 / 碰撞自動凍結(第四十四輪):原因的顯示文字、狀態解析、事件文字、講評摘要、頂列徽章、操作紀錄、駕駛台時鐘方塊、載入凍結的 reason。
 // @vitest-environment happy-dom
 import { describe, expect, it, beforeAll } from 'vitest';
-import { AUTO_FREEZE_CAUSE_LABEL, autoFreezeCauseLabel, autoFreezeSummaryText, autoFreezeText } from '../src/lib/auto-freeze.js';
+import { AUTO_FREEZE_CAUSE_LABEL, AUTO_FREEZE_CAUSE_TILE_LABEL, autoFreezeCauseLabel, autoFreezeSummaryText, autoFreezeText, autoFreezeTileLabel } from '../src/lib/auto-freeze.js';
 import { defaultState, parseState } from '../src/lib/state-parser.js';
 import { eventLabel } from '../src/lib/sim-event.js';
 import { parseAssessmentSummary } from '../src/lib/assessment.js';
@@ -24,6 +24,15 @@ describe('原因的顯示文字', () => {
     expect(autoFreezeCauseLabel(undefined)).toBe('');
     expect(autoFreezeText('grounding')).toBe('擱淺,自動凍結');
     expect(autoFreezeText(null)).toBe('');
+  });
+
+  it('學員時鐘方塊用的兩字原因:每一種都是兩個字(1093×614 兩列 13 格只放得下兩字);未知的原因照短字', () => {
+    expect(Object.keys(AUTO_FREEZE_CAUSE_TILE_LABEL).sort()).toEqual(Object.keys(AUTO_FREEZE_CAUSE_LABEL).sort());
+    for (const v of Object.values(AUTO_FREEZE_CAUSE_TILE_LABEL)) expect([...v].length, v).toBe(2);
+    expect(autoFreezeTileLabel('quayContact')).toBe('碰岸');
+    expect(autoFreezeTileLabel('grounding')).toBe('擱淺');
+    expect(autoFreezeTileLabel('somethingNew')).toBe('somethingNew');
+    expect(autoFreezeTileLabel(null)).toBe('');
   });
 
   it('講評摘要:「自動凍結 M 次(擱淺 1、碰撞 1)」;0 次或沒有欄位時空字串', () => {
@@ -116,7 +125,7 @@ describe('學員駕駛台時鐘方塊', () => {
     await import('../src/components/clock-readout.js');
   });
 
-  it('凍結標示旁寫原因短字(擱淺 / 碰撞 / 碰觸碼頭不是故障名稱);一般凍結只寫「凍結」', async () => {
+  it('凍結標示旁寫兩字原因(擱淺 / 碰撞 / 碰岸不是故障名稱;碰觸碼頭的完整字在 title);一般凍結只寫「凍結」', async () => {
     const el = document.createElement('brm-clock') as HTMLElement & { frozen: boolean; autoFreezeCause: string | null; simTime: number; updateComplete: Promise<unknown> };
     el.simTime = 125;
     el.frozen = true;
@@ -124,7 +133,7 @@ describe('學員駕駛台時鐘方塊', () => {
     document.body.appendChild(el);
     await el.updateComplete;
     const label = () => el.shadowRoot!.querySelector('.row.sim .label.caution') as HTMLElement;
-    expect(label().textContent).toBe('凍結:碰觸碼頭');
+    expect(label().textContent).toBe('凍結:碰岸');
     expect(label().getAttribute('title')).toBe('碰觸碼頭,自動凍結');
     el.autoFreezeCause = null;
     await el.updateComplete;
