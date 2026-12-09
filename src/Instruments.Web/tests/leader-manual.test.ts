@@ -5,7 +5,7 @@
 // 限制:只檢查「指定的原始檔裡有這個字面」,不檢查它出現在畫面的哪個位置、哪個階段;位置與順序靠實際走一遍(walkthrough)。
 // 另外檢查:章節 0–11、適用軟體版本、記事本可讀(不用圖片、HTML、表格 ≤ 3 欄)、句子長度、名詞對照、引用的文件與資料夾、
 // 開始功能表捷徑名稱,以及由情境檔推導的兩張清單(簡化教官模式帶不完的情境、畫面上沒有翻成中文的代碼)、起動空氣的假設值、
-// 講評凍結次數的前提(載入後自動凍結)、【結束練習】的位置寫法、第 6 章的磁碟用量數字,
+// 講評凍結次數的前提(載入後的凍結不計、擱淺 / 碰撞自動凍結)、【結束練習】的位置寫法、第 6 章的磁碟用量數字,
 // 需求追溯表第 4 節不再把本手冊列為未製作。
 // LEADER_MANUAL_ROOT 可指向另一份儲存庫複本(突變檢查只在複本做)。
 import { describe, expect, it } from 'vitest';
@@ -434,11 +434,18 @@ describe('船上帶領者手冊', () => {
   });
 
   it('凍結次數、結束鈕位置、磁碟用量的說法與程式 / 量測一致', () => {
-    // 講評的「凍結 n 次」包含簡化模式載入後自動送的那一次(instructor-app.ts 載入時 simpleCommand('freeze');
-    // 核心每次凍結都計數)。程式不再自動凍結時,第 4.4 節的說法就錯了,這裡會失敗。
+    // 講評的「凍結 n 次」只算帶領者按的凍結(第四十四輪):簡化模式載入後自動送的凍結帶 reason 'scenarioLoad',
+    // 核心 MetricsCollector 不計數。載入凍結不再帶這個 reason(或核心改回每次都計數)時,第 4.4 節「按過一次寫凍結 1 次」就錯了,這裡會失敗。
     const app = srcOf('instructor-app.ts');
-    expect(app, '簡化模式載入後自動凍結(手冊第 4.4 節「凍結 1 次」的前提)').toMatch(/pageMode === 'simple'\)\s*\{[^}]*simpleCommand\('freeze'\)/);
-    expect(section(lines, '4.4'), '第 4.4 節要說明沒按凍結也是「凍結 1 次」').toContain('「凍結 1 次」');
+    expect(app, '簡化模式載入後的凍結帶 scenarioLoad(手冊第 4.4 節「按過一次寫凍結 1 次」的前提)').toMatch(
+      /pageMode === 'simple'\)\s*\{[^}]*freezeCommand\(SCENARIO_LOAD_FREEZE_REASON\)/,
+    );
+    const metrics = readFileSync(path.join(root, 'src/SimCore/Assessment/MetricsCollector.cs'), 'utf8');
+    expect(metrics, '核心不把載入凍結算進凍結次數').toMatch(/ScenarioLoadFreezeReason\s*=\s*"scenarioLoad"/);
+    expect(srcOf('lib/auto-freeze.ts')).toMatch(/SCENARIO_LOAD_FREEZE_REASON\s*=\s*'scenarioLoad'/);
+    expect(section(lines, '4.4'), '第 4.4 節要說明按過一次才是「凍結 1 次」').toContain('按過一次寫「凍結 1 次」');
+    expect(section(lines, '4.4'), '第 4.4 節不能再說載入的凍結算在內').not.toMatch(/也算在內/);
+    expect(section(lines, '4.4'), '第 4.4 節要說明擱淺 / 碰撞自動凍結').toMatch(/擱淺[^\n]*自動凍結/);
     // 「結束練習」在左下角、凍結鈕旁邊(位置由 tests/e2e/specs/02-instructor.spec.ts「主機起動空氣」案量測)
     for (const n of ['1.', '4.5']) {
       const endLines = section(lines, n).split('\n').filter((l) => /按[^。]*【結束練習】/.test(l) && /[左右]下角/.test(l));

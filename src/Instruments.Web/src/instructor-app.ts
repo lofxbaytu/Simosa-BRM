@@ -32,7 +32,8 @@ import { briefingText, loadScenarioList, loadingLabel, type ScenarioSummary } fr
 import { CORE_MAX_MESSAGE_BYTES, commandByteLength, endExerciseCommand, faultCatalogue, formatBytes, getAssessmentCommand, loadScenarioCommand, loadScenarioInlineCommand } from './lib/instructor-command.js';
 import type { BerthingRehearsalResult } from './lib/berthing-rehearsal.js';
 import type { ScenarioEditorResult } from './components/instructor/scenario-editor.js';
-import { simpleCommand } from './lib/command.js';
+import { freezeCommand, simpleCommand } from './lib/command.js';
+import { SCENARIO_LOAD_FREEZE_REASON, autoFreezeCauseLabel, autoFreezeText } from './lib/auto-freeze.js';
 import { OperationLogDeriver, type OperationEvent } from './lib/operation-log.js';
 import { DebriefAccumulator, type DebriefSummary } from './lib/debrief.js';
 import { BRM_CATEGORIES, BrmMarkerStore, type BrmMarker } from './lib/brm-markers.js';
@@ -1405,8 +1406,8 @@ export class InstructorApp extends LitElement {
       this.send(cmd);
     }
     if (this.pageMode === 'simple') {
-      // 簡報期間先凍結,按「開始練習」才恢復
-      this.send(simpleCommand('freeze'));
+      // 簡報期間先凍結,按「開始練習」才恢復;reason scenarioLoad:講評的「凍結 N 次」不算這一次(第四十四輪;之前沒按過凍結也顯示「凍結 1 次」)
+      this.send(freezeCommand(SCENARIO_LOAD_FREEZE_REASON));
       this.simplePhase = 'briefing';
     }
   };
@@ -1761,6 +1762,7 @@ export class InstructorApp extends LitElement {
         unacknowledgedHighest: alerts.highestUnacknowledged,
         bnwasStage: s.bnwas?.stage ?? 0,
         frozen: s.flags?.frozen ?? false,
+        autoFreezeCause: s.flags?.autoFreezeCause ?? null,
         phase: s.scenario?.phase,
         faults: s.faults ?? [],
       },
@@ -1873,7 +1875,11 @@ export class InstructorApp extends LitElement {
         ${live && this.sourceMode === 'live' ? html`<span class="muted ws-url">${this.wsUrl}</span>` : nothing}
         ${live
           ? html`<div class="alarms">
-              ${flags.frozen && !inStrip ? html`<span class="caution">已凍結</span>` : nothing}
+              ${flags.frozen && !inStrip
+                ? flags.autoFreezeCause
+                  ? html`<span class="caution" data-auto-freeze=${flags.autoFreezeCause} title=${`${autoFreezeText(flags.autoFreezeCause)}:按【恢復】繼續`}>已凍結:${autoFreezeCauseLabel(flags.autoFreezeCause)}</span>`
+                  : html`<span class="caution">已凍結</span>`
+                : nothing}
               ${this.recStatus.state === 'recording' ? html`<span class="alarm rec-badge" title="畫面錄影中(上傳到核心 ${this.mediaUrl})">● 錄影中</span>` : nothing}
               ${flags.aground && !inStrip ? html`<span class="alarm">擱淺</span>` : nothing}
               ${flags.collision ? html`<span class="alarm">碰撞</span>` : nothing}

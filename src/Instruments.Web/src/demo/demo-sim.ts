@@ -19,6 +19,7 @@
 import { clamp, degToRad, knotsToMps, mpsToKnots, normalizeHeading, radToDeg, headingDifference } from '../lib/angles.js';
 import { getShipConfig, telegraphStep, type ShipDisplayConfig } from '../lib/ship-config.js';
 import { defaultState } from '../lib/state-parser.js';
+import { SCENARIO_LOAD_FREEZE_REASON } from '../lib/auto-freeze.js';
 import type { SimCommand } from '../types/command.js';
 import type { SimEvent, SimEventSource } from '../types/event.js';
 import type { TargetState } from '../types/target.js';
@@ -551,7 +552,8 @@ export class DemoSim {
       case 'freeze':
         if (!this.frozen) {
           this.emit('frozen', 'instructor');
-          this.freezes++;
+          // 與核心相同:簡化模式載入情境後自動送的凍結(reason scenarioLoad)不算帶領者按的凍結(第四十四輪)
+          if ((cmd.args as { reason?: unknown } | undefined)?.reason !== SCENARIO_LOAD_FREEZE_REASON) this.freezes++;
         }
         this.frozen = true;
         break;

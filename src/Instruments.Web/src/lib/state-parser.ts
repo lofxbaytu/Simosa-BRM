@@ -273,6 +273,10 @@ export function parseState(input: unknown, previous?: OwnShipState): ParseResult
       if (typeof v === 'boolean') flags[key] = v;
       else if (v !== undefined) issues.push(`flags.${key}`);
     }
+    // 自動凍結的原因(第四十四輪;選填字串)
+    const cause = f['autoFreezeCause'];
+    if (typeof cause === 'string' && cause.trim() !== '') flags.autoFreezeCause = cause;
+    else if (cause !== undefined && cause !== null) issues.push('flags.autoFreezeCause');
   }
   state.flags = flags;
 

@@ -32,6 +32,8 @@ public sealed class HostOptions
     public double? TimeScale { get; set; }
     /// <summary>模擬秒數到達後自動結束(0 = 不限)</summary>
     public double Duration { get; set; }
+    /// <summary>擱淺 / 碰撞自動凍結(預設開;--no-auto-freeze 關;寫進紀錄標頭 autoFreeze;第四十四輪,EngineOptions.AutoFreeze)</summary>
+    public bool AutoFreeze { get; set; } = true;
     /// <summary>動力學模型:mmg(預設,讀 data/ships/&lt;ID&gt;/coefficients.&lt;loading&gt;.json)或 placeholder(Nomoto 暫代)</summary>
     public string Dynamics { get; set; } = "mmg";
     /// <summary>公司程序參數集(預設 data/parameters/company-procedures.yaml;情境 assessment.parameterSet 可指定)</summary>
@@ -82,7 +84,9 @@ public sealed class HostOptions
           --no-radar                  重播時不嘗試連線雷達服務
           --port 8765                 WebSocket 埠(ws://0.0.0.0:8765)
           --timescale 1               初始時間倍率(0.1–10)
-          --duration <秒>             模擬時間到達後自動結束(煙霧測試用)
+          --duration <秒>             模擬時間到達後自動結束(煙霧測試用;擱淺 / 碰撞自動凍結或練習結束後模擬時間不再前進,要停用 Ctrl+C 或停止檔)
+          --no-auto-freeze            不做擱淺 / 碰撞自動凍結(預設開:擱淺、與目標船碰撞、碰觸碼頭時模擬自動凍結,教官站按恢復繼續;
+                                      紀錄標頭寫 autoFreeze,--replay 依標頭,舊紀錄 = 關)
           --stop-file <路徑>          停止檔(預設 build/run/simcore.stop;須在專案資料夾內):每秒檢查,存在即刪除並如同 Ctrl+C 正常結束
                                       (寫完紀錄 footer);tools/launch/stop-all.* 以此在 Windows 上優雅停止。--no-stop-file 關閉
           --dynamics mmg|placeholder  動力學模型(預設 mmg:MMG 完整模型,係數 data/ships/<ID>/coefficients.<loading>.json)
@@ -131,6 +135,7 @@ public sealed class HostOptions
                 case "--port": o.Port = int.Parse(Next()); break;
                 case "--timescale": o.TimeScale = double.Parse(Next(), System.Globalization.CultureInfo.InvariantCulture); break;
                 case "--duration": o.Duration = double.Parse(Next(), System.Globalization.CultureInfo.InvariantCulture); break;
+                case "--no-auto-freeze": o.AutoFreeze = false; break;
                 case "--stop-file": o.StopFile = Next(); break;
                 case "--no-stop-file": o.EnableStopFile = false; break;
                 case "--media-port": o.MediaPort = int.Parse(Next()); break;

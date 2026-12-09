@@ -1566,3 +1566,26 @@ assessment:
 - 指紋不同(例如 Windows 錄、Linux 重播):完整性與事件序列一致而只有狀態雜湊不同時,結果行是「完整性與事件序列一致;狀態雜湊不同 —— 預期(錄製的電腦與本機的數學函式不同)」,**結束碼 0**;
   評估摘要以相對容差 1e-9 比(主控台寫明)。完整性或事件序列不一致時結束碼 1,並註明「指紋不同;可能是數學函式的差異造成,也可能不是」—— 這時無法分辨是數學函式的差異放大成不同的事件,還是上面幾段那種版本差異。
 - `--rescore` 的行為不變。紀錄檔本身與重播檢視(讀紀錄裡的 state 行,不重新模擬)不受指紋影響。
+
+**擱淺 / 碰撞自動凍結(第四十四輪,2026-12-09;使用者選定)**:規劃書第 6 章教官站「擱淺/碰撞自動凍結」、評估者指引 4.2「安全凍結」。
+- 觸發:`grounding` 事件(UKC 由正轉 ≤ 0 的那一步)、`collision` 交通事件(與目標船外形相交;`TrafficManager` 每個練習只發一次)、`quayContact` 事件(船身硬碰碼頭的上升緣)。
+  `fenderContact`(靠上碰墊)不觸發。
+- 時機:在觸發的那一步**結束時**(`ApplyPendingAutoFreeze`,在 `UpdateHash` 之前)設 `Frozen = true` 並發 `frozen` 事件:`source = engine`、`message = "autoFreeze"`、
+  `data = { reason: "autoFreeze", cause, ukc_m | targetId | berthId }`。那一步的物理照常算完;之後的 `Step()` 只處理指令。同一步裡練習已結束(時間表 `endExercise`
+  在同一個 tick)或已經凍結時,不發自動凍結(結束優先)。同一步有兩個原因時取第一個。
+- 狀態:`flags.autoFreezeCause`(`grounding` / `collision` / `quayContact`)只在因此凍結時有;`resume`、倒帶(`restore`)、`endExercise` 清除。
+  `aground` 不因恢復而清除,所以恢復後船還在淺處不會再凍結;倒帶到擱淺之前再擱淺,才會再凍結一次。
+- 開關:`EngineOptions.AutoFreeze` 程式庫預設**關**(單元測試、校正、批次、`--self-check` 的行為不變);`SimCore.Host` 預設**開**,`--no-auto-freeze` 關。
+  偏離原規劃「SimOptions 預設開」:程式庫預設關才不會讓既有的測試與工具在擱淺後停住(`TestData.RunTo` 等迴圈以模擬時間為終點)。
+- 紀錄:標頭 `autoFreeze: true`(關的時候不寫;舊紀錄沒有這一欄 = 關,和錄製時一致)。`Replayer` 依標頭開關;開關與錄製時不同時,重播在凍結的 tick 停住並以 Warning 中止
+  (既有的「紀錄在 tick N 凍結但後續事件要求 tick M」)。`Frozen` 不在狀態雜湊裡,自動凍結也不改物理(指令帶 tick),所以紀錄夾具不必重錄(夾具裡沒有擱淺、碰撞、碰觸碼頭)。
+- 評估:`general.freezes` 只算帶領者按的凍結(`freeze` 指令、`timeScale ≤ 0`);不算核心的自動凍結(`source = engine` 且 `message = autoFreeze`),
+  也不算簡化教官模式載入情境後自動送的凍結(`freeze { reason: "scenarioLoad" }`,`MetricsCollector.ScenarioLoadFreezeReason`)。自動凍結另計 `general.autoFreezes`
+  與 `general.autoFreezeCauses`(例如 `{ "grounding": 1 }`;沒有時不輸出)。舊紀錄 `--rescore`:舊版的載入凍結沒有 reason,照舊計入。
+- 時間表有 `groundingEnd`(`when: event grounding`、`delay_s: 2`、`endExercise`)的情境(E06、E06b、E10、E12、E13、E14、E16、E17、E17b、E18、E18b、E20 ×2、E21):
+  擱淺時先自動凍結;凍結期間模擬時間不走,按恢復後約 2 秒練習結束。
+- `--duration`:以模擬時間為終點,自動凍結或練習結束後模擬時間不再前進,所以不會到;批次執行要不停住就加 `--no-auto-freeze`。
+- Python 參考實作(`mmg.py`)沒有情境、時間表與評估,不需要對應(擱淺時 Python 讓船停住,與 C# 不同,既有差異)。
+- 網頁:教官站頂列「已凍結:擱淺」(徽章與頁首)、事件「自動凍結:擱淺」、操作紀錄「自動凍結:碰撞」、講評「凍結 N 次 · 自動凍結 M 次(擱淺 1)」;
+  學員駕駛台時鐘方塊「凍結:碰觸碼頭」(原因是事故,不是故障名稱;學員端仍不顯示故障名稱)。共用文字在 `lib/auto-freeze.ts`。
+- 測試:`tests/SimCore.Tests/AutoFreezeTests.cs`(10 案)、`src/Instruments.Web/tests/auto-freeze.test.ts`、端對端 `02-instructor.spec.ts`「擱淺自動凍結」。

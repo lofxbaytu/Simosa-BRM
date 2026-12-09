@@ -738,7 +738,7 @@ test('操船台 1366×768、1536×864 與 1093×614(conning 條兩列 10 至 13 
         const label = `操船台 ${size.width}×${size.height} ${combo.name}`;
         // 各種狀態同時出現:感測器無效、凍結、擱淺、主機故障並 EFAS、艏側推不可用、最長的流場來源標示、99:59:59、西經
         expect(await page.evaluate(overrideConning, { patch: { ...none, ...CONNING_TWO_ROW_STATUSES, ...combo.extra }, config: { rudderMax_deg: 35 }, setHeading: 288 })).toBe(combo.cells);
-        await expect(page.locator('brm-clock .row.sim .value')).toHaveText('99:59:59 凍結');
+        await expect(page.locator('brm-clock .row.sim .value')).toHaveText('99:59:59 凍結:碰觸碼頭');
         await expect(page.locator('brm-clock .tile-title .zh')).toHaveText('時間與位置 GNSS 無效');
         await expect(page.locator('brm-current .tile-title .zh')).toHaveText('流(流場網格·流場表)');
         await expect(page.locator('brm-depth .rows .row').last()).toHaveText('吃水 F/A5.7 / 6.1');

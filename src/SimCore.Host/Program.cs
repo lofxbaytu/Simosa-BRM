@@ -226,7 +226,7 @@ if (options.Validate)
 }
 SimulationEngine engine;
 // 情境未給 startTimeUtc 時以實際時鐘代入並寫回情境(state.utc、紀錄標頭、NMEA 共用同一起點;ScenarioLoadRequested 的 LoadScenario 沿用 Options.Clock)
-try { engine = new SimulationEngine(ship, scenario, DynamicsFactory(options.Dynamics), new EngineOptions { Clock = TimeProvider.System }); }
+try { engine = new SimulationEngine(ship, scenario, DynamicsFactory(options.Dynamics), new EngineOptions { Clock = TimeProvider.System, AutoFreeze = options.AutoFreeze }); }
 catch (FileNotFoundException ex) when (options.Dynamics == "mmg")
 {
     Console.Error.WriteLine(ex.Message);

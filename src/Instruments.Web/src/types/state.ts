@@ -100,6 +100,11 @@ export interface StateFlags {
   frozen?: boolean;
   aground?: boolean;
   collision?: boolean;
+  /**
+   * 自動凍結的原因(grounding / collision / quayContact;只在目前的凍結是擱淺 / 碰撞自動凍結時有;第四十四輪,lib/auto-freeze.ts)。
+   * 恢復、結束練習、重設、倒帶後核心不再輸出。
+   */
+  autoFreezeCause?: string;
 }
 
 /** 情境執行狀態(state.schema.json scenario,設計文件第 5.1 節;皆選填,核心無時間表時可省略)。 */

@@ -114,7 +114,7 @@ public sealed class AssessmentEngine
         Faults.OnEvent(e);
         if (e.Kind == TrafficEventKinds.Collision) Encounters.OnCollision();
         if (e.Kind == SimEventKinds.Grounding) Metrics.OnGrounding();
-        if (e.Kind == SimEventKinds.Frozen) Metrics.OnFreeze();
+        if (e.Kind == SimEventKinds.Frozen) Metrics.OnFreeze(e);
         Metrics.OnAlertEvent(e);
         Metrics.OnRadarControl(e);
         if (Rules.Ended) return;

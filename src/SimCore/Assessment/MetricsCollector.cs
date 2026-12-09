@@ -10,7 +10,10 @@ public sealed class MetricsState
     public double DistanceM { get; set; }
     public double SumSogKn { get; set; }
     public double MaxSogKn { get; set; }
+    /// <summary>帶領者 / 教官按的凍結次數(freeze 指令、timeScale ≤ 0、時間表 freeze 動作;不含自動凍結與載入情境時的凍結,第四十四輪)</summary>
     public int Freezes { get; set; }
+    /// <summary>自動凍結各原因的次數(grounding / collision / quayContact;沒有自動凍結時 null,不寫出,舊快照格式不變;第四十四輪)</summary>
+    public Dictionary<string, int>? AutoFreezeCauses { get; set; }
     public double[] RudderBins { get; set; } = new double[5];
     public int HardOverCount { get; set; }
     public double HardOverTimeS { get; set; }
@@ -126,7 +129,27 @@ public sealed class MetricsCollector
         State.TelegraphSpans.Add(new TelegraphSpanState { Order = initialTelegraph.ToString(), FromTick = 0 });
     }
 
-    public void OnFreeze() => State.Freezes++;
+    /// <summary>
+    /// frozen 事件:reason(事件 message)為 <see cref="SimulationEngine.AutoFreezeReason"/> 時計入自動凍結(依 data.cause 分類),
+    /// 為 <see cref="ScenarioLoadFreezeReason"/>(簡化教官模式載入情境後自動送的凍結)時不計,其餘計入帶領者按的凍結次數(第四十四輪;
+    /// 原本一律計入,沒按過凍結也顯示「凍結 1 次」)。
+    /// </summary>
+    public void OnFreeze(SimEvent e)
+    {
+        if (e.Message == SimulationEngine.AutoFreezeReason && e.Source == SimEventSources.Engine)
+        {
+            var cause = e.Data is { ValueKind: System.Text.Json.JsonValueKind.Object } d && d.TryGetProperty("cause", out var c) && c.ValueKind == System.Text.Json.JsonValueKind.String
+                ? c.GetString() ?? "unknown" : "unknown";
+            State.AutoFreezeCauses ??= new Dictionary<string, int>();
+            State.AutoFreezeCauses[cause] = State.AutoFreezeCauses.TryGetValue(cause, out var n) ? n + 1 : 1;
+            return;
+        }
+        if (e.Message == ScenarioLoadFreezeReason) return;
+        State.Freezes++;
+    }
+
+    /// <summary>載入情境時自動送的凍結指令所帶的 reason(教官站簡化模式;講評的凍結次數不算)</summary>
+    public const string ScenarioLoadFreezeReason = "scenarioLoad";
 
     /// <summary>
     /// 警報/BNWAS 事件(引擎 source = engine):alertRaised 開一筆紀錄(每次成立一筆)、alertAcknowledged 填確認時間、
@@ -369,6 +392,8 @@ public sealed class MetricsCollector
     {
         DurationS = time,
         Freezes = State.Freezes,
+        AutoFreezes = State.AutoFreezeCauses is { Count: > 0 } ac ? ac.Values.Sum() : null,
+        AutoFreezeCauses = State.AutoFreezeCauses is { Count: > 0 } ac2 ? new Dictionary<string, int>(ac2) : null,
         DistanceNm = State.DistanceM / Units.MetresPerNauticalMile,
         AvgSogKn = State.Samples > 0 ? State.SumSogKn / State.Samples : 0.0,
         MaxSogKn = State.MaxSogKn,

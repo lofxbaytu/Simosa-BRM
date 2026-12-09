@@ -239,7 +239,8 @@ http.sys 的行為、`FileShare` 的共用模式、三種失敗是否不再出�
     突變確認(第四十三輪):把「錨已抓住(教官確認)」改一個字、把 E21 小節標題的代號拿掉、把「E14、E17、E17b」改成「E14、E17」,三種各自失敗,還原後通過;
   - 第 10.1 節必須解釋簡報上會出現、但 `ROLE_LABEL` / `PLAYED_BY_LABEL` 沒有中文標籤的角色代碼,以及情境檔用到的階段代碼;
   - 第 5.1 節的主機起動空氣次數照 `data/ships/*/particulars.json` 的 `engine.maxConsecutiveStarts`:有值的船寫那個數,沒有值的船(目前 No.2)要寫明「假設值」。
-  - 第 4.4 節「沒按凍結也是凍結 1 次」的前提:`instructor-app.ts` 簡化模式載入後送凍結指令;程式不再自動凍結時失敗。
+  - 第 4.4 節「按過一次寫凍結 1 次」(載入的凍結不算)的前提(第四十四輪):`instructor-app.ts` 簡化模式載入後送的凍結帶 `reason: scenarioLoad`(`lib/auto-freeze.ts` 的 `SCENARIO_LOAD_FREEZE_REASON`),
+    核心 `MetricsCollector.ScenarioLoadFreezeReason` 不計;兩邊的字不一致、或手冊不再寫擱淺自動凍結時失敗。
   - 第 1 節與第 4.5 節寫【結束練習】位置的句子必須是「左下角」(位置由端到端量測,見上);第 6 章的磁碟用量數字(20 GB 建議值、350 MB、60 MB)要在
     (只是釘住第四十二輪的量測,數字重量時一起改)。
 - 其他:章節 0–11 依序都在;「適用軟體版本」格式與 `VERSION` 相同且不晚於它;記事本可讀(不用圖片語法、HTML 標籤;表格最多 3 欄,儲存格約 20 個全形字);

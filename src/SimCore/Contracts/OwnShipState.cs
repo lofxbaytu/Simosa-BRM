@@ -305,4 +305,11 @@ public sealed record StateFlags
     [JsonPropertyName("frozen")] public bool Frozen { get; init; }
     [JsonPropertyName("aground")] public bool Aground { get; init; }
     [JsonPropertyName("collision")] public bool Collision { get; init; }
+    /// <summary>
+    /// 自動凍結的原因(<c>grounding</c> / <c>collision</c> / <c>quayContact</c>;只在目前的凍結是擱淺 / 碰撞自動凍結時輸出,其餘省略;第四十四輪)。
+    /// 教官站與學員駕駛台在凍結標示旁顯示原因短字。
+    /// </summary>
+    [JsonPropertyName("autoFreezeCause")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AutoFreezeCause { get; init; }
 }

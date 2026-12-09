@@ -284,6 +284,15 @@
         "collision": {
           "type": "boolean",
           "description": "自船與任一目標船外形曾相交"
+        },
+        "autoFreezeCause": {
+          "type": "string",
+          "enum": [
+            "grounding",
+            "collision",
+            "quayContact"
+          ],
+          "description": "目前的凍結是核心自動凍結時的原因(第四十四輪;規劃書第 6 章教官站「擱淺/碰撞自動凍結」):grounding 擱淺、collision 與目標船碰撞、quayContact 船身硬碰碼頭(碰墊接觸不算)。只有 Host 開啟自動凍結(預設開,--no-auto-freeze 關)且目前因此凍結時才有;恢復、倒帶、結束練習後消失。凍結本身仍看 frozen"
         }
       }
     },

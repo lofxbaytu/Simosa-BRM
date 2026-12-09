@@ -40,6 +40,11 @@ export function simpleCommand(type: 'freeze' | 'resume' | 'reset' | 'snapshot'):
   return { type };
 }
 
+/** freeze 指令;reason 寫進 frozen 事件(例如 'scenarioLoad':講評的凍結次數不算;lib/auto-freeze.ts) */
+export function freezeCommand(reason?: string): SimCommand {
+  return reason ? { type: 'freeze', args: { reason } } : { type: 'freeze' };
+}
+
 export function timeScaleCommand(scale: number): SimCommand {
   return { type: 'timeScale', value: clamp(scale, 0, 10) };
 }

@@ -8,6 +8,7 @@
 
 import type { AlertPriority } from '../types/alerts.js';
 import { ALERT_PRIORITY_LABEL } from './alerts.js';
+import { autoFreezeCauseLabel, autoFreezeText } from './auto-freeze.js';
 
 /** 徽章種類(依重要性排序;也是 data-strip-badge 的值) */
 export type StripBadgeKey = 'aground' | 'alerts' | 'bnwas' | 'frozen' | 'phase' | 'faults';
@@ -40,6 +41,8 @@ export interface StripStatus {
   /** BNWAS 階段(0 = 未作動) */
   bnwasStage: number;
   frozen: boolean;
+  /** 自動凍結的原因(state.flags.autoFreezeCause;第四十四輪):有的時候徽章寫「已凍結:擱淺」,放不下時改用短字「已凍結」 */
+  autoFreezeCause?: string | null;
   /** 情境階段(normal 或沒有時不顯示) */
   phase: string | undefined;
   /** 現行故障 id(state.faults) */
@@ -70,7 +73,12 @@ export function stripBadges(st: StripStatus, faultLabel: (id: string) => string 
     out.push({ key: 'alerts', text: `警報未確認 ${st.unacknowledged}`, tone, detail: [detail], pinned: true });
   }
   if (st.bnwasStage >= 1) out.push({ key: 'bnwas', text: `BNWAS ${st.bnwasStage}`, tone: st.bnwasStage >= 2 ? 'alarm' : 'caution', detail: [`BNWAS 第 ${st.bnwasStage} 階段`], pinned: false });
-  if (st.frozen) out.push({ key: 'frozen', text: '已凍結', tone: 'caution', detail: ['已凍結(模擬暫停)'], pinned: false });
+  if (st.frozen) {
+    const cause = autoFreezeCauseLabel(st.autoFreezeCause);
+    if (cause) {
+      out.push({ key: 'frozen', text: `已凍結:${cause}`, shortText: '已凍結', tone: 'caution', detail: ['已凍結(模擬暫停)', `${autoFreezeText(st.autoFreezeCause)}:按【恢復】繼續`], pinned: false });
+    } else out.push({ key: 'frozen', text: '已凍結', tone: 'caution', detail: ['已凍結(模擬暫停)'], pinned: false });
+  }
   // 階段:emergency 紅底、其他非 normal 的階段橘框(與頁首原本的規則相同)
   if (st.phase && st.phase !== 'normal') out.push({ key: 'phase', text: `階段 ${st.phase}`, tone: st.phase === 'emergency' ? 'alarm' : 'warning', detail: [`情境階段 ${st.phase}`], pinned: false });
   const faults = [...new Set(st.faults.filter((f) => typeof f === 'string' && f.trim() !== ''))];

@@ -203,7 +203,8 @@ public static class Replayer
         }
         else if (Assessment.ManoeuvreTracker.IsReferenced(scenario))
             notes?.Add($"紀錄標頭無試俥目標值(舊紀錄):改讀目前 {Assessment.ManoeuvreTargets.RelativePathFor(ship.Id)},目標值若已更新,摘要的操縱比較可能與紀錄不同");
-        var engine = new SimulationEngine(ship, scenario, dynamicsFactory, new EngineOptions { Dt = rec.Header.Dt, ManoeuvreTargets = headerTargets });
+        // 自動凍結依標頭(舊紀錄沒有 autoFreeze = 關;第四十四輪)
+        var engine = new SimulationEngine(ship, scenario, dynamicsFactory, new EngineOptions { Dt = rec.Header.Dt, ManoeuvreTargets = headerTargets, AutoFreeze = rec.Header.AutoFreeze == true });
         if (rescore is not null || rescoreTargets)
         {
             Scenario.Scenario rescored;

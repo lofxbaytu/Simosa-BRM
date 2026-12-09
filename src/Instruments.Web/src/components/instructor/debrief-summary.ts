@@ -16,11 +16,25 @@ import { ACK_KIND_LABEL, ROLE_LABEL } from '../../lib/sim-event.js';
 import type { RequiredCountdown } from './timeline-panel.js';
 import { ALERT_PRIORITY_LABEL, ALERT_TEXT } from '../../lib/alerts.js';
 import type { AlertPriority } from '../../types/alerts.js';
-import type { SummaryAlerts, SummaryRadar } from '../../lib/assessment.js';
+import type { SummaryAlerts, SummaryGeneral, SummaryRadar } from '../../lib/assessment.js';
+import { autoFreezeSummaryText } from '../../lib/auto-freeze.js';
 
 function fix(v: number | undefined, digits = 1, unit = ''): string {
   if (v === undefined) return '--';
   return `${v.toFixed(digits)}${unit ? ` ${unit}` : ''}`;
+}
+
+/**
+ * 「練習時間」列的補充:帶領者按的凍結次數與自動凍結(第四十四輪:freezes 只算帶領者按的,自動凍結另列「自動凍結 M 次(擱淺 1)」);
+ * 舊摘要 / 示範的凍結秒數照舊。
+ */
+export function freezeNote(g: SummaryGeneral): string {
+  const parts: string[] = [];
+  if (g.freezes) parts.push(`凍結 ${g.freezes} 次`);
+  else if (g.frozen_s) parts.push(`凍結 ${shortTime(g.frozen_s)}`);
+  const auto = autoFreezeSummaryText(g.autoFreezes, g.autoFreezeCauses);
+  if (auto) parts.push(auto);
+  return parts.join(' · ');
 }
 
 function secs(v: number | undefined): string {
@@ -335,7 +349,7 @@ export class DebriefSummaryView extends LitElement {
       <div class="section"><span>總覽</span></div>
       <table role="table" aria-label="核心講評摘要">
         <tbody>
-          ${this.row('練習時間', secs(g.duration_s), g.freezes ? `凍結 ${g.freezes} 次` : g.frozen_s ? `凍結 ${shortTime(g.frozen_s)}` : '')}
+          ${this.row('練習時間', secs(g.duration_s), freezeNote(g))}
           ${this.row('航程', fix(g.distance_nm, 2, 'nm'))}
           ${this.row('平均速度(對地)', fix(g.avgSog_kn, 1, 'kn'), `最大 ${fix(g.maxSog_kn, 1, 'kn')}`)}
           ${ca.targets.length > 0 || ca.minCpa_nm !== undefined ? this.row('最小 CPA', fix(ca.minCpa_nm, 2, 'nm'), `會遇 ${ca.encounters ?? ca.targets.length} · 碰撞 ${ca.collisions ?? 0}`, (ca.collisions ?? 0) > 0 ? 'alarm' : '') : nothing}

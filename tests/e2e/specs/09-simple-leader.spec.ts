@@ -5,10 +5,12 @@
 //  - E13:離碼頭還遠時【全部帶纜】→ 搆不到的纜被核心拒絕(繫船柱超出纜長),面板寫出每一條被拒的纜與原因、其餘已繫;「繫纜完成(教官)」→ 核心結束練習,
 //    按兩次【結束練習】進講評(手冊第 4.4 節「情境自己結束時」);
 //  - E01:執行中沒有帶領者項目、沒有纜繩與錨面板(畫面維持簡單);
+//  - E01 擱淺自動凍結(第四十四輪;手冊第 4.4 節「擱淺、碰撞、硬性失敗」):核心自動凍結、模擬時間停住,頂列「已凍結:擱淺」、學員駕駛台時鐘方塊「凍結:擱淺」;
+//    按【恢復】接著走、不再凍結;講評只寫「自動凍結 1 次(擱淺 1)」,沒有按過的「凍結 N 次」不寫(載入的凍結不算);
 //  - E20 / E13 區塊最多時(1093×614、1280×720、1366×768):凍結 / 結束、BRM 標記五鈕、VHF PTT 都在視窗內沒被蓋住(SIMPLE_RUN_LAYOUT)。
 // 每個案例結束時重新載入 E05 並確認核心在執行中(結束練習後核心停在已結束)。
 import type { Page } from '@playwright/test';
-import { instructorUrl, type E2eEnv } from '../support/env.ts';
+import { bridgeUrl, instructorUrl, type E2eEnv } from '../support/env.ts';
 import { ensureRunning, expect, scenarioPath, test } from '../support/fixtures.ts';
 import { SIMPLE_RUN_LAYOUT, layoutFailures, probeLayout } from '../support/layout.ts';
 import { PageErrors, waitConnected } from '../support/pages.ts';
@@ -204,3 +206,61 @@ for (const id of ['E20_comprehensive_assessment_kaohsiung', 'E13_tug_berthing_ma
     }
   });
 }
+
+test('E01 簡化模式擱淺自動凍結:頂列「已凍結:擱淺」、學員時鐘方塊「凍結:擱淺」、模擬時間停住;【恢復】接著走;講評「自動凍結 1 次(擱淺 1)」', async ({ page, env, core }) => {
+  const errors = new PageErrors(page);
+  const bridge = await page.context().newPage();
+  const bridgeErrors = new PageErrors(bridge);
+  try {
+    await bridge.setViewportSize({ width: 1366, height: 768 });
+    await bridge.goto(bridgeUrl(env, { vhf: false }));
+    await waitConnected(bridge);
+    await startSimple(page, env, core, 'E01_baseline', { vhf: false });
+    const autoFrozen = core.waitFor(
+      (f) => f['type'] === 'event' && (f['event'] as { kind?: string; message?: string } | undefined)?.kind === 'frozen' && (f['event'] as { message?: string }).message === 'autoFreeze',
+      15_000,
+      '核心的自動凍結事件',
+    );
+    core.send({ type: 'setEnvironment', args: { waterDepth: 2 } });
+    const ev = (await autoFrozen)['event'] as { source?: string; data?: { cause?: string } };
+    expect({ source: ev.source, cause: ev.data?.cause }, '自動凍結事件').toEqual({ source: 'engine', cause: 'grounding' });
+    const st = await core.waitState((s) => s.flags?.frozen === true && (s.flags as { autoFreezeCause?: string }).autoFreezeCause === 'grounding', 10_000, '狀態幀的自動凍結原因');
+    expect((st.flags as { aground?: boolean }).aground, '擱淺').toBe(true);
+    // 模擬時間停住(凍結期間核心照常推狀態幀)
+    await page.waitForTimeout(1500);
+    expect((await core.nextState()).t, '自動凍結後模擬時間不走').toBe(st.t);
+    // 教官站頂列(1366×768 放得下,直接顯示原因)與【恢復】
+    const strip = page.locator('.stage.running .strip');
+    await expect(strip.locator('[data-strip-badge="frozen"]')).toHaveText('已凍結:擱淺');
+    await expect(strip.locator('[data-strip-badge="frozen"]')).toHaveAttribute('title', /擱淺,自動凍結:按【恢復】繼續/);
+    await expect(strip.locator('[data-strip-badge="aground"]')).toBeVisible();
+    const freeze = page.locator('.stage.running .actions button.freeze');
+    await expect(freeze).toHaveText('恢復');
+    // 學員駕駛台:時鐘方塊寫原因(事故,不是故障名稱)
+    const clockLabel = bridge.locator('brm-clock .row.sim .label.caution');
+    await expect(clockLabel).toHaveText('凍結:擱淺');
+    await expect(clockLabel).toHaveAttribute('title', '擱淺,自動凍結');
+    // 【恢復】:模擬接著走,船仍在淺處但不再自動凍結;原因從狀態幀與畫面消失
+    await freeze.click();
+    const resumed = await core.waitState((s) => s.flags?.frozen === false, 10_000, '按恢復');
+    expect((resumed.flags as { autoFreezeCause?: string }).autoFreezeCause, '恢復後沒有自動凍結原因').toBeUndefined();
+    await core.waitState((s) => s.t >= resumed.t + 2, 15_000, '恢復後模擬 2 s');
+    const later = await core.nextState();
+    expect({ frozen: later.flags?.frozen, aground: (later.flags as { aground?: boolean }).aground }, '恢復後仍擱淺、不再凍結').toEqual({ frozen: false, aground: true });
+    await expect(strip.locator('[data-strip-badge="frozen"]')).toHaveCount(0);
+    await expect(bridge.locator('brm-clock .row.sim .label.caution')).toHaveCount(0);
+    // 結束練習 → 講評:帶領者沒按過【凍結】(載入的凍結不算),只寫自動凍結
+    const end = page.locator('.stage.running .actions button.end');
+    await end.click();
+    await end.click();
+    await expect(page.locator('.stage.ended')).toBeVisible({ timeout: 15_000 });
+    const summary = page.locator('.stage.ended brm-debrief-summary');
+    await expect(summary.getByText('自動凍結 1 次(擱淺 1)')).toBeVisible({ timeout: 15_000 });
+    expect(await summary.evaluate((e) => (e.shadowRoot?.textContent ?? '').replace(/自動凍結 \d+ 次/g, '')), '講評沒有「凍結 N 次」').not.toMatch(/凍結 \d+ 次/);
+    errors.expectNone();
+    bridgeErrors.expectNone();
+  } finally {
+    await bridge.close().catch(() => undefined);
+    await restoreDefault(page, core);
+  }
+});

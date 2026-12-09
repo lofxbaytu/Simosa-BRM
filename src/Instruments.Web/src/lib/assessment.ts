@@ -242,6 +242,10 @@ export interface SummaryGeneral {
   freezes?: number;
   /** 舊版/示範摘要的凍結秒數(核心不輸出) */
   frozen_s?: number;
+  /** 擱淺 / 碰撞自動凍結的次數(核心 2026.12.44 起;沒有時省略)。freezes 只算帶領者按的凍結 */
+  autoFreezes?: number;
+  /** 自動凍結各原因的次數(grounding / collision / quayContact) */
+  autoFreezeCauses?: Record<string, number>;
   distance_nm?: number;
   avgSog_kn?: number;
   maxSog_kn?: number;
@@ -464,6 +468,17 @@ export interface AssessmentSummary {
   raw: Record<string, unknown>;
 }
 
+/** general.autoFreezeCauses:物件內的數值項(沒有或不是物件時不加欄位) */
+function autoFreezeCausesOf(v: unknown): { autoFreezeCauses?: Record<string, number> } {
+  if (!isRecord(v)) return {};
+  const out: Record<string, number> = {};
+  for (const [k, n] of Object.entries(v)) {
+    const x = num(n);
+    if (x !== undefined) out[k] = x;
+  }
+  return Object.keys(out).length > 0 ? { autoFreezeCauses: out } : {};
+}
+
 function pickNums<K extends string>(src: Record<string, unknown>, keys: readonly K[]): { [P in K]?: number } {
   const out: { [P in K]?: number } = {};
   for (const k of keys) {
@@ -595,7 +610,7 @@ export function parseAssessmentSummary(raw: unknown): AssessmentSummary | null {
     advisory: raw['advisory'] !== false,
     final: raw['final'] === true,
     phases: (Array.isArray(raw['phases']) ? raw['phases'] : []).filter(isRecord).map((p) => ({ phase: str(p['phase']) || 'normal', from_s: num(p['from_s']) ?? 0, to_s: num(p['to_s']) ?? 0 })),
-    general: pickNums(gen, ['duration_s', 'freezes', 'frozen_s', 'distance_nm', 'avgSog_kn', 'maxSog_kn']),
+    general: { ...pickNums(gen, ['duration_s', 'freezes', 'frozen_s', 'autoFreezes', 'distance_nm', 'avgSog_kn', 'maxSog_kn']), ...autoFreezeCausesOf(gen['autoFreezeCauses']) },
     collisionAvoidance: { ...pickNums(ca, ['minCpa_nm', 'encounters', 'collisions']), targets },
     track,
     ukc: { ...pickNums(ukc, ['min_m', 'minAt_s', 'minSquat_m', 'timeBelowLimit_s', 'excursions', 'groundings', 'limit_m']) },

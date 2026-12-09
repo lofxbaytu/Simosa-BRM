@@ -6,6 +6,7 @@
 import type { OwnShipState, SteeringStatus } from '../types/state.js';
 import { formatRudder, formatThruster } from './format.js';
 import { STEERING_MODE_LABEL } from './sim-event.js';
+import { autoFreezeCauseLabel } from './auto-freeze.js';
 
 export type OperationKind =
   | 'rudder'
@@ -184,7 +185,8 @@ export class OperationLogDeriver {
     // 凍結/恢復
     const fz = s.flags?.frozen ?? false;
     const pfz = p.flags?.frozen ?? false;
-    if (fz !== pfz) add(fz ? 'freeze' : 'resume', fz ? '凍結' : '恢復');
+    // 自動凍結(第四十四輪;state.flags.autoFreezeCause):「自動凍結:擱淺」,不是帶領者按的
+    if (fz !== pfz) add(fz ? 'freeze' : 'resume', fz ? (s.flags?.autoFreezeCause ? `自動凍結:${autoFreezeCauseLabel(s.flags.autoFreezeCause)}` : '凍結') : '恢復');
 
     // 故障
     const faults = s.faults ?? [];

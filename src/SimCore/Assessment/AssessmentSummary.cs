@@ -58,6 +58,13 @@ public sealed record SummaryGeneral
     [JsonPropertyName("duration_s")] public required double DurationS { get; init; }
     /// <summary>凍結次數(凍結期間模擬時間不前進,故不以秒計;情境引擎設計偏離備註)</summary>
     [JsonPropertyName("freezes")] public required int Freezes { get; init; }
+    /// <summary>
+    /// 擱淺 / 碰撞自動凍結的次數(沒有時省略;<see cref="Engine.EngineOptions.AutoFreeze"/>)。<see cref="Freezes"/> 只算帶領者 / 教官按的凍結,
+    /// 不含自動凍結與載入情境時的凍結(第四十四輪;之前的紀錄重播出來的 freezes 照舊)。
+    /// </summary>
+    [JsonPropertyName("autoFreezes")] public int? AutoFreezes { get; init; }
+    /// <summary>自動凍結各原因的次數(grounding / collision / quayContact;沒有時省略)</summary>
+    [JsonPropertyName("autoFreezeCauses")] public IReadOnlyDictionary<string, int>? AutoFreezeCauses { get; init; }
     [JsonPropertyName("distance_nm")] public required double DistanceNm { get; init; }
     [JsonPropertyName("avgSog_kn")] public required double AvgSogKn { get; init; }
     [JsonPropertyName("maxSog_kn")] public required double MaxSogKn { get; init; }

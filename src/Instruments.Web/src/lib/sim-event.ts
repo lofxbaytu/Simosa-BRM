@@ -6,6 +6,7 @@
 import type { FenderContactMerge, SimEvent, SimEventKind, SimEventSource, VoiceScriptData } from '../types/event.js';
 import { formatHeading } from './format.js';
 import { alertEventLabel, alertEventSeverity } from './alerts.js';
+import { AUTO_FREEZE_REASON, SCENARIO_LOAD_FREEZE_REASON, autoFreezeCauseLabel } from './auto-freeze.js';
 import { FENDER_MERGE_DETAIL_WINDOW_S, FENDER_MERGE_GAP_S, FENDER_MERGE_MAX_COUNT, FenderContactRun, fenderIdOf, isMergeableContact, type EventMergeOptions } from './event-merge.js';
 import { ANCHOR_SIDE_LABEL, EXTERNAL_COMMAND_EVENT_KINDS, EXTERNAL_REJECT_REASON_LABEL, externalEventLabel, externalEventSeverity } from './external-forces.js';
 
@@ -412,8 +413,13 @@ export function eventLabel(e: SimEvent, formatTime?: (seconds: number) => string
       return `${ds(e, 'to') === 'all' ? '訊息(全體)' : '訊息'}:${ds(e, 'text') || e.message || ''}`;
     case 'phaseChanged':
       return `階段 ${ds(e, 'from') || '?'} → ${ds(e, 'to') || e.phase || '?'}`;
-    case 'frozen':
+    case 'frozen': {
+      // 自動凍結(第四十四輪):「自動凍結:擱淺」;載入情境時的凍結:「凍結:載入情境」
+      const reason = ds(e, 'reason') || e.message || '';
+      if (reason === AUTO_FREEZE_REASON) return `自動凍結${ds(e, 'cause') ? `:${autoFreezeCauseLabel(ds(e, 'cause'))}` : ''}`;
+      if (reason === SCENARIO_LOAD_FREEZE_REASON) return '凍結:載入情境';
       return `凍結${ds(e, 'reason') ? `:${ds(e, 'reason')}` : ''}`;
+    }
     case 'resumed':
       return '恢復';
     case 'autopilotOverride':

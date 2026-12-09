@@ -264,7 +264,7 @@ export class ConningBar extends LitElement {
         <brm-current .set=${s.current.set} .drift=${s.current.drift} .heading=${s.heading} .source=${s.currentSource}></brm-current>
         ${withSea ? html`<brm-sea .waves=${s.waves} .interaction=${s.shipInteraction} .motion=${s.waveMotion} .heading=${s.heading}></brm-sea>` : ''}
         ${withRoll ? html`<brm-inclinometer .roll=${s.roll}></brm-inclinometer>` : ''}
-        <brm-clock .simTime=${s.t} .tick=${s.tick} .lat=${s.pos.lat} .lon=${s.pos.lon} .frozen=${s.flags?.frozen ?? false} .posInvalid=${sen ? !sen.positionValid : false}></brm-clock>
+        <brm-clock .simTime=${s.t} .tick=${s.tick} .lat=${s.pos.lat} .lon=${s.pos.lon} .frozen=${s.flags?.frozen ?? false} .autoFreezeCause=${s.flags?.autoFreezeCause ?? null} .posInvalid=${sen ? !sen.positionValid : false}></brm-clock>
         ${withRoute ? html`<brm-route .route=${s.route} .visibility=${s.visibility_nm}></brm-route>` : ''}
       </div>
     `;

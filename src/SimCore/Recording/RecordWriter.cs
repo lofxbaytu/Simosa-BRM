@@ -67,6 +67,7 @@ public sealed class RecordWriter : IDisposable
             RestHoursConfirmation = session?.RestHoursConfirmation,
             Course = session?.Course,
             MathFingerprint = mathFingerprint ?? Platform.MathFingerprint.Short,
+            AutoFreeze = engine.Options.AutoFreeze ? true : null,
         });
 
         engine.CommandApplied += OnCommand;

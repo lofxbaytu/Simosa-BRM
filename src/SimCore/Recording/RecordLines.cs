@@ -65,6 +65,11 @@ public sealed record RecordHeader
     /// <c>--replay</c> 以它判讀狀態雜湊不同是否預期(錄製的電腦與本機的數學函式不同;docs/design/testing.md 2.1)。舊紀錄沒有這個欄位,照常讀取。
     /// </summary>
     [JsonPropertyName("mathFingerprint")] public string? MathFingerprint { get; init; }
+    /// <summary>
+    /// 錄製時擱淺 / 碰撞自動凍結是否開啟(<see cref="Engine.EngineOptions.AutoFreeze"/>;開啟時寫 true,關閉時省略;version 2 選填欄位,2026.12.44 起寫入)。
+    /// <c>--replay</c> 依它建立引擎;舊紀錄沒有這個欄位 = 關(重算與狀態雜湊與舊版相同)。
+    /// </summary>
+    [JsonPropertyName("autoFreeze")] public bool? AutoFreeze { get; init; }
 
     /// <summary>標頭內的參與者資訊(無 participants 與 restHoursConfirmation 時為 null)。</summary>
     [JsonIgnore] public RecordSessionInfo? SessionInfo => Participants is null && RestHoursConfirmation is null ? null

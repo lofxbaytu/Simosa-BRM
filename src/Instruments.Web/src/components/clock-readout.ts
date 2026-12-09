@@ -4,6 +4,7 @@ import { LitElement, html, css, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { conningTileStyles, tileStyles } from './shared.js';
 import { formatClock, formatLatitude, formatLongitude, formatSimTime } from '../lib/format.js';
+import { autoFreezeCauseLabel, autoFreezeText } from '../lib/auto-freeze.js';
 
 @customElement('brm-clock')
 export class ClockReadout extends LitElement {
@@ -69,6 +70,8 @@ export class ClockReadout extends LitElement {
   @property({ type: Number }) lat: number | undefined = undefined;
   @property({ type: Number }) lon: number | undefined = undefined;
   @property({ type: Boolean }) frozen = false;
+  /** 自動凍結的原因(state.flags.autoFreezeCause;第四十四輪):凍結標示寫「凍結:擱淺」 */
+  @property({ attribute: false }) autoFreezeCause: string | null = null;
   /** GNSS 無效(sensors.positionValid = false):位置為最後有效值 */
   @property({ type: Boolean }) posInvalid = false;
 
@@ -92,7 +95,7 @@ export class ClockReadout extends LitElement {
         <div class="tile-title"><span>TIME / POS</span><span class="zh">時間與位置${this.posInvalid ? html` <span class="alarm" title="GNSS 無效:顯示最後有效位置">GNSS 無效</span>` : nothing}</span></div>
         <div class="rows">
           <div class="row"><span class="label">時鐘</span><span class="value small">${formatClock(this.now)}</span></div>
-          <div class="row sim"><span class="label">模擬</span><span class="value small ${this.frozen ? 'caution' : ''}"><span class="nb">${formatSimTime(this.simTime)}</span>${this.frozen ? html` <span class="label caution">凍結</span>` : nothing}</span></div>
+          <div class="row sim"><span class="label">模擬</span><span class="value small ${this.frozen ? 'caution' : ''}"><span class="nb">${formatSimTime(this.simTime)}</span>${this.frozen ? html` <span class="label caution" data-auto-freeze=${this.autoFreezeCause ?? nothing} title=${this.autoFreezeCause ? autoFreezeText(this.autoFreezeCause) : nothing}>凍結${this.autoFreezeCause ? `:${autoFreezeCauseLabel(this.autoFreezeCause)}` : ''}</span>` : nothing}</span></div>
           <div class="row pos"><span class="label">LAT</span><span class="value small" style=${this.posInvalid ? 'opacity:0.45' : ''}>${formatLatitude(this.lat)}</span></div>
           <div class="row pos"><span class="label">LON</span><span class="value small" style=${this.posInvalid ? 'opacity:0.45' : ''}>${formatLongitude(this.lon)}</span></div>
         </div>

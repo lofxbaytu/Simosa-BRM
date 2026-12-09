@@ -41,6 +41,14 @@ public sealed class EngineOptions
     /// null(預設;單元測試與重播)= 不以實際時鐘代入:情境無 startTimeUtc 時 state 省略 utc,使同一情境分別建立的引擎狀態 JSON 逐位元相同。
     /// </summary>
     public TimeProvider? Clock { get; init; }
+    /// <summary>
+    /// 擱淺 / 碰撞自動凍結(規劃書第 9 章教官站「擱淺/碰撞偵測與自動凍結」;評估者指引 4.2「安全凍結」;第四十四輪):
+    /// 同一步內發生擱淺(<c>grounding</c>)、與目標船碰撞(<c>collision</c>)或碼頭硬接觸(<c>quayContact</c>)的<b>轉態</b>時,步末凍結並發
+    /// <c>frozen</c> 事件(source = engine、reason = <c>autoFreeze</c>、data.cause)。只看轉態:恢復後仍在擱淺 / 接觸中不會再凍結。
+    /// 預設關:單元測試、校正與離線批次沒有人按【恢復】,維持舊行為;主控程序(SimCore.Host)現場練習預設開(<c>--no-auto-freeze</c> 關),
+    /// 並把這個值寫進紀錄標頭 <c>autoFreeze</c>;重播依標頭(舊紀錄沒有這個欄位 = 關,重算與狀態雜湊不變)。
+    /// </summary>
+    public bool AutoFreeze { get; init; }
 }
 
 /// <summary>
@@ -157,6 +165,14 @@ public sealed class SimulationEngine
     /// </summary>
     public DateTime? StartUtc { get; private set; }
     public bool Frozen { get; private set; }
+    /// <summary>
+    /// 目前的凍結是自動凍結時的原因(<c>grounding</c> / <c>collision</c> / <c>quayContact</c>;<see cref="EngineOptions.AutoFreeze"/>);
+    /// 其他情況(未凍結、帶領者按的凍結、練習已結束)為 null。恢復、結束練習、重設、還原快照時清除。state.flags.autoFreezeCause 輸出這個值;
+    /// 不進快照與雜湊(還原快照後的凍結一律視為一般凍結)。
+    /// </summary>
+    public string? AutoFreezeCause { get; private set; }
+    /// <summary>本步發生、步末要處理的自動凍結原因與事件資料(第一個轉態為準;只在 <see cref="Advance"/> 內設定與消耗)</summary>
+    private (string Cause, object Data)? _pendingAutoFreeze;
     public double TimeScale { get; private set; } = 1.0;
     public bool Aground { get; private set; }
     public StateVector Motion { get; private set; }
@@ -438,6 +454,8 @@ public sealed class SimulationEngine
         Environment.RefreshCurrent(Time, Motion.X, Motion.Y);
         Array.Clear(_hash);
         Frozen = false;
+        AutoFreezeCause = null;
+        _pendingAutoFreeze = null;
         TimeScale = Units.Clamp(sc.TimeScale <= 0 ? 1.0 : sc.TimeScale, 0.1, Options.MaxTimeScale);
         Aground = false;
         _faults.Clear();
@@ -821,6 +839,33 @@ public sealed class SimulationEngine
         _rescore?.OnEvent(stamped);
         TrafficEventRaised?.Invoke(this, stamped);
         EventRaised?.Invoke(this, stamped);
+        // 與目標船碰撞(TrafficManager 一次練習只發一次 collision;轉態)
+        if (stamped.Kind == TrafficEventKinds.Collision)
+            NoteAutoFreeze(TrafficEventKinds.Collision, new { reason = AutoFreezeReason, cause = TrafficEventKinds.Collision, targetId = stamped.TargetId });
+    }
+
+    /// <summary>自動凍結事件的 reason(frozen 事件的 message 與 data.reason;講評的「凍結次數」不算它,另計 general.autoFreezes)</summary>
+    public const string AutoFreezeReason = "autoFreeze";
+
+    /// <summary>記下本步的自動凍結原因(第一個為準);實際凍結在步末 <see cref="ApplyPendingAutoFreeze"/>。</summary>
+    private void NoteAutoFreeze(string cause, object data)
+    {
+        if (!Options.AutoFreeze || _pendingAutoFreeze is not null) return;
+        _pendingAutoFreeze = (cause, data);
+    }
+
+    /// <summary>
+    /// 步末套用自動凍結:練習未結束、目前未凍結時設 Frozen 並發 frozen 事件(觸發事件之後;同一步時間表結束練習時以結束為準,
+    /// 時間表 freeze 動作已凍結時不再重複發)。
+    /// </summary>
+    private void ApplyPendingAutoFreeze()
+    {
+        if (_pendingAutoFreeze is not { } p) return;
+        _pendingAutoFreeze = null;
+        if (Ended || Frozen) return;
+        Frozen = true;
+        AutoFreezeCause = p.Cause;
+        Raise(NewEvent(SimEventKinds.Frozen, SimEventSources.Engine, null, null, AutoFreezeReason, p.Data));
     }
 
     /// <summary>自船運動學(ENU 位置、航向、對地速度、尺寸),供交通模組。</summary>
@@ -1032,7 +1077,7 @@ public sealed class SimulationEngine
 
             case SimCommandType.Resume:
                 if (Frozen && !Ended) Raise(NewEvent(SimEventKinds.Resumed, source, itemId));
-                if (!Ended) Frozen = false;
+                if (!Ended) { Frozen = false; AutoFreezeCause = null; }
                 break;
 
             case SimCommandType.Reset:
@@ -1433,6 +1478,7 @@ public sealed class SimulationEngine
         if (Ended) return;
         Ended = true;
         Frozen = true;
+        AutoFreezeCause = null;
         _assessment?.Finalize(Tick);
         _rescore?.Finalize(Tick);
         Raise(NewEvent(SimEventKinds.ExerciseEnded, source, itemId, null, reason, new { reason }));
@@ -1627,6 +1673,7 @@ public sealed class SimulationEngine
     private void Advance()
     {
         var t = Time;
+        _pendingAutoFreeze = null;
 
         // 陣風:每秒以種子亂數更新一次(即使 gustiness = 0 也抽號,使亂數序列與快照的計數一致)
         if (Tick % _stepsPerSecond == 0)
@@ -1692,7 +1739,12 @@ public sealed class SimulationEngine
             _externalEvents.Clear();
             _external.PostStep(Motion, sample, Options.Dt, _externalEvents);
             foreach (var ev in _externalEvents)
+            {
                 Raise(NewEvent(ev.Kind, SimEventSources.Engine, ev.ItemId, null, ev.Message, ev.Data, visible: true));
+                // 碼頭硬接觸(轉態;碰墊的正常接觸 fenderContact 不算)
+                if (ev.Kind == SimEventKinds.QuayContact)
+                    NoteAutoFreeze(SimEventKinds.QuayContact, new { reason = AutoFreezeReason, cause = SimEventKinds.QuayContact, berthId = ev.ItemId });
+            }
         }
         // 岸壁效應步末結果(雜湊與 state.bank;步末位置的水深、實際轉速)
         bank?.UpdateLast(Motion, Environment.DepthAt(Motion.X, Motion.Y), _act.Rpm);
@@ -1706,6 +1758,7 @@ public sealed class SimulationEngine
             Aground = true;
             Grounded?.Invoke(this);
             Raise(NewEvent(SimEventKinds.Grounding, SimEventSources.Engine, null, null, "擱淺:UKC ≤ 0", new { ukc_m = UnderKeelClearance() }));
+            NoteAutoFreeze(SimEventKinds.Grounding, new { reason = AutoFreezeReason, cause = SimEventKinds.Grounding, ukc_m = UnderKeelClearance() });
         }
 
         // 目標船:與自船同 dt,依自船推進後的狀態更新(跟隨、COLREG、會遇指標、碰撞);空間變化流場時每艘目標以自身位置、步首時刻取流
@@ -1731,6 +1784,7 @@ public sealed class SimulationEngine
             _rescore?.EvaluateRules(sit);
         }
 
+        ApplyPendingAutoFreeze();
         UpdateHash();
         Stepped?.Invoke(this);
 
@@ -2069,6 +2123,7 @@ public sealed class SimulationEngine
             Frozen = s.Frozen;
             TimeScale = s.TimeScale;
         }
+        AutoFreezeCause = null; // 還原後的凍結一律視為一般凍結(原因不進快照;倒帶到擱淺前,Aground 也跟著還原,之後再擱淺會再自動凍結)
         Autopilot.Enabled = s.Autopilot.Enabled;
         Autopilot.HeadingRad = s.Autopilot.HeadingRad;
         Autopilot.RotLimitDegPerMin = s.Autopilot.RotLimitDegPerMin;
@@ -2278,7 +2333,7 @@ public sealed class SimulationEngine
             Draft = lc.DraftFore_m is { } df && lc.DraftAft_m is { } da ? new DraftState { Fore = df, Aft = da } : null,
             Engine = new EngineStatus { State = engineState, StartsRemaining = _startsRemaining, LoadPct = loadPct },
             Faults = _faults.Count == 0 ? Array.Empty<string>() : _faults.ToArray(),
-            Flags = new StateFlags { Frozen = Frozen, Aground = Aground, Collision = _traffic.Collision },
+            Flags = new StateFlags { Frozen = Frozen, Aground = Aground, Collision = _traffic.Collision, AutoFreezeCause = AutoFreezeCause },
             Steering = new SteeringState { Mode = _steeringMode, Pump = _steeringPump, NfuActive = _steeringMode == SteeringMode.Nfu ? _nfuDirection != 0 : null },
             Targets = _traffic.BuildStates(new ShipKinematics(m.X, m.Y, m.Psi, velE, velN,
                 Ship.Hull.LengthOverall_m > 0 ? Ship.Hull.LengthOverall_m : Ship.Hull.LengthBetweenPerpendiculars_m, Ship.Hull.Breadth_m)),

@@ -26,7 +26,7 @@ export const CONNING_ROLL = { angle_deg: -35.5, rate_degps: -10.5, naturalPeriod
 
 /**
  * 最寬的:航向 359.9、ROT 三位數、倒俥兩位數與漂角三位數、滿舵 70°、緊急全速倒車 -150 與主機故障、艏側推 P 100% 不可用、
- * UKC 三位數與潮高、風 359° 99.9 kn、流場來源最長的標示、超過 99 小時並凍結、南緯西經、各感測器無效
+ * UKC 三位數與潮高、風 359° 99.9 kn、流場來源最長的標示、超過 99 小時並凍結(自動凍結原因最長的「碰觸碼頭」;第四十四輪)、南緯西經、各感測器無效
  * (電羅經無效:航向帶的位置是磁羅經讀數「359°」)
  */
 export const CONNING_WIDEST = {
@@ -34,7 +34,7 @@ export const CONNING_WIDEST = {
   rpm: -150, rpmOrder: -150, telegraph: 'EFAS', engine: { state: 'failed', load_pct: 100 }, thruster: { order: -1, actual: -1 }, faults: ['bowThruster'],
   depthBelowKeel: 994.3, waterDepth: 1000, tideHeight_m: 1.94, squat: 1.23, draft: { fore: 6.9, aft: 7.1 },
   wind: { trueDir: 359, trueSpeed: 99.9, relDir: 359, relSpeed: 99.9 }, current: { set: 359, drift: 9.9 }, currentSource: 'field+table',
-  t: 359999, tick: 17999950, pos: { lat: -89.99998, lon: -179.99998, x: 0, y: 0 }, flags: { frozen: true, aground: false, collision: false },
+  t: 359999, tick: 17999950, pos: { lat: -89.99998, lon: -179.99998, x: 0, y: 0 }, flags: { frozen: true, aground: false, collision: false, autoFreezeCause: 'quayContact' },
   sensors: { headingValid: false, positionValid: false, depthValid: false, stwValid: false, magneticHeading: 358.8 },
 };
 
@@ -68,7 +68,7 @@ export const CONNING_UNDERWAY = {
 };
 
 /**
- * 兩列:各種狀態同時出現(都是平常會出現的)—— 電羅經 / 計程儀 / GNSS / 測深儀無效、凍結、擱淺(UKC 負值)、主機故障並緊急全速倒車、
+ * 兩列:各種狀態同時出現(都是平常會出現的)—— 電羅經 / 計程儀 / GNSS / 測深儀無效、凍結(自動凍結原因最長的「碰觸碼頭」;第四十四輪)、擱淺(UKC 負值)、主機故障並緊急全速倒車、
  * 艏側推不可用且滿推力、最長的流場來源標示(流場網格·流場表)、模擬時間 99:59:59、南緯與西經 179°59.999'W、船速兩位數
  */
 export const CONNING_TWO_ROW_STATUSES = {
@@ -76,7 +76,7 @@ export const CONNING_TWO_ROW_STATUSES = {
   rpm: -100, rpmOrder: -150, telegraph: 'EFAS', engine: { state: 'failed', load_pct: 100 }, thruster: { order: 1, actual: 1 }, faults: ['bowThruster', 'mainEngine'],
   depthBelowKeel: -0.3, waterDepth: 6.1, tideHeight_m: -0.34, squat: 0.45, draft: { fore: 5.7, aft: 6.1 },
   wind: { trueDir: 40, trueSpeed: 12, relDir: 327, relSpeed: 22.1 }, current: { set: 200, drift: 1.5 }, currentSource: 'field+table',
-  t: 359999, tick: 17999950, pos: { lat: -89.99998, lon: -179.99998, x: 0, y: 0 }, flags: { frozen: true, aground: true, collision: true },
+  t: 359999, tick: 17999950, pos: { lat: -89.99998, lon: -179.99998, x: 0, y: 0 }, flags: { frozen: true, aground: true, collision: true, autoFreezeCause: 'quayContact' },
   sensors: { headingValid: false, positionValid: false, depthValid: false, stwValid: false, magneticHeading: 288.4 },
 };
 

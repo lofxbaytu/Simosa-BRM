@@ -1098,7 +1098,7 @@ test('完整教官站 1366×768 與 1536×864(conning 條兩列 11 與 13 格;�
         const label = `完整教官站 ${size.width}×${size.height} ${name}`;
         // 各種狀態同時出現:感測器無效、凍結、擱淺、主機故障並 EFAS、艏側推不可用、最長的流場來源標示、99:59:59、西經
         expect(await page.evaluate(overrideConning, { patch: { ...CONNING_NONE, ...CONNING_TWO_ROW_STATUSES, ...extra }, config: { rudderMax_deg: 35 }, setHeading: 288 })).toBe(cells);
-        await expect(tile('brm-clock').locator('.row.sim .value')).toHaveText('99:59:59 凍結');
+        await expect(tile('brm-clock').locator('.row.sim .value')).toHaveText('99:59:59 凍結:碰觸碼頭');
         const bar = await expectConningTwoRows(page, INSTRUCTOR_LAYOUT, `${label}、各種狀態`, { cells });
         // 大字(航向、主機轉速、UKC)在這個高度以方塊高度設上限,不比修改前(3.2vw)小超過 10 %
         const big = 0.9 * 3.2 * (size.width / 100);
@@ -3201,7 +3201,19 @@ test('簡化教官模式執行中的頂列(第三十九輪;1093×614、1280×720
     await page.setViewportSize(VPS[0]!);
     core.send({ type: 'setEnvironment', args: { waterDepth: 2 } });
     await core.waitState((s) => (s.flags as { aground?: boolean } | undefined)?.aground === true, 60_000, 'E09 擱淺');
+    // 第四十四輪:擱淺時核心自動凍結(主控程序預設開)。頂列的「已凍結:擱淺」徽章(放不下時收進「+N」,原因在 title);
+    // 按【恢復】接著走 —— 船仍在淺處,不會再自動凍結,下面的檢查照舊在模擬執行中做
+    await core.waitState((s) => s.flags?.frozen === true && (s.flags as { autoFreezeCause?: string }).autoFreezeCause === 'grounding', 10_000, 'E09 擱淺自動凍結');
+    await expect
+      .poll(async () => (await page.locator('.stage.running .strip [data-strip-badge]').evaluateAll((es) => es.map((e) => (e as HTMLElement).title))).join('\n'), {
+        message: 'E09 擱淺自動凍結:徽章或「+N」的 title 有原因',
+      })
+      .toContain('擱淺,自動凍結:按【恢復】繼續');
+    await expect(freeze).toHaveText('恢復');
+    await freeze.click();
+    await core.waitState((s) => s.flags?.frozen === false, 10_000, 'E09 擱淺自動凍結後按恢復');
     await simFor(1, '擱淺後模擬 1 s');
+    expect((await core.nextState()).flags?.frozen, 'E09 擱淺後恢復:不再自動凍結').toBe(false);
     type Pin = { inRows: boolean; right: boolean; center: boolean; wider: boolean } | null;
     /** header:頁首 .alarms 各項的文字(簡化模式執行中擱淺只在頂列,頁首不重複;審查 REV39b-1 —— 前面四種狀態都沒有擱淺,這裡是案例裡唯一真的擱淺的地方) */
     type Wide = { aground: Pin; alerts: Pin; more: Pin; titles: string; overflow: boolean; count: number; header: string[] };
